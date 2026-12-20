@@ -2,7 +2,7 @@
 (function(){
 const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Live Views':'live',Chatters:'live','Oyentes mensuales':'views'};
-let state={network:null,services:[],total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,admin:sessionStorage.getItem('krave_admin')||''};
+let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,admin:sessionStorage.getItem('krave_admin')||''};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(action,body={}){const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Error '+r.status);return d;}
 function money(v){return v==null?'Precio a consultar':'$'+Number(v).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})+' MXN / 1,000';}
@@ -22,41 +22,72 @@ function fallbackStats(list){
  return list;
 }
 async function load(append=false){
- const box=document.getElementById('smmResults'); if(box&&!append)box.innerHTML='<div class="muted">Sincronizando catálogo SMM…</div>';
- try{const d=await api('catalog',{network:state.network,type:state.type||undefined,q:state.q||undefined,sort:state.sort,offset:append?state.offset:0,limit:100});
- state.total=d.total; state.offset=(append?state.offset:0)+d.services.length; state.services=fallbackStats(append?state.services.concat(d.services):d.services); if(!append)state.selected=(state.services.find(x=>x.stats?.badges?.includes('best'))||state.services[0])?.id??null;
- document.getElementById('networkSub').textContent=`${d.totalCatalog.toLocaleString()} servicios sincronizados · ${d.total.toLocaleString()} en esta vista`;
+ const box=document.getElementById('smmResults'); if(box&&!append&&!state.services.length)box.innerHTML='<div class="smm-easy"><div class="muted">Sincronizando catálogo SMM…</div></div>';
+ try{const d=await api('catalog',{network:state.network||undefined,type:state.type||undefined,category:state.category||undefined,q:state.q||undefined,sort:state.sort,offset:append?state.offset:0,limit:200});
+ state.total=d.total; state.categories=d.categories||state.categories; state.offset=(append?state.offset:0)+d.services.length; state.services=fallbackStats(append?state.services.concat(d.services):d.services);
+ if(!append){const best=state.services.find(x=>x.stats?.badges?.includes('best'))||state.services[0];state.selected=best?.id??null;state.quantity=best?.min??null;}
+ const sub=document.getElementById('networkSub');if(sub)sub.textContent=`${d.totalCatalog.toLocaleString()} servicios sincronizados · el mejor queda preseleccionado`;
  render();
- }catch(e){if(box)box.innerHTML=`<div class="svc"><h4>Catálogo no disponible</h4><p>${esc(e.message)}</p></div>`;}
+ }catch(e){if(box)box.innerHTML=`<div class="smm-easy"><h4>Catálogo no disponible</h4><p>${esc(e.message)}</p></div>`;}
 }
 function badgeHtml(s){const b=s.stats?.badges||[];return `${b.includes('best')?'<span class="smm-badge best">★ Mejor opción</span>':''}${b.includes('fastest')?'<span class="smm-badge fast">⚡ Más rápido</span>':''}${b.includes('cheapest')?'<span class="smm-badge cheap">💲 Más barato</span>':''}${b.includes('value')?'<span class="smm-badge value">⚖ Barato y veloz</span>':''}`;}
 function statsHtml(s){const x=s.stats||{};return `<div class="smm-stats"><span>⚡ ${esc(x.speedLabel||'Velocidad según panel')}</span><span>◷ ${esc(x.startLabel||'Inicio según panel')}</span>${x.lifetime?'<span>♻ Reposición de por vida</span>':s.refill?'<span>♻ Con reposición</span>':''}${x.nonDrop?'<span>✓ Sin caída</span>':''}${x.score?`<span class="smm-score">Índice Krave ${x.score}/100${x.rank?` · #${x.rank} de ${x.groupTotal}`:''}</span>`:''}</div>`;}
+function serviceLabel(s){const b=s.stats?.badges||[];const icons=(b.includes('best')?'★ ':'')+(b.includes('fastest')?'⚡ ':'')+(b.includes('cheapest')?'💲 ':'')+(b.includes('value')?'⚖ ':'');return `${icons}${s.id} - ${s.name} - ${s.salePricePer1000==null?'Precio a consultar':'$'+Number(s.salePricePer1000).toFixed(2)+' MXN'}`;}
+function avgTime(s,qty){const x=s.stats||{};if(!x.speedMax)return x.startLabel||'Según panel';const hours=(Number(qty||0)/x.speedMax)*24+(x.startHours||0);if(hours<1)return Math.max(1,Math.round(hours*60))+' minutos';if(hours<48)return (Math.round(hours*10)/10).toLocaleString('es-MX')+' horas';return (Math.round(hours/24*10)/10).toLocaleString('es-MX')+' días';}
+function categoryOptions(){const net=(state.network||'').toLowerCase();const syn={instagram:['instagram','ig'],tiktok:['tiktok','tk'],youtube:['youtube','yt'],facebook:['facebook','fb'],x:['twitter','x -','(x)'],threads:['threads'],telegram:['telegram','tg'],spotify:['spotify'],linkedin:['linkedin'],kick:['kick']}[net];
+ let cats=state.categories||[];if(syn)cats=cats.filter(c=>syn.some(k=>c.toLowerCase().includes(k)));if(state.category&&!cats.includes(state.category))cats=[state.category,...cats];
+ return `<option value="">Todas las categorías</option>`+cats.map(c=>`<option value="${esc(c)}" ${c===state.category?'selected':''}>${esc(c)}</option>`).join('');}
 function render(){
- const box=document.getElementById('smmResults'); if(!box)return;
- const best=state.services.find(s=>s.stats?.badges?.includes('best')),fast=state.services.find(s=>s.stats?.badges?.includes('fastest')),cheap=state.services.find(s=>s.stats?.badges?.includes('cheapest')),value=state.services.find(s=>s.stats?.badges?.includes('value'));
- const guide=(best||fast)?`<section class="smm-guide"><div><b>Guía rápida</b><small>Ordenado con estadísticas del panel: velocidad, inicio, garantía y estabilidad.</small></div>${best?`<button data-pick="${best.id}">★ Mejor<br><span>#${best.id} · ${esc(best.stats.speedLabel)}</span></button>`:''}${fast&&fast!==best?`<button data-pick="${fast.id}">⚡ Más rápido<br><span>#${fast.id} · ${esc(fast.stats.speedLabel)}</span></button>`:''}${cheap?`<button data-pick="${cheap.id}">💲 Más barato<br><span>#${cheap.id} · ${money(cheap.salePricePer1000)}</span></button>`:''}${value?`<button data-pick="${value.id}">⚖ Barato y veloz<br><span>#${value.id} · ${esc(value.stats.speedLabel)}</span></button>`:''}</section>`:'';
- box.innerHTML=guide+state.services.map(s=>{const open=state.selected===s.id;return `<article class="svc smm-card${open?' selected':''}" data-id="${s.id}">
-  <button class="smm-pick" type="button" aria-expanded="${open}"><span class="smm-main"><span class="smm-badges">${badgeHtml(s)}<span class="smm-id">#${s.id}</span></span><strong>${esc(s.name)}</strong><small>${esc(s.category)}</small>${statsHtml(s)}</span><span class="smm-side"><b>${money(s.salePricePer1000)}</b><small>Mín ${s.min.toLocaleString()} · Máx ${s.max.toLocaleString()}</small><em>${open?'Seleccionado ✓':'Seleccionar'}</em></span></button>
-  ${open?`<div class="smm-orderbox">${state.admin&&s.providerCostPer1000USD!=null?`<div class="smm-cost">Costo proveedor oculto: $${s.providerCostPer1000USD} USD / 1,000</div>`:''}
-  <label>Enlace o @usuario<input class="input smm-link" placeholder="Pega el enlace"></label>
-  <label>Cantidad<input class="input smm-qty" type="number" min="${s.min}" max="${s.max}" value="${s.min}"></label>
-  <div class="smm-total"></div>
-  ${state.admin?`<div class="smm-admin"><input class="input smm-sale" type="number" step="0.01" min="0" placeholder="Tu precio MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn smm-save">Guardar precio</button></div>`:''}
-  <button class="btn primary smm-order" ${s.enabled?'':'disabled'}>${s.enabled?'Pagar por transferencia':'Precio a consultar'}</button><div class="smm-pay"></div></div>`:''}</article>`;}).join('')+
-  (state.offset<state.total?'<button class="btn smm-more" id="smmMore">Cargar más servicios</button>':'');
- box.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{state.selected=Number(b.dataset.pick);render();box.querySelector(`[data-id="${state.selected}"]`)?.scrollIntoView({behavior:'smooth',block:'center'});});
- box.querySelectorAll('.smm-card').forEach(card=>{const s=state.services.find(x=>x.id==card.dataset.id);
-  card.querySelector('.smm-pick').onclick=()=>{state.selected=state.selected===s.id?null:s.id;render();};
-  const qty=card.querySelector('.smm-qty'),tot=card.querySelector('.smm-total');if(!qty)return;
-  const calc=()=>tot.textContent=s.salePricePer1000==null?'':`Total premium: $${(s.salePricePer1000*Number(qty.value||0)/1000).toFixed(2)} MXN`;qty.oninput=calc;calc();
-  card.querySelector('.smm-order').onclick=async e=>{e.target.disabled=true;e.target.textContent='Generando código…';try{const d=await api('create-payment',{service:s.id,link:card.querySelector('.smm-link').value,quantity:Number(qty.value)});localStorage.setItem('krave_payment_code',d.payment.code);
-   card.querySelector('.smm-pay').innerHTML=`<div class="smm-payment"><b>🏦 Transferencia bancaria</b><p>${esc(d.instructions)}</p><p><b>Banco:</b> ${esc(d.bank.bank||'—')}<br><b>Titular:</b> ${esc(d.bank.holder||'—')}<br>${d.bank.clabe?`<b>CLABE:</b> ${esc(d.bank.clabe)} <button class="btn smm-copy" data-copy="${esc(d.bank.clabe)}">Copiar</button><br>`:''}${d.bank.account?`<b>Cuenta:</b> ${esc(d.bank.account)}<br>`:''}<b>Concepto/código:</b> ${esc(d.payment.code)} <button class="btn smm-copy" data-copy="${esc(d.payment.code)}">Copiar</button></p><label>Sube tu comprobante<input class="input smm-receipt" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn primary smm-upload">Enviar comprobante</button><div class="smm-pay-status">Estado: esperando pago</div></div>`;
-   card.querySelectorAll('.smm-copy').forEach(b=>b.onclick=()=>navigator.clipboard?.writeText(b.dataset.copy).then(()=>showToast('Copiado ✓')));
-   card.querySelector('.smm-upload').onclick=async()=>{const f=card.querySelector('.smm-receipt').files[0];if(!f)return showToast('Elige el comprobante');if(f.size>1300000)return showToast('Comprobante mayor a 1.3 MB');const dataUrl=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});try{await api('upload-receipt',{code:d.payment.code,name:f.name,dataUrl});card.querySelector('.smm-pay-status').textContent='Estado: comprobante recibido · esperando confirmación bancaria';showToast('🧾 Comprobante registrado');}catch(err){showToast('❌ '+err.message);}};
-  }catch(err){showToast('❌ '+err.message);}e.target.disabled=false;e.target.textContent='Pagar por transferencia';};
-  const save=card.querySelector('.smm-save');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,price:card.querySelector('.smm-sale').value});showToast('💰 Precio guardado');load();}catch(err){showToast('❌ '+err.message);}};
- });
+ const box=document.getElementById('smmResults');if(!box)return;
+ const s=state.services.find(x=>x.id===state.selected)||state.services[0];if(s&&state.selected!==s.id)state.selected=s.id;
+ const qty=state.quantity??s?.min??'';
+ box.innerHTML=`<section class="smm-easy" aria-label="Nuevo pedido">
+  <div class="smm-tabs"><button class="active" type="button">⊕ Nuevo pedido</button><button type="button" id="smmBulk">▦ Pedido masivo</button></div>
+  <label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio, red o ID…" value="${esc(state.q)}" autocomplete="off"></label>
+  <div class="smm-sort" role="group" aria-label="Ordenar">
+   <button data-sort="recommended" class="${state.sort==='recommended'?'active':''}">★ Mejor</button>
+   <button data-sort="fastest" class="${state.sort==='fastest'?'active':''}">⚡ Más rápido</button>
+   <button data-sort="price" class="${state.sort==='price'?'active':''}">💲 Más barato</button>
+   <button data-sort="value" class="${state.sort==='value'?'active':''}">⚖ Barato y veloz</button>
+  </div>
+  <label>Categoría<select class="input" id="smmCategory">${categoryOptions()}</select></label>
+  <label>Servicio ${s?`<span class="smm-service-id">ID: ${s.id}</span>`:''}<select class="input" id="smmService" ${state.services.length?'':'disabled'}>
+   ${state.services.length?state.services.map(x=>`<option value="${x.id}" ${x.id===state.selected?'selected':''}>${esc(serviceLabel(x))}</option>`).join(''):'<option>Sin servicios para esta búsqueda</option>'}
+  </select></label>
+  ${s?`<div class="smm-badges">${badgeHtml(s)}<span class="smm-id">${esc(s.category)}</span></div>
+  <label>Enlace<input class="input" id="smmLink" placeholder="Pega el enlace o @usuario" value="${esc(state.link)}"></label>
+  <label>Cantidad<input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}"></label>
+  <div class="smm-minmax">Mín.: ${s.min.toLocaleString()} - Máx.: ${s.max.toLocaleString()}</div>
+  <label>Tiempo medio <span class="smm-info" title="Estimado con la velocidad publicada por el panel">ⓘ</span><input class="input" id="smmTime" readonly value="${esc(avgTime(s,qty))}"></label>
+  <label>Cargo<input class="input" id="smmCharge" readonly value="${s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(qty||0)/1000).toFixed(2)+' MXN'}"></label>
+  ${state.admin&&s.providerCostPer1000USD!=null?`<div class="smm-cost">Costo proveedor oculto: $${s.providerCostPer1000USD} USD / 1,000</div>`:''}
+  ${state.admin?`<div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar precio</button></div>`:''}
+  <button class="btn primary smm-send" id="smmOrder" ${s.enabled?'':'disabled'}>${s.enabled?'Enviar':'Precio a consultar'}</button>
+  <div class="smm-pay"></div>
+  <article class="smm-description"><h3>Descripción</h3>${statsHtml(s)}<p>${esc(s.name)}</p><p class="muted">★ Mejor opción, ⚡ más rápido y 💲 más barato se calculan por red y tipo de servicio con velocidad, inicio, reposición y estabilidad del panel.</p></article>`
+  :'<p class="muted">Prueba otra búsqueda o categoría.</p>'}
+  ${state.offset<state.total?'<button class="btn smm-more" id="smmMore">Cargar más opciones</button>':''}
+  <div class="smm-tools"><button class="btn" id="smmAdmin">👑 Precios Premium</button><button class="btn" id="smmPayments">🧾 Pagos</button><button class="btn" id="smmSync">Sincronizar</button></div>
+ </section>`;
+ let t;const q=document.getElementById('smmQ');q.oninput=e=>{state.q=e.target.value;clearTimeout(t);t=setTimeout(async()=>{state.offset=0;await load();const nq=document.getElementById('smmQ');if(nq){nq.focus();nq.setSelectionRange(nq.value.length,nq.value.length);}},350);};
+ document.getElementById('smmBulk').onclick=()=>showToast('Pedido masivo: próximamente');
+ box.querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{state.sort=b.dataset.sort;state.offset=0;load();});
+ document.getElementById('smmCategory').onchange=e=>{state.category=e.target.value;state.offset=0;load();};
+ const svc=document.getElementById('smmService');if(svc)svc.onchange=e=>{state.selected=Number(e.target.value);const ns=state.services.find(x=>x.id===state.selected);state.quantity=ns?.min??null;render();};
+ document.getElementById('smmAdmin').onclick=()=>{if(window.kraveOpenAdmin)window.kraveOpenAdmin();};
+ document.getElementById('smmPayments').onclick=openPayments;
+ document.getElementById('smmSync').onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');load();}catch(e){showToast('❌ '+e.message);}};
  const more=document.getElementById('smmMore');if(more)more.onclick=()=>load(true);
+ if(!s)return;
+ const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty');
+ link.oninput=e=>state.link=e.target.value;
+ qtyEl.oninput=e=>{state.quantity=Number(e.target.value);document.getElementById('smmTime').value=avgTime(s,state.quantity);document.getElementById('smmCharge').value=s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(state.quantity||0)/1000).toFixed(2)+' MXN';};
+ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,price:document.getElementById('smmSale').value});showToast('💰 Precio guardado');load();}catch(err){showToast('❌ '+err.message);}};
+ document.getElementById('smmOrder').onclick=async e=>{e.target.disabled=true;e.target.textContent='Generando código…';try{const d=await api('create-payment',{service:s.id,link:link.value,quantity:Number(qtyEl.value)});localStorage.setItem('krave_payment_code',d.payment.code);
+  box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment"><b>🏦 Transferencia bancaria</b><p>${esc(d.instructions)}</p><p><b>Banco:</b> ${esc(d.bank.bank||'—')}<br><b>Titular:</b> ${esc(d.bank.holder||'—')}<br>${d.bank.clabe?`<b>CLABE:</b> ${esc(d.bank.clabe)} <button class="btn smm-copy" data-copy="${esc(d.bank.clabe)}">Copiar</button><br>`:''}${d.bank.account?`<b>Cuenta:</b> ${esc(d.bank.account)}<br>`:''}<b>Concepto/código:</b> ${esc(d.payment.code)} <button class="btn smm-copy" data-copy="${esc(d.payment.code)}">Copiar</button></p><label>Sube tu comprobante<input class="input smm-receipt" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn primary smm-upload">Enviar comprobante</button><div class="smm-pay-status">Estado: esperando pago</div></div>`;
+  box.querySelectorAll('.smm-copy').forEach(b=>b.onclick=()=>navigator.clipboard?.writeText(b.dataset.copy).then(()=>showToast('Copiado ✓')));
+  box.querySelector('.smm-upload').onclick=async()=>{const f=box.querySelector('.smm-receipt').files[0];if(!f)return showToast('Elige el comprobante');if(f.size>1300000)return showToast('Comprobante mayor a 1.3 MB');const dataUrl=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});try{await api('upload-receipt',{code:d.payment.code,name:f.name,dataUrl});box.querySelector('.smm-pay-status').textContent='Estado: comprobante recibido · esperando confirmación bancaria';showToast('🧾 Comprobante registrado');}catch(err){showToast('❌ '+err.message);}};
+ }catch(err){showToast('❌ '+err.message);}e.target.disabled=false;e.target.textContent='Enviar';};
 }
 
 async function openPayments(){const box=document.getElementById('smmResults');if(!state.admin){showToast('Entra como Admin');return;}
@@ -70,29 +101,14 @@ async function openPayments(){const box=document.getElementById('smmResults');if
 }
 window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';if(document.getElementById('smmResults'))load();};
 window.openSmmCatalog=function(network,q){
- state={...state,network:network||null,offset:0,q:q||'',type:'',sort:'recommended',selected:null,admin:sessionStorage.getItem('krave_admin')||''};
- netTitle.textContent=network?('Servicios · '+network):'Servicios · Todas las redes';netTitle.dataset.network=network||'';
- netServices.innerHTML=`<div class="smm-toolbar"><input class="input" id="smmQ" placeholder="Buscar en todo el catálogo…" value="${esc(state.q)}">
- <select class="input" id="smmType"><option value="">Todos los servicios</option><option value="views">Vistas</option><option value="followers">Seguidores</option><option value="likes">Likes</option><option value="comments">Comentarios</option><option value="live">En vivo</option><option value="shares">Compartidos</option><option value="saves">Guardados</option></select>
- <select class="input" id="smmSort" aria-label="Ordenar servicios"><option value="recommended">★ Recomendados</option><option value="fastest">⚡ Más rápidos</option><option value="price">💲 Más baratos</option><option value="value">⚖ Barato y veloz</option></select><button class="btn" id="smmAdmin">👑 Precios Premium</button><button class="btn" id="smmSync">Sincronizar</button><button class="btn" id="smmPayments">🧾 Pagos</button></div><div id="smmResults" class="smm-results"></div>`;
- showView('network');
- let t;document.getElementById('smmQ').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{state.q=e.target.value;state.offset=0;load();},350);};
- document.getElementById('smmType').onchange=e=>{state.type=e.target.value;state.offset=0;load();};document.getElementById('smmSort').onchange=e=>{state.sort=e.target.value;state.offset=0;load();};
- document.getElementById('smmPayments').onclick=openPayments;document.getElementById('smmAdmin').onclick=()=>{if(window.kraveOpenAdmin)window.kraveOpenAdmin();};
- document.getElementById('smmSync').onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');load();}catch(e){showToast('❌ '+e.message);}};
- load();
+ state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,admin:sessionStorage.getItem('krave_admin')||''};
+ netTitle.textContent='Nuevo pedido'+(network?' · '+network:'');netTitle.dataset.network=network||'';
+ netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
 window.openNetwork=function(key){
- const net=networks.find(x=>x.key===key);if(!net)return;state={...state,network:key,offset:0,q:'',type:'',sort:'recommended',selected:null};
- netTitle.textContent='Servicios · '+net.name;netTitle.dataset.network=key;
- netServices.innerHTML=`<div class="smm-toolbar"><input class="input" id="smmQ" placeholder="Buscar en todo el catálogo…">
- <select class="input" id="smmType"><option value="">Todos los servicios</option>${(net.services||[]).map(s=>`<option value="${TYPE[s]||'other'}">${esc(s)}</option>`).join('')}</select>
- <select class="input" id="smmSort" aria-label="Ordenar servicios"><option value="recommended">★ Recomendados</option><option value="fastest">⚡ Más rápidos</option><option value="price">💲 Más baratos</option><option value="value">⚖ Barato y veloz</option></select><button class="btn" id="smmAdmin">👑 Precios Premium</button><button class="btn" id="smmSync">Sincronizar</button><button class="btn" id="smmPayments">🧾 Pagos</button></div><div id="smmResults" class="smm-results"></div>`;
- showView('network');
- let t;document.getElementById('smmQ').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{state.q=e.target.value;state.offset=0;load();},350);};
- document.getElementById('smmType').onchange=e=>{state.type=e.target.value;state.offset=0;load();};document.getElementById('smmSort').onchange=e=>{state.sort=e.target.value;state.offset=0;load();};
- document.getElementById('smmPayments').onclick=openPayments;document.getElementById('smmAdmin').onclick=()=>{if(window.kraveOpenAdmin)window.kraveOpenAdmin();};
- document.getElementById('smmSync').onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');load();}catch(e){showToast('❌ '+e.message);}};
- load();
+ const net=networks.find(x=>x.key===key);if(!net)return;
+ state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,admin:sessionStorage.getItem('krave_admin')||''};
+ netTitle.textContent='Nuevo pedido · '+net.name;netTitle.dataset.network=key;
+ netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
 })();

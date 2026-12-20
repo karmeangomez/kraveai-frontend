@@ -21,3 +21,25 @@
 @media(max-width:560px){.smm-pick{grid-template-columns:1fr}.smm-side{text-align:left;min-width:0}.smm-admin{grid-template-columns:1fr}.smm-guide{grid-template-columns:1fr}}
 
 .smm-badge.cheap{background:#e8f7ee;color:#087443}.smm-badge.value{background:#fff3d6;color:#8a5a00}.smm-payment{margin-top:12px;padding:14px;border:1px solid #dbe7f5;border-radius:16px;background:#f8fbff;line-height:1.55}.smm-payment label{display:block;margin:10px 0}.smm-pay-status{margin-top:10px;font-weight:700}
+
+/* Pedido fácil tipo panel, colores KraveAI */
+.smm-results{max-width:46rem}
+.smm-easy{display:grid;gap:.85rem;padding:1rem;border:1px solid rgba(120,170,230,.38);border-radius:1.35rem;background:linear-gradient(160deg,rgba(255,255,255,.97),rgba(226,243,255,.9));box-shadow:0 18px 42px rgba(70,130,200,.14);color:#0a1a33}
+.smm-easy>label{display:grid;gap:.4rem;font-weight:850;color:#0a1a33}
+.smm-easy .input{width:100%;min-height:3rem;border-radius:.8rem;background:#fff;color:#0a1a33}
+.smm-easy select.input{text-overflow:ellipsis}
+.smm-tabs{display:grid;grid-template-columns:1fr 1fr;overflow:hidden;border:1px solid rgba(120,170,230,.4);border-radius:.9rem;background:#eaf4ff}
+.smm-tabs button{border:0;background:transparent;padding:.85rem .5rem;font:inherit;font-weight:900;color:#64748f;cursor:pointer}
+.smm-tabs button.active{background:linear-gradient(90deg,#2ea8ff,#0066ff);color:#fff}
+.smm-search{display:flex!important;grid-template-columns:auto 1fr;align-items:center;gap:.55rem;padding:0 .9rem;border:1px solid rgba(120,170,230,.45);border-radius:.8rem;background:#fff}
+.smm-search span{color:#087cff;font-size:1.35rem}.smm-search input{border:0;outline:0;min-height:3rem;width:100%;font:inherit;background:transparent;color:#0a1a33}
+.smm-sort{display:grid;grid-template-columns:repeat(4,1fr);gap:.45rem}
+.smm-sort button{border:1px solid rgba(120,170,230,.45);background:#fff;color:#0a4ea3;border-radius:999px;padding:.55rem .35rem;font:inherit;font-size:.82rem;font-weight:900;cursor:pointer}
+.smm-sort button.active{background:#087cff;color:#fff;border-color:#087cff}
+.smm-service-id{color:#64748f;font-weight:800}
+.smm-minmax{margin-top:-.45rem;color:#b77900;font-size:.86rem;font-weight:850}
+.smm-info{color:#087cff}.smm-send{justify-self:start;min-width:8rem;padding:.85rem 1.4rem;border-radius:.8rem}
+.smm-description{padding:1rem;border:1px solid rgba(120,170,230,.32);border-radius:1rem;background:rgba(255,255,255,.78);line-height:1.5}
+.smm-description h3{margin:.1rem 0 .7rem}.smm-tools{display:flex;gap:.5rem;flex-wrap:wrap;justify-content:flex-end}
+.smm-tools .btn{font-size:.82rem;padding:.55rem .75rem}
+@media(max-width:560px){.smm-easy{padding:.85rem;border-radius:1.1rem}.smm-sort{grid-template-columns:1fr 1fr}.smm-send{width:100%}}
