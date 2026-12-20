@@ -15,6 +15,27 @@ function applyFontScale(pct){
   return pct;
 }
 window.kraveApplyFontScale=applyFontScale;
+/* Modo día/noche como Zapatería: automático 6 p.m.–7 a.m. o manual. */
+const THEME_KEY='krave_theme_mode';
+function themeMode(){const m=localStorage.getItem(THEME_KEY);return ['auto','day','night'].includes(m)?m:'auto';}
+function resolvedTheme(mode){if(mode==='day'||mode==='night')return mode;const h=new Date().getHours();return h>=18||h<7?'night':'day';}
+function applyTheme(mode,save=true){
+  mode=['auto','day','night'].includes(mode)?mode:'auto';
+  const resolved=resolvedTheme(mode);
+  document.documentElement.dataset.kraveThemeMode=mode;
+  document.documentElement.dataset.kraveTheme=resolved;
+  document.body.classList.toggle('krave-night',resolved==='night');
+  document.body.classList.remove('light','neon-theme');
+  if(save)try{localStorage.setItem(THEME_KEY,mode);}catch(e){}
+  const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=resolved==='night'?'#071426':'#eaf4ff';
+  document.querySelectorAll('[data-theme-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.themeMode===mode?'true':'false'));
+  const label=document.getElementById('profileThemeState');
+  if(label)label.textContent=mode==='auto'?`Automático · ahora ${resolved==='night'?'noche':'día'}`:resolved==='night'?'Noche':'Día';
+  return resolved;
+}
+window.kraveApplyTheme=applyTheme;
+applyTheme(themeMode(),false);
+setInterval(()=>{if(themeMode()==='auto')applyTheme('auto',false);},60000);
 /* Hojas Aa / Admin */
 document.body.insertAdjacentHTML('beforeend',`
 <div class="sheet-backdrop" id="aaSheet" role="dialog" aria-modal="true" aria-labelledby="aaTitle">
@@ -35,10 +56,83 @@ document.body.insertAdjacentHTML('beforeend',`
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
  <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
+ </section></div>
+<div class="sheet-backdrop" id="profileSheet" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+ <section class="krave-sheet krave-profile-sheet">
+  <div class="sheet-head"><div><h2 id="profileTitle">Admin</h2><p>Tu perfil y ajustes de KraveAI.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
+  <div class="krave-profile-hero">
+    <div class="krave-profile-mascot" id="profileMascot" aria-hidden="true"></div>
+    <div><b>Admin</b><small id="profileMascotName">Tu mascota</small></div>
+    <button type="button" class="krave-profile-change" data-profile="mascot">Cambiar</button>
+  </div>
+  <div class="krave-setting-block">
+    <div class="krave-setting-title"><span>🌙 Modo</span><small id="profileThemeState">Automático</small></div>
+    <div class="krave-segmented" role="group" aria-label="Modo día o noche">
+      <button type="button" data-theme-mode="auto">Automático</button>
+      <button type="button" data-theme-mode="day">☀️ Día</button>
+      <button type="button" data-theme-mode="night">🌙 Noche</button>
+    </div>
+    <small class="krave-setting-note">Automático: noche de 6:00 p.m. a 7:00 a.m.</small>
+  </div>
+  <div class="krave-settings-list">
+    <button type="button" data-profile="mascot"><span>🐾</span><b>Tu mascota</b><small>Especie, ropa y accesorio</small><i>›</i></button>
+    <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
+    <button type="button" data-profile="admin"><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
+    <button type="button" data-profile="clients"><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
+    <button type="button" data-profile="sync"><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios SMM en vivo</small><i>›</i></button>
+  </div>
+  <button type="button" class="krave-logout" data-profile="logout">Cerrar sesión</button>
  </section></div>`);
 function openSheet(id){$('#'+id).classList.add('open');document.body.style.overflow='hidden';}
 function closeSheets(){$$('.sheet-backdrop').forEach(s=>s.classList.remove('open'));document.body.style.overflow='';}
 window.kraveOpenAdmin=()=>{refreshAdminUI();openSheet('adminSheet');};
+function refreshProfile(){
+  const src=$('#kraveMascotaPerfil'),dst=$('#profileMascot');
+  if(dst&&window.kraveMascota)dst.innerHTML=window.kraveMascota.figura(window.kraveMascota.cfg(),'saludando');
+  else if(src&&dst)dst.innerHTML=src.innerHTML;
+  const name=$('#kraveMascotaNombre')?.textContent?.replace(/^✦\s*/,'');
+  if(name)$('#profileMascotName').textContent=name;
+  $('#profileAaState').textContent=(document.documentElement.dataset.fontScale||100)+'%';
+  applyTheme(themeMode(),false);
+}
+function openProfile(){refreshProfile();openSheet('profileSheet');}
+window.kraveOpenProfile=openProfile;
+function kraveLogout(){
+  if(!confirm('¿Cerrar sesión de Admin?'))return;
+  sessionStorage.removeItem('krave_admin');
+  closeSheets();
+  if(window.kraveAdminChanged)window.kraveAdminChanged();
+  const modal=$('#passwordModal'),input=$('#passwordInput'),error=$('#errorMessage');
+  if(input)input.value='';
+  if(error)error.style.display='none';
+  document.body.classList.add('locked');
+  if(modal)modal.classList.add('show');
+  refreshAdminUI();
+  if(typeof showToast==='function')showToast('Sesión cerrada');
+}
+window.kraveLogout=kraveLogout;
+$$('[data-theme-mode]').forEach(b=>b.addEventListener('click',()=>applyTheme(b.dataset.themeMode)));
+$$('[data-profile]').forEach(b=>b.addEventListener('click',()=>{
+  const k=b.dataset.profile;
+  if(k==='logout'){kraveLogout();return;}
+  closeSheets();
+  if(k==='mascot'&&window.kraveMascota)window.kraveMascota.abrirSelector();
+  if(k==='aa')openSheet('aaSheet');
+  if(k==='admin')window.kraveOpenAdmin();
+  if(k==='clients'&&typeof showView==='function')showView('clients');
+  if(k==='sync')$('#adminSync')?.click();
+}));
+/* El avatar Admin abre perfil/ajustes; la mascota se cambia desde ahí. */
+document.addEventListener('click',e=>{
+  const btn=e.target.closest&&e.target.closest('#kraveMascotaPerfilBtn');
+  if(!btn)return;
+  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();openProfile();
+},true);
+const profileLabelTimer=setInterval(()=>{
+  const btn=$('#kraveMascotaPerfilBtn');
+  if(btn){btn.setAttribute('aria-label','Perfil Admin y ajustes');btn.title='Perfil y ajustes';clearInterval(profileLabelTimer);}
+},300);
+setTimeout(()=>clearInterval(profileLabelTimer),10000);
 $('#aaRange').addEventListener('input',e=>applyFontScale(e.target.value));
 $$('#aaOptions button').forEach(b=>b.addEventListener('click',()=>applyFontScale(b.dataset.scale)));
 applyFontScale(document.documentElement.dataset.fontScale||100);
@@ -112,6 +206,7 @@ if(!$('.krave-sidebar')){
    <button type="button" data-side="clients">👥 Clientes</button>
    <button type="button" data-side="admin">👑 Precios Premium</button>
    <button type="button" data-side="aa">Aa&nbsp; Tamaño de letra</button>
+   <button type="button" data-side="profile">⚙️ Perfil y ajustes</button>
    <div class="side-note"><b>✦ IA Activa</b><p>Servicios conectados en vivo.</p><button type="button" data-side="admin">Precios →</button></div></aside>`);
   $$('.krave-sidebar [data-side]').forEach(b=>b.addEventListener('click',()=>{
     $$('.krave-sidebar [data-side]').forEach(x=>x.classList.toggle('active',x===b));
@@ -121,6 +216,7 @@ if(!$('.krave-sidebar')){
     if(k==='services'&&window.openSmmCatalog)window.openSmmCatalog(null,'');
     if(k==='admin')window.kraveOpenAdmin();
     if(k==='aa')openSheet('aaSheet');
+    if(k==='profile')openProfile();
   }));
 }
 /* Métricas desde clientes existentes + catálogo real */

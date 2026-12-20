@@ -331,3 +331,78 @@ body{background:linear-gradient(180deg,#f7fbff 0%,#eaf4ff 55%,#dcefff 100%)!impo
  #socialGrid.grid.krave-main-nets{grid-template-columns:repeat(6,1fr)}
  #socialGrid .card.krave-extra-net{display:flex!important}
 }
+
+/* ===== Perfil Admin y ajustes, como Zapatería ===== */
+.krave-profile-sheet{max-height:92dvh}
+.krave-profile-hero{display:flex;align-items:center;gap:.85rem;margin:.85rem 0;padding:.75rem;border:1px solid var(--line2);border-radius:1.25rem;background:linear-gradient(145deg,rgba(234,246,255,.95),rgba(255,255,255,.82))}
+.krave-profile-mascot{width:4.6rem;height:4.6rem;flex:none;border-radius:50%;overflow:hidden;position:relative;background:radial-gradient(circle at 50% 28%,#fff,#cfeaff);box-shadow:0 12px 26px rgba(60,130,210,.2),inset 0 1px 0 #fff}
+.krave-profile-mascot .masc-fig{width:145%;margin:-13% 0 0 -22%}
+.krave-profile-hero b{display:block;font-size:1.15rem;color:var(--ink)}
+.krave-profile-hero small{display:block;color:var(--muted2);font-weight:800;margin-top:.12rem}
+.krave-profile-change{margin-left:auto;border:0;border-radius:999px;padding:.58rem .85rem;background:#eaf4ff;color:#087cff;font-weight:950;cursor:pointer}
+.krave-setting-block{padding:.85rem;border:1px solid var(--line2);border-radius:1.2rem;background:rgba(255,255,255,.72)}
+.krave-setting-title{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin-bottom:.65rem}
+.krave-setting-title span{font-weight:950;color:var(--ink)}
+.krave-setting-title small,.krave-setting-note{color:var(--muted2);font-weight:750}
+.krave-setting-note{display:block;margin-top:.55rem;font-size:.78rem}
+.krave-segmented{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:.35rem;padding:.3rem;border-radius:999px;background:#eaf4ff;border:1px solid var(--line2)}
+.krave-segmented button{border:0;border-radius:999px;background:transparent;color:var(--muted2);padding:.62rem .25rem;font-weight:950;cursor:pointer;min-height:2.65rem}
+.krave-segmented button[aria-pressed="true"]{background:linear-gradient(90deg,#2ea8ff,#0066ff);color:#fff;box-shadow:0 8px 20px rgba(0,102,255,.28)}
+.krave-settings-list{display:grid;margin-top:.85rem;border:1px solid var(--line2);border-radius:1.2rem;overflow:hidden;background:rgba(255,255,255,.78)}
+.krave-settings-list button{display:grid;grid-template-columns:2.45rem minmax(0,1fr) auto;grid-template-rows:auto auto;column-gap:.7rem;align-items:center;width:100%;padding:.72rem .85rem;border:0;border-bottom:1px solid rgba(120,170,230,.22);background:transparent;color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.krave-settings-list button:last-child{border-bottom:0}
+.krave-settings-list button:active{background:#eaf4ff}
+.krave-settings-list button>span{grid-row:1/3;width:2.45rem;height:2.45rem;display:grid;place-items:center;border-radius:.8rem;background:linear-gradient(145deg,#eaf6ff,#fff);border:1px solid var(--line2);font-weight:950;color:#087cff}
+.krave-settings-list b{font-size:.96rem;line-height:1.15}
+.krave-settings-list small{color:var(--muted2);font-weight:750;font-size:.78rem}
+.krave-settings-list i{grid-row:1/3;color:#8aa6c4;font-size:1.45rem;font-style:normal;font-weight:900}
+.krave-logout{width:100%;margin-top:.9rem;border:1px solid rgba(217,45,77,.28);border-radius:999px;padding:.9rem 1rem;background:rgba(255,241,244,.92);color:#c81e3a;font-weight:950;cursor:pointer;min-height:3rem}
+
+/* ===== Modo noche KraveAI: cristal azul oscuro, texto firme ===== */
+html[data-krave-theme="night"]{color-scheme:dark}
+html[data-krave-theme="night"] body{--ink:#eef6ff;--muted2:#a9bed8;--line2:rgba(125,180,240,.28);--glass:rgba(13,32,58,.82);--shadow:0 18px 45px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.12);--bg:#071426;--card:rgba(13,32,58,.88);--card-2:rgba(16,40,72,.92);--muted:#a9bed8;--text:#eef6ff;--line:rgba(125,180,240,.28);--chip:#12345e;--chip-text:#bfe1ff;color:#eef6ff;background:radial-gradient(42rem 26rem at 92% -10%,rgba(20,110,220,.42),transparent 62%),radial-gradient(34rem 22rem at -12% 28%,rgba(0,90,190,.34),transparent 60%),linear-gradient(160deg,#071426,#0a1e38 55%,#06101f)!important}
+html[data-krave-theme="night"] .topbar{background:rgba(7,20,38,.78)!important;box-shadow:0 8px 30px rgba(0,0,0,.28)}
+html[data-krave-theme="night"] .brand .name{color:#eef6ff}
+html[data-krave-theme="night"] .brand .name:after{color:#8fa9c9}
+html[data-krave-theme="night"] .aa-btn,html[data-krave-theme="night"] .krave-bell,html[data-krave-theme="night"] .krave-masc-perfil{background:rgba(13,32,58,.9)!important;color:#eef6ff;border-color:rgba(125,180,240,.38)}
+html[data-krave-theme="night"] .krave-approved-hero{background:radial-gradient(120% 150% at 85% 20%,rgba(25,110,220,.48),rgba(10,30,58,.35) 55%),linear-gradient(150deg,rgba(16,42,76,.94),rgba(8,25,48,.82));border-color:rgba(125,180,240,.32);box-shadow:0 18px 42px rgba(0,0,0,.34),inset 0 1px 0 rgba(255,255,255,.12)}
+html[data-krave-theme="night"] .krave-approved-hero h1,html[data-krave-theme="night"] .krave-network-head h2,html[data-krave-theme="night"] #socialGrid .card .title,html[data-krave-theme="night"] .krave-secure b{color:#eef6ff}
+html[data-krave-theme="night"] .krave-approved-hero p,html[data-krave-theme="night"] .krave-network-head p,html[data-krave-theme="night"] .krave-secure p{color:#a9bed8}
+html[data-krave-theme="night"] .krave-eyebrow2{background:rgba(13,32,58,.88);border-color:rgba(125,180,240,.38);color:#63c7ff}
+html[data-krave-theme="night"] #socialGrid .logo-wrap{background:radial-gradient(circle at 32% 24%,rgba(35,75,125,.96),rgba(10,30,58,.72) 58%,rgba(6,20,40,.62))!important;border-color:rgba(125,180,240,.38)!important;box-shadow:0 14px 28px rgba(0,0,0,.3),inset 0 2px 4px rgba(255,255,255,.14),inset 0 -14px 24px rgba(0,80,180,.24)!important}
+html[data-krave-theme="night"] .krave-secure{background:linear-gradient(120deg,rgba(13,32,58,.92),rgba(10,35,68,.76));border-color:rgba(125,180,240,.32)}
+html[data-krave-theme="night"] .krave-secure-ic{background:rgba(20,50,90,.9)}
+html[data-krave-theme="night"] .nav{background:rgba(8,24,46,.92)!important;border-color:rgba(125,180,240,.32)!important;box-shadow:0 18px 42px rgba(0,0,0,.4)}
+html[data-krave-theme="night"] .nav .item{color:#a9bed8}
+html[data-krave-theme="night"] .card,html[data-krave-theme="night"] .row,html[data-krave-theme="night"] .client-card,html[data-krave-theme="night"] .svc,html[data-krave-theme="night"] .krave-metric{background:rgba(13,32,58,.86)!important;color:#eef6ff;border-color:rgba(125,180,240,.28)!important}
+html[data-krave-theme="night"] .input,html[data-krave-theme="night"] input,html[data-krave-theme="night"] select,html[data-krave-theme="night"] textarea{background:rgba(8,24,46,.94)!important;color:#eef6ff!important;border-color:rgba(125,180,240,.34)!important}
+html[data-krave-theme="night"] .btn{background:rgba(16,42,76,.92);color:#eef6ff;border-color:rgba(125,180,240,.34)}
+html[data-krave-theme="night"] .btn.primary{background:linear-gradient(90deg,#2ea8ff,#0066ff);color:#fff}
+html[data-krave-theme="night"] .muted,html[data-krave-theme="night"] .sub{color:#a9bed8!important}
+html[data-krave-theme="night"] .sheet-backdrop{background:rgba(2,8,18,.62)}
+html[data-krave-theme="night"] .krave-sheet,html[data-krave-theme="night"] .modal .sheet{background:rgba(9,26,50,.97)!important;color:#eef6ff;border-color:rgba(125,180,240,.32)!important}
+html[data-krave-theme="night"] .krave-sheet p{color:#a9bed8}
+html[data-krave-theme="night"] .sheet-close,html[data-krave-theme="night"] .aa-options button,html[data-krave-theme="night"] .krave-secondary{background:rgba(16,42,76,.94);color:#eef6ff;border-color:rgba(125,180,240,.34)}
+html[data-krave-theme="night"] .admin-balance,html[data-krave-theme="night"] .pricing-config{background:linear-gradient(145deg,rgba(16,48,92,.92),rgba(9,26,50,.92));border-color:rgba(125,180,240,.3)}
+html[data-krave-theme="night"] .krave-profile-hero,html[data-krave-theme="night"] .krave-setting-block,html[data-krave-theme="night"] .krave-settings-list{background:rgba(13,32,58,.78);border-color:rgba(125,180,240,.3)}
+html[data-krave-theme="night"] .krave-profile-change,html[data-krave-theme="night"] .krave-segmented{background:rgba(8,24,46,.92);border-color:rgba(125,180,240,.3)}
+html[data-krave-theme="night"] .krave-settings-list button{color:#eef6ff;border-bottom-color:rgba(125,180,240,.2)}
+html[data-krave-theme="night"] .krave-settings-list button:active{background:rgba(20,55,100,.72)}
+html[data-krave-theme="night"] .krave-settings-list button>span{background:linear-gradient(145deg,rgba(25,65,115,.95),rgba(10,30,58,.95));border-color:rgba(125,180,240,.3)}
+html[data-krave-theme="night"] .krave-logout{background:rgba(80,18,34,.72);color:#ffb3c1;border-color:rgba(255,120,150,.36)}
+html[data-krave-theme="night"] .krave-masc-op,html[data-krave-theme="night"] .krave-masc-acc{background:rgba(16,42,76,.92);color:#eef6ff;border-color:rgba(125,180,240,.34)}
+html[data-krave-theme="night"] .krave-masc-op.sel,html[data-krave-theme="night"] .krave-masc-acc.sel{background:rgba(18,70,135,.92);border-color:#35b6ff}
+html[data-krave-theme="night"] .krave-masc-globo{background:rgba(9,26,50,.97);color:#eef6ff}
+html[data-krave-theme="night"] .smm-easy,html[data-krave-theme="night"] .smm-clean{background:linear-gradient(160deg,rgba(13,32,58,.97),rgba(8,25,48,.94));color:#eef6ff;border-color:rgba(125,180,240,.32)}
+html[data-krave-theme="night"] .smm-easy>label,html[data-krave-theme="night"] .smm-field,html[data-krave-theme="night"] .smm-guide b{color:#eef6ff}
+html[data-krave-theme="night"] .smm-selected,html[data-krave-theme="night"] .smm-option,html[data-krave-theme="night"] .smm-options{background:rgba(8,24,46,.96);color:#eef6ff;border-color:rgba(125,180,240,.34)}
+html[data-krave-theme="night"] .smm-selected small,html[data-krave-theme="night"] .smm-option small,html[data-krave-theme="night"] .smm-context-main small,html[data-krave-theme="night"] .smm-meta{color:#a9bed8}
+html[data-krave-theme="night"] .smm-option.active{background:rgba(18,70,135,.72)}
+html[data-krave-theme="night"] .smm-options-head{background:rgba(16,48,92,.96);color:#bfe1ff}
+html[data-krave-theme="night"] .smm-context-logo{background:linear-gradient(145deg,rgba(25,65,115,.95),rgba(10,30,58,.95));border-color:rgba(125,180,240,.32)}
+html[data-krave-theme="night"] .smm-change{background:rgba(16,48,92,.92)}
+html[data-krave-theme="night"] .smm-charge{background:rgba(12,40,76,.96)!important}
+html[data-krave-theme="night"] .smm-payment,html[data-krave-theme="night"] .smm-description,html[data-krave-theme="night"] .smm-guide{background:rgba(10,30,58,.9);border-color:rgba(125,180,240,.3);color:#eef6ff}
+html[data-krave-theme="night"] .krave-sidebar{background:rgba(9,26,50,.9);border-color:rgba(125,180,240,.3)}
+html[data-krave-theme="night"] .krave-sidebar button{color:#eef6ff}
+html[data-krave-theme="night"] .krave-sidebar .side-note{background:linear-gradient(160deg,rgba(20,65,120,.82),rgba(10,30,58,.78));border-color:rgba(125,180,240,.3)}
