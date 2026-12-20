@@ -406,3 +406,8 @@ html[data-krave-theme="night"] .smm-payment,html[data-krave-theme="night"] .smm-
 html[data-krave-theme="night"] .krave-sidebar{background:rgba(9,26,50,.9);border-color:rgba(125,180,240,.3)}
 html[data-krave-theme="night"] .krave-sidebar button{color:#eef6ff}
 html[data-krave-theme="night"] .krave-sidebar .side-note{background:linear-gradient(160deg,rgba(20,65,120,.82),rgba(10,30,58,.78));border-color:rgba(125,180,240,.3)}
+
+/* Created by Karmean Gomez: discreto y brillante, junto al nombre */
+.brand .created-by{font-size:.56rem;line-height:1.15;font-weight:800;letter-spacing:.02em;white-space:nowrap;align-self:center;margin-left:.1rem;background:linear-gradient(100deg,#8a6a1f,#d4af37 35%,#fff3b0 50%,#d4af37 65%,#8a6a1f);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 1px 4px rgba(212,175,55,.45));animation:krave-created-shine 3.2s ease-in-out infinite}
+@keyframes krave-created-shine{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@media(max-width:380px){.brand .created-by{font-size:.5rem}}
