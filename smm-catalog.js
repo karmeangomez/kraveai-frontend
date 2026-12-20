@@ -7,6 +7,8 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(d.error||'Error '+r.status);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);}}
 function money(v){return v==null?'Precio a consultar':'$'+Number(v).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})+' MXN / 1,000';}
 const coinsFmt=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
+const defaultQty=s=>s?.defaultQuantity??s?.min??null;
+const orderTotal=(s,qty)=>Math.round(Math.max(Number(s?.minChargeCoins||0),Number(s?.salePricePer1000||0)*Number(qty||0)/1000)*100)/100;
 async function loadWallet(){if(state.admin||!state.user){state.wallet=null;return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;return d;}catch(e){return null;}}
 
 /* Todo lo del proveedor se muestra en español y resumido: nunca el nombre largo original. */
@@ -92,7 +94,7 @@ async function load(){
    }
    const opts=groupServices(state.group);
    const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
-   if(!opts.some(x=>x.id===state.selected)){state.selected=best?.id??null;state.quantity=best?.min??null;}
+   if(!opts.some(x=>x.id===state.selected)){state.selected=best?.id??null;state.quantity=defaultQty(best);}
    render();return;
   }
   // Una sola sección para absolutamente todas las redes y servicios:
@@ -116,7 +118,7 @@ async function load(){
   }
   const opts=groupServices(state.group);
   const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
-  if(!opts.some(x=>x.id===state.selected)){state.selected=best?.id??null;state.quantity=best?.min??null;}
+  if(!opts.some(x=>x.id===state.selected)){state.selected=best?.id??null;state.quantity=defaultQty(best);}
   const sub=document.getElementById('networkSub');if(sub)sub.textContent='Una sola sección · elige y envía';
   render();
  }catch(e){if(box)box.innerHTML=`<div class="smm-easy"><h4>Catálogo no disponible</h4><p>${esc(e.message)}</p></div>`;}
@@ -183,7 +185,7 @@ function render(){
  const options=groupServices(state.group);
  let s=options.find(x=>x.id===state.selected)||options.find(x=>x.stats?.badges?.includes('recommended'))||options.find(x=>x.stats?.badges?.includes('best'))||options[0];
  if(s)state.selected=s.id;
- const qty=state.quantity??s?.min??'';
+ const qty=state.quantity??defaultQty(s)??'';
  const group=groups.find(g=>g.key===state.group);
  const networkGroups=state.network?groups.filter(g=>g.network===state.network):groups;
  const inNetwork=!!(state.network&&group&&group.network===state.network);
@@ -218,9 +220,9 @@ function render(){
    <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="Pega el enlace o @usuario" value="${esc(state.link)}"></label>
    <div class="smm-row2">
    <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}"></label>
-   <label class="smm-field"><span>${state.admin?'Cargo':'Cargo en coins'}</span><input class="input smm-charge" id="smmCharge" readonly value="${s.salePricePer1000==null?'Precio a consultar':(state.admin?'$'+(s.salePricePer1000*Number(qty||0)/1000).toFixed(2)+' MXN':'🪙 '+coinsFmt(s.salePricePer1000*Number(qty||0)/1000)+' coins')}"></label>
+   <label class="smm-field"><span>${state.admin?'Cargo':'Cargo en coins'}</span><input class="input smm-charge" id="smmCharge" readonly value="${s.salePricePer1000==null?'Precio a consultar':(state.admin?'$'+orderTotal(s,qty).toFixed(2)+' MXN':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins')}"></label>
    </div>
-   <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>Mín. ${s.min.toLocaleString('es-MX')} · Máx. ${s.max.toLocaleString('es-MX')}</span></div>
+   <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>Mín. ${s.min.toLocaleString('es-MX')} · Máx. ${s.max.toLocaleString('es-MX')}${s.minChargeCoins?' · Cargo mínimo '+coinsFmt(s.minChargeCoins)+' coins/post':''}</span></div>
    ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>1 coin = $1 MXN</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
    ${state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
      ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: $${s.autoPricePer1000} · Mínimo seguro: $${s.minSafePricePer1000} MXN${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
@@ -240,7 +242,7 @@ function render(){
    if(exact&&exact.key!==state.group){state.group=exact.key;state.selected=null;}
    else if(groups2.length&&!groups2.some(g=>g.key===state.group)){state.group=groups2[0].key;state.selected=null;}
    const opts=groupServices(state.group);
-   if(!opts.some(x=>x.id===state.selected)){const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];state.selected=best?.id??null;state.quantity=best?.min??null;}
+   if(!opts.some(x=>x.id===state.selected)){const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];state.selected=best?.id??null;state.quantity=defaultQty(best);}
    state.expanded=false;render();
    const nq=document.getElementById('smmQ');if(nq){nq.focus();nq.setSelectionRange(nq.value.length,nq.value.length);}
  },300);};
@@ -250,7 +252,7 @@ function render(){
    state.group=e.target.value;state.q='';state.expanded=false;
    const opts=groupServices(state.group);
    const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
-   state.selected=best?.id??null;state.quantity=best?.min??null;render();
+   state.selected=best?.id??null;state.quantity=defaultQty(best);render();
  };
  const change=document.getElementById('smmChange');
  if(change)change.onclick=()=>{if(typeof showView==='function')showView('home');};
@@ -259,7 +261,7 @@ function render(){
  box.querySelectorAll('[data-service]').forEach(b=>b.onclick=()=>{
    state.selected=Number(b.dataset.service);
    const ns=options.find(x=>x.id===state.selected);
-   if(ns&&(!state.quantity||state.quantity<ns.min||state.quantity>ns.max))state.quantity=ns.min;
+   if(ns&&(!state.quantity||state.quantity<ns.min||state.quantity>ns.max))state.quantity=defaultQty(ns);
    state.expanded=false;render();
  });
  const autoBtn=document.getElementById('smmAuto');if(autoBtn)autoBtn.onclick=async()=>{try{await api('set-price',{service:s.id,price:''});showToast('💰 Precio automático premium');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
@@ -268,13 +270,13 @@ function render(){
  if(!s)return;
  const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty');
  link.oninput=e=>{state.link=e.target.value;state.orderRequestId=null;};
- qtyEl.oninput=e=>{state.quantity=Number(e.target.value);state.orderRequestId=null;document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=s.salePricePer1000==null?'Precio a consultar':(state.admin?'$'+(s.salePricePer1000*Number(state.quantity||0)/1000).toFixed(2)+' MXN':'🪙 '+coinsFmt(s.salePricePer1000*Number(state.quantity||0)/1000)+' coins');};
+ qtyEl.oninput=e=>{state.quantity=Number(e.target.value);state.orderRequestId=null;document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=s.salePricePer1000==null?'Precio a consultar':(state.admin?'$'+orderTotal(s,state.quantity).toFixed(2)+' MXN':'🪙 '+coinsFmt(orderTotal(s,state.quantity))+' coins');};
  const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,price:document.getElementById('smmSale').value});showToast('💰 Precio guardado');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
  document.getElementById('smmOrder').onclick=async e=>{
   const btn=e.target;if(btn.disabled)return;
   if(!link.value.trim()){showToast('Pega el enlace o @usuario');link.focus();return;}
   if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){showToast(`Cantidad entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}`);qtyEl.focus();return;}
-  const total=Math.round(s.salePricePer1000*Number(qtyEl.value)/1000*100)/100;
+  const total=orderTotal(s,qtyEl.value);
   if(!state.admin&&!state.user){showToast('Inicia sesión con tu cuenta para pedir');return;}
   if(!confirm(state.admin?`Enviar ahora a SMM?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nCargo premium: $${total.toFixed(2)} MXN\nSin código de pago.`:`Pagar ${coinsFmt(total)} coins y enviar?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nSaldo: ${state.wallet?coinsFmt(state.wallet.coins):'—'} coins`))return;
   btn.disabled=true;btn.textContent=state.admin?'Enviando a SMM…':'Descontando coins y enviando…';
@@ -375,7 +377,7 @@ async function openWallet(prefill=''){
   const txLabel={recharge:'Recarga aprobada',order:'Pedido',refund:'Reembolso',admin_adjust:'Ajuste Admin'};
   box.innerHTML=`<section class="smm-easy smm-one smm-wallet">
    <button class="btn" id="walletBack">← Volver</button>
-   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b><small>1 coin = $1 MXN · IG Me gusta 200/1,000 · mínimo 5,000 por post = 1,000 coins</small></div></div>
+   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b><small>1 coin = $1 MXN · IG Me gusta 200/1,000 · cargo mínimo 1,000 coins/post · 5,000 = 1,000 coins</small></div></div>
    <b>Recargar coins</b><p class="muted">Deposita a la cuenta de Karmean, sube tu comprobante y al aprobarse se acreditan tus coins.</p>
    <div class="smm-coin-presets">${[100,450,500,1000,5000].map(v=>`<button type="button" data-coins="${v}">${v.toLocaleString('es-MX')}</button>`).join('')}</div>
    <label class="smm-field"><span>Monto a depositar (MXN = coins)</span><input class="input" id="rechargeAmount" type="number" min="10" step="1" inputmode="decimal" placeholder="Ej. 1000" value="${esc(prefill)}"></label>

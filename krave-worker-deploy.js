@@ -80,11 +80,13 @@ function parseStart(s,h){h=h??statText(s);if(/\binstant|instantaneo|immediate|in
  return null;}
 function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-MX',{maximumFractionDigits:1})+'M';if(v>=1e3)return (v/1e3).toLocaleString('es-MX',{maximumFractionDigits:1})+'K';return String(Math.round(v));}
 /* Tabla Instagram Karmean (1 coin = $1 MXN):
-   Seguidores $300/1,000 desde 10,000; Me gusta $200/1,000 desde 5,000
-   por post/enlace en un solo pedido (2,000=$400 · 5,000=$1,000, no repartir);
+   Seguidores $300/1,000 desde 10,000; Me gusta $200/1,000, se permite
+   menos de 5,000 por post/enlace pero el cargo mínimo es 1,000 coins
+   por post (5,000=1,000 · 10,000=2,000; no repartir entre posts);
    Vistas $10/1,000 desde 10,000. Demás tipos IG: piso premium + fórmula
    proporcional por costo/calidad y mínimos sensatos por tipo. */
-const IG_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500};
+const IG_MINIMUMS={followers:10000,likes:1,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500}; /* likes: mínimo del proveedor, cargo mínimo abajo */
+const IG_LIKES_MIN_CHARGE_COINS=1000;
 const IG_FIXED_PRICES={likes:200,views:10}; /* seguidores usa cfg.anchorMXN ($300) */
 const IG_PREMIUM_FLOORS={comments:1000,shares:250,saves:200,live:500,other:250};
 function enrichStats(services){
@@ -168,6 +170,9 @@ function applyPricing(services,cfg){
  }
  return cfg;
 }
+function minChargeFor(s){return s.network==='instagram'&&s.type==='likes'?IG_LIKES_MIN_CHARGE_COINS:0;}
+function orderAmountMXN(s,pricePer1000,quantity){return Math.round(Math.max(minChargeFor(s),Number(pricePer1000||0)*Number(quantity||0)/1000)*100)/100;}
+function defaultQuantityFor(s){if(s.network==='instagram'&&s.type==='likes')return Math.min(Math.max(Number(s.min||1),5000),Number(s.max)||Math.max(Number(s.min||1),5000));return s.min;}
 function effectivePrice(s,p){
  const sale=p[String(s.id)];
  if(sale&&Number(sale.price)>0)return{price:Number(sale.price),enabled:!!sale.enabled,source:'manual'};
@@ -346,7 +351,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
 
 function publicService(s, p, admin) {
   const eff = effectivePrice(s, p);
-  const out = { id:s.id, name:s.name, category:s.category, network:s.network, type:s.type, min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price, currency:'MXN', enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, stats:s._stats||null };
+  const out = { id:s.id, name:s.name, category:s.category, network:s.network, type:s.type, min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price, currency:'MXN', enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, minChargeCoins:minChargeFor(s)||null, defaultQuantity:defaultQuantityFor(s), stats:s._stats||null };
   if (admin) { out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.minSafePricePer1000 = s._minSafePrice; out.profitPer1000MXN = s._profitPer1000MXN ?? null; out.marginRatio = s._marginRatio ?? null; }
   return out;
 }
@@ -694,7 +699,7 @@ export default {
         let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
         const cfg=await paymentConfig(env);const bankConfigured=!!(cfg.clabe||cfg.account);
         let code=payCode();while(await getPayment(env,code))code=payCode();
-        const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:svc.name,network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN:+(sale.price*quantity/1000).toFixed(2),concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+        const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:svc.name,network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN:orderAmountMXN(svc,sale.price,quantity),concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
         await savePayment(env,pay);const order=await syncPaymentOrder(env,pay,svc);return json(env,req,200,{ok:true,payment:publicPayment(pay),order:publicOrder(order,admin),bank:cfg,bankConfigured,instructions:bankConfigured?`Transfiere exactamente $${pay.amountMXN.toFixed(2)} MXN y pon como concepto ${code}`:'Pedido registrado. Admin aún debe configurar la cuenta bancaria para pagar.'});
       }
       if(action==='upload-receipt'){const code=String(input.code||'').toUpperCase(),pay=await getPayment(env,code);if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});
@@ -770,7 +775,7 @@ export default {
         const requestId=String(input.requestId||'').slice(0,80);
         if(!admin&&!requestId)return json(env,req,400,{error:'Falta identificador del pedido'});
         if(requestId&&env.KRAVE_SMM){const existing=(await listOrders(env)).find(o=>o.requestId===requestId&&o.username===account.username);if(existing)return json(env,req,200,{ok:true,order:existing.providerOrder,record:publicOrder(existing,admin),duplicate:true,wallet:admin?null:publicWallet(await getWallet(env,account.username))});}
-        const amountMXN=Math.round(sale.price*quantity/1000*100)/100;
+        const amountMXN=orderAmountMXN(svc,sale.price,quantity);
         let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:svc.name,network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN,coinsCharged:admin?0:amountMXN,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
         let debit=null;
         if(!admin){
