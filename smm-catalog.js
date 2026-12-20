@@ -126,13 +126,15 @@ function matchesQ(s){
  const q=fold(state.q).trim();if(!q)return true;
  return fold(`${s.id} ${groupLabel(s.network,s.type)} ${shortName(s)} ${categoryLabel(s.category)}`).includes(q);
 }
+const PINNED_ORDER=['best','cheapest','fastest','value'];
+function pinnedRank(s){const b=s.stats?.badges||[];const ranks=PINNED_ORDER.map((x,i)=>b.includes(x)?i:99);return Math.min(...ranks);}
 function groupServices(key){
  return state.services.filter(s=>`${s.network}|${s.type}`===key&&matchesQ(s))
-  .sort((a,b)=>((b.stats?.badges?.includes('best')?1:0)-(a.stats?.badges?.includes('best')?1:0))||((b.stats?.score||0)-(a.stats?.score||0))||((b.stats?.speedMax||0)-(a.stats?.speedMax||0)));
+  .sort((a,b)=>(pinnedRank(a)-pinnedRank(b))||((b.stats?.score||0)-(a.stats?.score||0))||((b.stats?.speedMax||0)-(a.stats?.speedMax||0)));
 }
-function badgeHtml(s){const b=s.stats?.badges||[];return `${b.includes('best')?'<span class="smm-badge best">★ Mejor opción</span>':''}${b.includes('fastest')?'<span class="smm-badge fast">⚡ Más rápido</span>':''}${b.includes('cheapest')?'<span class="smm-badge cheap">💲 Más barato</span>':''}${b.includes('value')?'<span class="smm-badge value">⚖ Barato y veloz</span>':''}`;}
+function badgeHtml(s){const b=s.stats?.badges||[];return `${b.includes('best')?'<span class="smm-badge best">★ Mejor opción</span>':''}${b.includes('cheapest')?'<span class="smm-badge cheap">💲 Más barato</span>':''}${b.includes('fastest')?'<span class="smm-badge fast">⚡ Más rápido</span>':''}${b.includes('value')?'<span class="smm-badge value">⚖ Barato y veloz</span>':''}`;}
 function statsHtml(s){const x=s.stats||{};const st=stabilityOf(s);return `<div class="smm-stats"><span>⚡ ${esc(x.speedLabel&&!/según panel/.test(x.speedLabel)?x.speedLabel:'Velocidad no indicada')}</span><span>◷ ${esc(x.startLabel&&!/según panel/.test(x.startLabel)?x.startLabel:'Inicio no indicado')}</span><span>♻ ${esc(guaranteeOf(s))}</span>${st?`<span>✓ ${esc(st)}</span>`:''}${x.score?`<span class="smm-score">Índice Krave ${x.score}/100${x.rank?` · #${x.rank} de ${x.groupTotal}`:''}</span>`:''}</div>`;}
-function serviceLabel(s){const b=s.stats?.badges||[];const icons=(b.includes('best')?'★ ':'')+(b.includes('fastest')?'⚡ ':'')+(b.includes('cheapest')?'💲 ':'')+(b.includes('value')?'⚖ ':'');const sp=s.stats?.speedLabel&&!/no indicada|según panel/.test(s.stats.speedLabel)?' · '+s.stats.speedLabel:'';return `${icons}${s.id} · ${shortName(s)}${sp} · ${guaranteeOf(s)} · ${s.salePricePer1000==null?'Precio a consultar':'$'+Number(s.salePricePer1000).toFixed(2)+' MXN'}`;}
+function serviceLabel(s){const b=s.stats?.badges||[];const icons=(b.includes('best')?'★ ':'')+(b.includes('cheapest')?'💲 ':'')+(b.includes('fastest')?'⚡ ':'')+(b.includes('value')?'⚖ ':'');const sp=s.stats?.speedLabel&&!/no indicada|según panel/.test(s.stats.speedLabel)?' · '+s.stats.speedLabel:'';return `${icons}${s.id} · ${shortName(s)}${sp} · ${guaranteeOf(s)} · ${s.salePricePer1000==null?'Precio a consultar':'$'+Number(s.salePricePer1000).toFixed(2)+' MXN'}`;}
 function avgTime(s,qty){const x=s.stats||{};if(!x.speedMax)return x.startLabel&&!/según panel/.test(x.startLabel)?x.startLabel:'No indicado';const hours=(Number(qty||0)/x.speedMax)*24+(x.startHours||0);if(hours<1)return Math.max(1,Math.round(hours*60))+' minutos';if(hours<48)return (Math.round(hours*10)/10).toLocaleString('es-MX')+' horas';return (Math.round(hours/24*10)/10).toLocaleString('es-MX')+' días';}
 function categoryOptions(){const net=(state.network||'').toLowerCase();const syn={instagram:['instagram','ig'],tiktok:['tiktok','tk'],youtube:['youtube','yt'],facebook:['facebook','fb'],x:['twitter','x -','(x)'],threads:['threads'],telegram:['telegram','tg'],spotify:['spotify'],linkedin:['linkedin'],kick:['kick']}[net];
  let cats=state.categories||[];if(syn)cats=cats.filter(c=>syn.some(k=>c.toLowerCase().includes(k)));if(state.category&&!cats.includes(state.category))cats=[state.category,...cats];
@@ -140,8 +142,8 @@ function categoryOptions(){const net=(state.network||'').toLowerCase();const syn
 function optionTitle(s){
  const b=s.stats?.badges||[];
  if(b.includes('best'))return '★ Mejor opción';
- if(b.includes('fastest'))return '⚡ Más rápido';
  if(b.includes('cheapest'))return '💲 Más barato';
+ if(b.includes('fastest'))return '⚡ Más rápido';
  if(b.includes('value'))return '⚖ Barato y veloz';
  return shortName(s);
 }
