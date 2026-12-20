@@ -55,11 +55,7 @@ $('#aaOpen')?.addEventListener('click',()=>openSheet('aaSheet'));
    Clientes en vivo NO van en inicio: solo en Admin. */
 const home=$('#view-home');
 if(home&&!$('.krave-home-head')){
-  home.insertAdjacentHTML('afterbegin',`<section class="krave-home-head">
-  <div><h1>Redes sociales</h1><p>Toca una red y elige el servicio</p></div>
-  <form class="krave-search" id="kraveSearch"><span aria-hidden="true">⌕</span><input id="kraveSearchInput" type="search" placeholder="Buscar servicio…"><button type="submit">Buscar</button></form>
-  </section>`);
-  $('#kraveSearch').addEventListener('submit',e=>{e.preventDefault();const q=$('#kraveSearchInput').value.trim();if(window.openSmmCatalog)window.openSmmCatalog(null,q);});
+  /* Inicio aprobado: solo logos de redes, sin buscador ni títulos. */
   const titles=$$('#view-home .section-title');
   titles.forEach(t=>t.classList.add('krave-hide-home'));
   const ai=$('#aiPrompt'); if(ai&&ai.parentElement)ai.parentElement.classList.add('krave-ai-row');

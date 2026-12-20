@@ -228,3 +228,14 @@ button{font-size:calc(14px * var(--font-scale))}
  #socialGrid .logo-wrap svg{width:37px;height:37px}
  #socialGrid .card{gap:.35rem}
 }
+
+/* Aprobado: KraveAI original mejorado — inicio solo logos, sin buscador */
+.krave-home-head{display:none!important}
+#view-home.active{min-height:calc(100dvh - 8.7rem)}
+#socialGrid.grid{grid-template-columns:repeat(4,1fr);grid-template-rows:none;grid-auto-rows:1fr;gap:.55rem!important}
+#socialGrid .card{border-radius:1.35rem!important;background:linear-gradient(160deg,rgba(255,255,255,.96),rgba(222,240,255,.72))!important;border:1px solid rgba(255,255,255,.9)!important;box-shadow:0 14px 32px rgba(60,130,210,.16),inset 0 1px 0 #fff,inset 0 -12px 24px rgba(120,190,255,.12)!important;backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%)}
+#socialGrid .logo-wrap{width:3.1rem!important;height:3.1rem!important;border-radius:1.05rem;background:linear-gradient(145deg,#fff,rgba(232,246,255,.85));box-shadow:0 10px 22px rgba(60,130,210,.18),inset 0 1px 0 #fff}
+#socialGrid .logo-wrap svg{width:40px;height:40px;filter:drop-shadow(0 5px 8px rgba(20,70,140,.18))}
+#socialGrid .card .title{font-size:.74rem}
+@media(min-width:760px){#socialGrid.grid{grid-template-columns:repeat(7,1fr)}}
+@media(max-height:760px){#socialGrid .logo-wrap{width:2.55rem!important;height:2.55rem!important}#socialGrid .logo-wrap svg{width:33px;height:33px}#socialGrid .card{gap:.3rem;padding:.45rem .1rem!important}}

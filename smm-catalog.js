@@ -8,8 +8,8 @@ async function api(action,body={}){const r=await fetch(ENDPOINT,{method:'POST',h
 function money(v){return v==null?'Precio a consultar':'$'+Number(v).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})+' MXN / 1,000';}
 
 /* Todo lo del proveedor se muestra en español y resumido: nunca el nombre largo original. */
-const NET_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',other:'Otro'};
-const NET_ICON={instagram:'#ig',tiktok:'#tiktok',youtube:'#yt',facebook:'#fb',x:'#x',threads:'#threads',telegram:'#tg',spotify:'#sp',linkedin:'#li',kick:'#kick'};
+const NET_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',twitch:'Twitch',snapchat:'Snapchat',reddit:'Reddit',discord:'Discord',whatsapp:'WhatsApp',kwai:'Kwai',soundcloud:'SoundCloud',bluesky:'Bluesky',deezer:'Deezer',audiomack:'Audiomack',dribbble:'Dribbble',vk:'VK',shopee:'Shopee',google:'Google',other:'Otros'};
+const NET_ICON={instagram:'#ig',tiktok:'#tiktok',youtube:'#yt',facebook:'#fb',x:'#x',threads:'#threads',telegram:'#tg',spotify:'#sp',linkedin:'#li',kick:'#kick',twitch:'#twitch',snapchat:'#snap',reddit:'#reddit',discord:'#discord',whatsapp:'#wa',kwai:'#kwai',soundcloud:'#sc',bluesky:'#bsky',deezer:'#deezer',audiomack:'#am',dribbble:'#drib',vk:'#vk',shopee:'#shopee',google:'#google',other:'#otros'};
 const TYPE_ES={followers:'Seguidores',likes:'Me gusta',views:'Vistas',comments:'Comentarios',shares:'Compartidos',saves:'Guardados',live:'En vivo',other:'Servicio'};
 const REGION_ES=[[/\bindia(n)?\b|🇮🇳/,'India'],[/turkish|türkiye|turkey|🇹🇷/,'Turquía'],[/brazil|brasil|🇧🇷/,'Brasil'],[/\busa\b|united states|🇺🇸/,'EE. UU.'],[/\buk\b|united kingdom|🇬🇧/,'Reino Unido'],[/arab|🇦🇪/,'Árabe'],[/russian|russia|🇷🇺/,'Rusia'],[/ukrain|🇺🇦/,'Ucrania'],[/european|europe|🇪🇺/,'Europa'],[/french|france|🇫🇷/,'Francia'],[/german|germany|🇩🇪/,'Alemania'],[/indonesian|indonesia|🇮🇩/,'Indonesia'],[/italian|italy|🇮🇹/,'Italia'],[/chinese|china|🇨🇳/,'China'],[/egyptian|egypt|🇪🇬/,'Egipto'],[/azeri|azerbaijan|🇦🇿/,'Azerbaiyán'],[/mexic|🇲🇽/,'México'],[/spanish|spain|🇪🇸/,'España'],[/global|worldwide|🌎|🌍/,'Global']];
 const normTxt=s=>String(s||'').normalize('NFKC').toLowerCase();
@@ -97,7 +97,7 @@ async function load(){
    total=d.total;categories=d.categories||categories;all=all.concat(d.services||[]);offset=all.length;
    if(!d.services?.length)break;
   }
-  state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all);state.cachedAdmin=state.admin;
+  state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all).map(remapNetwork);state.cachedAdmin=state.admin;
   const groups=serviceGroups();
   if(state.q){
    const q=fold(state.q);
@@ -115,7 +115,9 @@ async function load(){
   render();
  }catch(e){if(box)box.innerHTML=`<div class="smm-easy"><h4>Catálogo no disponible</h4><p>${esc(e.message)}</p></div>`;}
 }
-const NET_ORDER=['instagram','tiktok','youtube','facebook','x','threads','telegram','spotify','linkedin','kick','other'];
+const NET_ORDER=['instagram','tiktok','youtube','facebook','x','threads','telegram','spotify','linkedin','kick','twitch','snapchat','reddit','discord','whatsapp','kwai','soundcloud','bluesky','deezer','audiomack','dribbble','vk','shopee','google','other'];
+const EXTRA_NET=[['twitch',/\btwitch\b/],['snapchat',/snapchat/],['reddit',/reddit/],['discord',/discord/],['whatsapp',/whatsapp/],['kwai',/kwai/],['soundcloud',/soundcloud/],['bluesky',/bluesky|blue ?sky/],['deezer',/deezer/],['audiomack',/audiomack/],['dribbble',/dribbble/],['vk',/\bvk(\.com)?\b/],['shopee',/shopee/],['google',/google/]];
+function remapNetwork(s){if(s.network&&s.network!=='other')return s;const h=normTxt(s.category+' '+s.name);const f=EXTRA_NET.find(([,r])=>r.test(h));if(f)s.network=f[0];return s;}
 const TYPE_ORDER=['followers','likes','views','live','comments','shares','saves','other'];
 function typeLabel(network,type){
  if(network==='telegram'&&type==='followers')return 'Miembros';
