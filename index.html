@@ -378,7 +378,7 @@
         <button class="btn primary" id="loginModeAdmin" type="button" style="flex:1">Admin</button>
         <button class="btn ghost" id="loginModeUser" type="button" style="flex:1">Mi cuenta</button>
       </div>
-      <input id="usernameInput" class="input" type="text" placeholder="Usuario creado por Admin" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" hidden style="margin-bottom:10px"/>
+      <input id="usernameInput" class="input" type="text" placeholder="Nombre de usuario" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" hidden style="margin-bottom:10px"/>
       <button class="btn primary" id="faceLoginBtn" type="button" hidden style="width:100%">◉ Entrar con rostro / huella</button>
       <div id="passwordWrap">
         <input id="passwordInput" class="input" type="password" placeholder="Contraseña" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" name="krave-admin-code" data-lpignore="true"/>
@@ -1141,7 +1141,7 @@ function kraveSetLoginMode(mode){
   document.getElementById('faceLoginBtn').hidden=user||!faceRecord();
   document.getElementById('passwordWrap').hidden=!user&&!!faceRecord();
   document.getElementById('usePasswordBtn').hidden=user||!faceRecord();
-  document.getElementById('faceNote').textContent=user?'Entra con el usuario y contraseña que te creó Admin.':(faceRecord()?'Toca para entrar con tu rostro o huella.':'Primera vez: entra con tu contraseña Admin y el rostro/huella quedará activado en este teléfono.');
+  document.getElementById('faceNote').textContent=user?'Entra solo con tu nombre de usuario y contraseña.':(faceRecord()?'Toca para entrar con tu rostro o huella.':'Primera vez: entra con tu contraseña Admin y el rostro/huella quedará activado en este teléfono.');
   const err=document.getElementById('errorMessage');if(err)err.style.display='none';
 }
 window.kraveSetLoginMode=kraveSetLoginMode;
