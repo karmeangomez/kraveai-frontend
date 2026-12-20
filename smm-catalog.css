@@ -19,3 +19,5 @@
 .smm-admin{display:grid;grid-template-columns:1fr auto;gap:8px}.smm-total{font-weight:900;color:#0a1a33}.smm-more{justify-self:center;padding:.8rem 1.2rem}
 @media(max-width:820px){.smm-toolbar{grid-template-columns:1fr 1fr}.smm-toolbar #smmQ{grid-column:1/-1}.smm-guide{grid-template-columns:1fr 1fr}.smm-guide>div{grid-column:1/-1}}
 @media(max-width:560px){.smm-pick{grid-template-columns:1fr}.smm-side{text-align:left;min-width:0}.smm-admin{grid-template-columns:1fr}.smm-guide{grid-template-columns:1fr}}
+
+.smm-badge.cheap{background:#e8f7ee;color:#087443}.smm-badge.value{background:#fff3d6;color:#8a5a00}.smm-payment{margin-top:12px;padding:14px;border:1px solid #dbe7f5;border-radius:16px;background:#f8fbff;line-height:1.55}.smm-payment label{display:block;margin:10px 0}.smm-pay-status{margin-top:10px;font-weight:700}

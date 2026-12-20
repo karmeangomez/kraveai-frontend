@@ -82,7 +82,9 @@ function enrichStats(services){
   [...list].sort((a,b)=>b._stats.score-a._stats.score||(b._stats.speedMax||0)-(a._stats.speedMax||0)).forEach((s,i)=>s._stats.rank=i+1);
   const best=[...list].sort((a,b)=>a._stats.rank-b._stats.rank)[0];
   const fastest=[...list].filter(s=>s._stats.speedMax).sort((a,b)=>b._stats.speedMax-a._stats.speedMax||b._stats.score-a._stats.score)[0];
-  for(const s of list)s._stats.badges=[...(s===best?['best']:[]),...(s===fastest?['fastest']:[])];
+  const cheapest=[...list].filter(s=>s._rate>0).sort((a,b)=>a._rate-b._rate||b._stats.score-a._stats.score)[0];
+  const value=[...list].filter(s=>s._rate>0&&s._stats.speedMax).sort((a,b)=>(b._stats.speedMax/b._rate)-(a._stats.speedMax/a._rate))[0];
+  for(const s of list)s._stats.badges=[...(s===best?['best']:[]),...(s===fastest?['fastest']:[]),...(s===cheapest?['cheapest']:[]),...(s===value?['value']:[])];
  }
  return services;
 }
@@ -174,6 +176,12 @@ async function clientsRefresh(env, users) {
   await Promise.all(Array.from({ length: Math.min(3, list.length) }, worker));
   return { usuarios, total: list.length, updated: Object.keys(usuarios).length, updatedAt: new Date().toISOString() };
 }
+
+async function paymentConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('payment-config','json').catch(()=>null):null;return saved||{bank:env.PAYMENT_BANK_NAME||'',holder:env.PAYMENT_ACCOUNT_HOLDER||'',clabe:env.PAYMENT_CLABE||'',account:env.PAYMENT_ACCOUNT_NUMBER||''};}
+function payCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(8);crypto.getRandomValues(b);return 'KRAVE-'+[...b].map(x=>a[x%a.length]).join('');}
+async function getPayment(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('payment:'+code,'json').catch(()=>null):null;}
+async function savePayment(env,pay){await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
+function publicPayment(pay){const{receipt,...rest}=pay;return{...rest,hasReceipt:!!receipt};}
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -192,10 +200,34 @@ export default {
         if (input.type) list = list.filter(s => s.type === input.type);
         if (input.category) list = list.filter(s => s.category === input.category);
         if (input.q) { const q = norm(input.q); list = list.filter(s => norm(`${s.id} ${s.category} ${s.name}`).includes(q)); }
-        const sort=String(input.sort||'recommended'); list=[...list].sort((a,b)=>sort==='fastest'?((b._stats?.speedMax||0)-(a._stats?.speedMax||0)||(b._stats?.score||0)-(a._stats?.score||0)):sort==='price'?(((p[String(a.id)]?.price??Infinity)-(p[String(b.id)]?.price??Infinity))||(b._stats?.score||0)-(a._stats?.score||0)):((b._stats?.score||0)-(a._stats?.score||0)||(b._stats?.speedMax||0)-(a._stats?.speedMax||0)));
+        const sort=String(input.sort||'recommended'); list=[...list].sort((a,b)=>sort==='fastest'?((b._stats?.speedMax||0)-(a._stats?.speedMax||0)||(b._stats?.score||0)-(a._stats?.score||0)):sort==='price'?(((p[String(a.id)]?.price??Infinity)-(p[String(b.id)]?.price??Infinity))||(a._rate-b._rate)):sort==='value'?(((b._stats?.speedMax||0)/Math.max(b._rate,.0001))-((a._stats?.speedMax||0)/Math.max(a._rate,.0001))):((b._stats?.score||0)-(a._stats?.score||0)||(b._stats?.speedMax||0)-(a._stats?.speedMax||0)));
         const total = list.length, offset = Math.max(0, Number(input.offset || 0)), limit = Math.min(500, Math.max(1, Number(input.limit || 100)));
         return json(env, req, 200, { total, totalCatalog:services.length, categories:[...new Set(services.map(s=>s.category))].sort(), syncedAt:new Date(cache.at).toISOString(), services:list.slice(offset, offset+limit).map(s=>publicService(s,p,admin)) });
       }
+
+      if(action==='payment-config'){return json(env,req,200,await paymentConfig(env));}
+      if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const cfg={bank:String(input.bank||'').slice(0,80),holder:String(input.holder||'').slice(0,120),clabe:String(input.clabe||'').replace(/\D/g,'').slice(0,18),account:String(input.account||'').replace(/[^\d-]/g,'').slice(0,30)};if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));return json(env,req,200,{ok:true,...cfg});}
+      if(action==='create-payment'){
+        const services=await catalog(env),svc=services.find(s=>s.id===Number(input.service));if(!svc)return json(env,req,400,{error:'Servicio no existe'});
+        const p=await prices(env),sale=p[String(svc.id)];if(!sale?.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});
+        const quantity=Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
+        let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
+        const cfg=await paymentConfig(env);if(!cfg.clabe&&!cfg.account)return json(env,req,409,{error:'Admin aún no configuró la cuenta bancaria'});
+        let code=payCode();while(await getPayment(env,code))code=payCode();
+        const pay={code,service:svc.id,serviceName:svc.name,link:u.toString(),quantity,amountMXN:+(sale.price*quantity/1000).toFixed(2),concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+        await savePayment(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay),bank:cfg,instructions:`Transfiere exactamente $${pay.amountMXN.toFixed(2)} MXN y pon como concepto ${code}`});
+      }
+      if(action==='upload-receipt'){const code=String(input.code||'').toUpperCase(),pay=await getPayment(env,code);if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});
+        const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
+        pay.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};pay.status='receipt_uploaded';await savePayment(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay)});}
+      if(action==='payment-status'){const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});return json(env,req,200,{payment:publicPayment(pay),bank:await paymentConfig(env)});}
+      if(action==='payments'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];const list=[];for(const code of idx.slice(0,100)){const pay=await getPayment(env,code);if(pay)list.push(admin&&input.includeReceipt?pay:publicPayment(pay));}return json(env,req,200,{payments:list});}
+      if(action==='confirm-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});
+        if(pay.status!=='paid'){pay.status='paid';pay.paidAt=new Date().toISOString();pay.confirmedBy='Admin';
+          if(input.createOrder!==false&&!pay.order){const order=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity)});pay.order=order.order;pay.orderedAt=new Date().toISOString();}
+          await savePayment(env,pay);}
+        return json(env,req,200,{ok:true,payment:publicPayment(pay)});}
+      if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay)});}
       if (action === 'set-price') {
         if (!admin) return json(env, req, 401, { error:'Admin requerido' });
         if (!env.KRAVE_SMM) return json(env, req, 503, { error:'Falta KV KRAVE_SMM en Cloudflare' });
