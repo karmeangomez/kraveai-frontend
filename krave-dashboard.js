@@ -52,7 +52,7 @@ document.body.insertAdjacentHTML('beforeend',`
  <label>Dólar seguro MXN<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
  <label>Margen mínimo ×<input class="input" id="priceMargin" type="number" min="1.1" max="10" step="0.1" value="2.3"></label>
  <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
- <small>Coins: 1 coin = $1 MXN · IG Seguidores recomendado 300 coins/1,000 · mínimo 10,000 · IG Me gusta 225/1,000 · IG Vistas 10/1,000</small></div>
+ <small>Coins: 1 coin = $1 MXN · IG Seguidores recomendado 300 coins/1,000 · mínimo 10,000 · IG Me gusta 225/1,000 · mínimo 10,000 · IG Vistas 10/1,000</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
