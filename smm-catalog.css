@@ -43,3 +43,5 @@
 .smm-description h3{margin:.1rem 0 .7rem}.smm-tools{display:flex;gap:.5rem;flex-wrap:wrap;justify-content:flex-end}
 .smm-tools .btn{font-size:.82rem;padding:.55rem .75rem}
 @media(max-width:560px){.smm-easy{padding:.85rem;border-radius:1.1rem}.smm-sort{grid-template-columns:1fr 1fr}.smm-send{width:100%}}
+.smm-summary{list-style:none;margin:.7rem 0;padding:0;display:grid;gap:.3rem;font-size:.92rem}
+.smm-summary li b{color:#0a4ea3}
