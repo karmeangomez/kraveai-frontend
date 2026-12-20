@@ -730,6 +730,20 @@ const FALLBACK_CONC = 4;
 function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
 
 async function postRefresh(users){
+  // Ruta principal: snapshot real publicado cada 30 min por GitHub Actions.
+  try{
+    const r = await fetchWithTimeout('/clients-snapshot.json?v='+Date.now(),{timeout:9000,cache:'no-store'});
+    if(r.ok){
+      const snap = await r.json();
+      const usuarios={};
+      (users||[]).forEach(u=>{ const info=snap.usuarios&&snap.usuarios[String(u).toLowerCase()]; if(info) usuarios[String(u).toLowerCase()]=info; });
+      if(Object.keys(usuarios).length){
+        window.__kraveSnapshotAt = snap.updatedAt || null;
+        return {usuarios,total:users.length,updated:Object.keys(usuarios).length,updatedAt:snap.updatedAt};
+      }
+    }
+    throw new Error('snapshot_empty');
+  }catch(e){ /* sigue con backend/Worker */ }
   try{
     const r = await fetchWithTimeout(apiUrl('/refresh-clients'),{
       method:'POST', timeout:9000,
@@ -850,8 +864,10 @@ async function hydrateAllBatchRobust(){
 
   saveClients(clients);
   paintRecent(); paintClientsGrid(clients);
-  const hora=new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});
-  if(loadProgress) loadProgress.textContent = done>0 ? `En vivo ${done}/${uniqueUsers.length} · ${hora}` : 'Sin conexión · datos guardados';
+  const snapDate = window.__kraveSnapshotAt ? new Date(window.__kraveSnapshotAt) : new Date();
+  const hora=snapDate.toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});
+  const fecha=snapDate.toLocaleDateString('es-MX',{day:'numeric',month:'short'});
+  if(loadProgress) loadProgress.textContent = done>0 ? `En vivo ${done}/${uniqueUsers.length} · actualizado ${fecha} ${hora}` : 'Sin conexión · datos guardados';
   window.__kraveHydrating=false;
   window.__kraveClientsUpdated=Date.now();
   document.dispatchEvent(new CustomEvent('krave:clients-updated',{detail:{done,total:uniqueUsers.length}}));
