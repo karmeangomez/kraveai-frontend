@@ -130,3 +130,14 @@
 .smm-progress{height:.5rem;border-radius:999px;background:#e3f0fc;overflow:hidden}.smm-progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#087cff,#25c6ff);transition:width .35s}.smm-progress-label{color:#087cff;font-weight:900}
 .smm-order-info{margin:0;color:#40536d;font-size:.84rem;line-height:1.45;overflow-wrap:anywhere}.smm-order-info a{color:#087cff}.smm-order-error{color:#c62828;font-weight:850}.smm-sent{border-color:#9be7bf!important}.smm-error{border-color:#ffb4b4!important}
 @media(max-width:420px){.smm-order-grid{grid-template-columns:repeat(2,1fr)}}
+
+
+/* Wallet Krave Coins compacta, mismo cristal */
+.smm-wallet-strip{display:flex;justify-content:space-between;align-items:center;gap:.6rem;padding:.55rem .7rem;border:1px solid rgba(245,190,60,.55);border-radius:.9rem;background:linear-gradient(145deg,#fff9e8,#fff)}
+.smm-wallet-strip span{display:grid;gap:.05rem}.smm-wallet-strip small{color:#8a6d1f;font-weight:750}.smm-wallet-strip button{border:0;border-radius:999px;padding:.5rem .8rem;background:#ffb300;color:#3d2a00;font:inherit;font-weight:950;cursor:pointer}
+.smm-wallet-hero{display:flex;gap:.8rem;align-items:center;padding:.9rem;border-radius:1rem;background:linear-gradient(145deg,#fff6d8,#fff);border:1px solid rgba(245,190,60,.55)}
+.smm-wallet-hero>span{font-size:2.2rem}.smm-wallet-hero div{display:grid;gap:.1rem}.smm-wallet-hero b{font-size:1.55rem}.smm-wallet-hero small{color:#64748f;font-weight:750}
+.smm-coin-presets{display:grid;grid-template-columns:repeat(5,1fr);gap:.4rem}.smm-coin-presets button{border:1px solid rgba(245,190,60,.6);background:#fff9e8;border-radius:999px;padding:.5rem .2rem;font:inherit;font-weight:900;cursor:pointer}
+.smm-tx-list{display:grid}.smm-tx-list>div{display:flex;justify-content:space-between;gap:.7rem;padding:.55rem 0;border-top:1px solid rgba(120,170,230,.25)}.smm-tx-list span{display:grid;min-width:0}.smm-tx-list small{color:#64748f;overflow-wrap:anywhere}.smm-tx-list .plus{color:#07864b}.smm-tx-list .minus{color:#c62828}
+html[data-krave-theme="night"] .smm-wallet-strip,html[data-krave-theme="night"] .smm-wallet-hero{background:linear-gradient(145deg,rgba(80,58,0,.55),rgba(13,32,58,.85))}
+@media(max-width:420px){.smm-coin-presets{grid-template-columns:repeat(3,1fr)}}

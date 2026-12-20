@@ -52,7 +52,7 @@ document.body.insertAdjacentHTML('beforeend',`
  <label>Dólar seguro MXN<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
  <label>Margen mínimo ×<input class="input" id="priceMargin" type="number" min="1.1" max="10" step="0.1" value="2.3"></label>
  <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
- <small>Ejemplos / 1,000: IG Seguidores $200 · TikTok Seguidores $73 · YouTube Vistas $41 · IG Me gusta $14</small></div>
+ <small>Coins: 1 coin = $1 MXN · IG Seguidores recomendado 200 coins/1,000 · IG Me gusta 225/1,000 · IG Vistas 10/1,000</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
@@ -84,6 +84,7 @@ document.body.insertAdjacentHTML('beforeend',`
   <div class="krave-settings-list">
     <button type="button" data-profile="mascot"><span>🐾</span><b>Tu mascota</b><small>Especie, ropa y accesorio</small><i>›</i></button>
     <button type="button" data-profile="orders"><span>📦</span><b>Pedidos</b><small>Seguimiento real SMM</small><i>›</i></button>
+    <button type="button" data-profile="wallet"><span>🪙</span><b>Mis coins</b><small>Saldo y recarga · 1 coin = $1 MXN</small><i>›</i></button>
     <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
     <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
     <button type="button" data-profile="clients" data-admin-only><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
@@ -147,6 +148,7 @@ $$('[data-profile]').forEach(b=>b.addEventListener('click',()=>{
   if(k==='aa')openSheet('aaSheet');
   if(k==='admin')window.kraveOpenAdmin();
   if(k==='orders'&&window.openOrders)window.openOrders(true);
+  if(k==='wallet'&&window.openWallet)window.openWallet();
   if(k==='clients'&&typeof showView==='function')showView('clients');
   if(k==='sync')$('#adminSync')?.click();
 }));
@@ -280,7 +282,8 @@ async function adminApi(action,token,body={}){
 async function refreshUsers(){
   const token=sessionStorage.getItem('krave_admin')||'',box=$('#adminUsersList');if(!token||!box)return;
   try{const d=await adminApi('admin-list-users',token);
-   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));box.innerHTML=d.users.length?d.users.map(u=>`<div class="krave-user-row"><span><b>${esc(u.name)}</b><small>@${esc(u.username)} · ${u.active?'Activa':'Desactivada'}</small></span><button type="button" data-user-toggle="${u.username}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-reset="${u.username}">Clave</button><button type="button" data-user-delete="${u.username}">Borrar</button></div>`).join(''):'<small>Aún no hay cuentas creadas.</small>';
+   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));box.innerHTML=d.users.length?d.users.map(u=>`<div class="krave-user-row"><span><b>${esc(u.name)}</b><small>@${esc(u.username)} · ${u.active?'Activa':'Desactivada'} · 🪙 ${Number(u.coins||0).toLocaleString('es-MX')} coins</small></span><button type="button" data-user-coins="${u.username}">Coins</button><button type="button" data-user-toggle="${u.username}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-reset="${u.username}">Clave</button><button type="button" data-user-delete="${u.username}">Borrar</button></div>`).join(''):'<small>Aún no hay cuentas creadas.</small>';
+   box.querySelectorAll('[data-user-coins]').forEach(b=>b.onclick=async()=>{const coins=prompt('Coins a sumar a @'+b.dataset.userCoins+' (usa negativo para restar). 1 coin = $1 MXN','100');if(coins==null)return;try{const r=await adminApi('admin-adjust-coins',token,{username:b.dataset.userCoins,coins:Number(coins),note:'Ajuste Admin'});showToast('🪙 Saldo @'+b.dataset.userCoins+': '+Number(r.wallet.coins).toLocaleString('es-MX')+' coins');refreshUsers();}catch(e){showToast('❌ '+e.message);}});
    box.querySelectorAll('[data-user-toggle]').forEach(b=>b.onclick=async()=>{await adminApi('admin-update-user',token,{username:b.dataset.userToggle,active:b.dataset.active==='1'});refreshUsers();});
    box.querySelectorAll('[data-user-reset]').forEach(b=>b.onclick=async()=>{const password=prompt('Nueva contraseña para @'+b.dataset.userReset+' (mínimo 6)');if(!password)return;try{await adminApi('admin-update-user',token,{username:b.dataset.userReset,password});showToast('🔐 Contraseña actualizada');}catch(e){showToast('❌ '+e.message);}});
    box.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Borrar la cuenta @'+b.dataset.userDelete+'?'))return;await adminApi('admin-update-user',token,{username:b.dataset.userDelete,delete:true});refreshUsers();});

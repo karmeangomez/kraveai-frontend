@@ -172,7 +172,12 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
    if(x.speedMax&&(!value||x.speedMax/sale>value._stats.speedMax/value._effPrice))value=s;
    if(sale>=s._minSafePrice&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&(x.score||0)>(recommended._stats?.score||0))))recommended=s;
   }
-  if(recommended&&recommended.network==='instagram'&&recommended.type==='followers'&&recommended._effSource==='auto'&&recommended._minSafePrice<=cfg.anchorMXN){recommended._autoPrice=cfg.anchorMXN;recommended._effPrice=cfg.anchorMXN;}
+  /* Precios ejemplo Karmean para el recomendado IG (solo si deja ganancia segura):
+     Seguidores $200/1,000 (100k=$20,000), Me gusta $225/1,000 (2,000=$450),
+     Vistas $10/1,000 (10,000=$100). 1 coin = $1 MXN. */
+  const igTarget=recommended&&recommended.network==='instagram'?{followers:cfg.anchorMXN,likes:225,views:10}[recommended.type]:null;
+  if(recommended&&igTarget&&recommended._effSource==='auto'&&recommended._minSafePrice<=igTarget){recommended._autoPrice=igTarget;recommended._effPrice=igTarget;
+   const costMXN=recommended._rate*cfg.fxMXN;recommended._profitPer1000MXN=Math.round(Math.max(0,igTarget-costMXN)*100)/100;recommended._marginRatio=costMXN>0?Math.round((igTarget/costMXN)*100)/100:0;}
   for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended'].includes(x)));
    if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
  }
@@ -267,7 +272,8 @@ async function buildPrivateChunk(env, pageIndex, meta, pageServices, cfg){
       const safe = Math.max(rate,0) * cfg.fxMXN * cfg.minMargin;
       let autoPrice = roundPremium(Math.max(raw, floor, safe));
       const minSafe = Math.ceil(safe * 100) / 100;
-      if ((svc.id === meta.anchorId || (svc.network === 'instagram' && svc.type === 'followers' && svc.priceSource === 'auto' && (svc.stats?.badges||[]).includes('recommended'))) && minSafe <= cfg.anchorMXN) autoPrice = cfg.anchorMXN;
+      const igTarget = svc.network === 'instagram' && svc.priceSource === 'auto' && (svc.stats?.badges||[]).includes('recommended') ? {followers:cfg.anchorMXN,likes:225,views:10}[svc.type] : null;
+      if ((svc.id === meta.anchorId || igTarget) && minSafe <= (igTarget || cfg.anchorMXN)) autoPrice = igTarget || cfg.anchorMXN;
       fields[svc.id] = [rate, autoPrice, minSafe];
     }
     await env.KRAVE_SMM.put('catalog-private:' + pageIndex, JSON.stringify({ version: meta.version, fields }));
@@ -467,6 +473,15 @@ async function refreshOrder(env,o){
   o.providerCurrency=d.currency||o.providerCurrency||'USD';
   o.lastCheckedAt=new Date().toISOString();o.lastError=null;
   Object.assign(o,orderProgress(o));
+  if(o.coinsCharged&&o.username&&o.username!=='Admin'){
+   const st=String(o.providerStatus||'').toLowerCase();
+   if(/cancel|refund/.test(st))await refundOrderCoins(env,o,coinCents(o.coinsCharged),'Reembolso automático: SMM canceló/reembolsó el pedido','refund:'+o.id);
+   else if(/partial/.test(st)&&o.remains!=null&&Number(o.quantity)>0){
+    const due=Math.round(coinCents(o.coinsCharged)*Math.min(1,Math.max(0,Number(o.remains))/Number(o.quantity)));
+    const already=coinCents(o.coinsRefunded||0);
+    if(due>already)await refundOrderCoins(env,o,due-already,'Reembolso parcial automático: parte no entregada','refund-partial:'+o.id+':'+due);
+   }
+  }
  }catch(e){o.lastCheckedAt=new Date().toISOString();o.lastError=e.message||'No se pudo consultar el proveedor';}
  return saveOrder(env,o);
 }
@@ -481,6 +496,45 @@ async function listOrders(env){
   else if(pay.order&&!map.get(code).providerOrder)map.set(code,await syncPaymentOrder(env,pay));
  }
  return[...map.values()].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+}
+
+
+/* ===== Wallet Krave Coins: 1 coin = $1 MXN =====
+   Cliente recarga depositando a la cuenta de Karmean y sube comprobante;
+   Admin aprueba y se acreditan coins. Al pedir se descuentan coins;
+   si SMM falla/cancela/reembolsa, los coins vuelven solos. Saldo en
+   centavos para no perder por decimales. Nunca se acredita solo por foto. */
+const coinCents=v=>Math.round(Number(v||0)*100);
+const centsCoins=v=>Math.round(Number(v||0))/100;
+async function getWallet(env,username){
+ const w=env.KRAVE_SMM?await env.KRAVE_SMM.get('wallet:'+username,'json').catch(()=>null):null;
+ return w&&Number.isFinite(w.balanceCents)?{username,balanceCents:w.balanceCents,transactions:Array.isArray(w.transactions)?w.transactions:[],updatedAt:w.updatedAt||null}:{username,balanceCents:0,transactions:[],updatedAt:null};
+}
+async function saveWallet(env,w){w.updatedAt=new Date().toISOString();w.transactions=(w.transactions||[]).slice(0,200);await env.KRAVE_SMM.put('wallet:'+w.username,JSON.stringify(w));return w;}
+function publicWallet(w){return{username:w.username,coins:centsCoins(w.balanceCents),balanceMXN:centsCoins(w.balanceCents),transactions:(w.transactions||[]).slice(0,50).map(t=>({id:t.id,type:t.type,coins:centsCoins(t.amountCents),balanceAfter:centsCoins(t.balanceAfterCents),note:t.note||'',ref:t.ref||null,createdAt:t.createdAt}))};}
+async function walletMove(env,username,amountCents,type,note,ref){
+ if(!env.KRAVE_SMM)throw Object.assign(new Error('Wallet no configurada'),{status:503});
+ amountCents=Math.round(amountCents);
+ const w=await getWallet(env,username);
+ if(ref){const dup=w.transactions.find(t=>t.ref===ref&&t.type===type);if(dup)return{wallet:w,transaction:dup,duplicate:true};}
+ if(amountCents<0&&w.balanceCents+amountCents<0)throw Object.assign(new Error(`Coins insuficientes: tienes ${centsCoins(w.balanceCents)} y necesitas ${centsCoins(-amountCents)}. Recarga ${centsCoins(-amountCents-w.balanceCents)} coins.`),{status:409,coins:centsCoins(w.balanceCents),needed:centsCoins(-amountCents),missing:centsCoins(-amountCents-w.balanceCents)});
+ w.balanceCents+=amountCents;
+ const tx={id:payCode().replace('KRAVE-','KRAVE-TX-'),type,amountCents,balanceAfterCents:w.balanceCents,note:String(note||'').slice(0,160),ref:ref||null,createdAt:new Date().toISOString()};
+ w.transactions.unshift(tx);await saveWallet(env,w);return{wallet:w,transaction:tx,duplicate:false};
+}
+function rechargeCode(){return payCode().replace('KRAVE-','KRAVE-COIN-');}
+async function getRecharge(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('recharge:'+code,'json').catch(()=>null):null;}
+async function saveRecharge(env,r){await env.KRAVE_SMM.put('recharge:'+r.code,JSON.stringify(r),{expirationTtl:60*60*24*180});const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];if(!idx.includes(r.code)){idx.unshift(r.code);await env.KRAVE_SMM.put('recharge-index',JSON.stringify(idx.slice(0,300)));}return r;}
+function publicRecharge(r,admin=false){const{receipt,...rest}=r;return{...rest,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};}
+async function listRecharges(env,username=null){const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];const out=[];for(const code of idx.slice(0,200)){const r=await getRecharge(env,code);if(r&&(!username||r.username===username))out.push(r);}return out;}
+async function refundOrderCoins(env,o,amountCents,note,ref){
+ amountCents=Math.min(Math.round(amountCents),Math.max(0,coinCents(o.coinsCharged||0)-coinCents(o.coinsRefunded||0)));
+ if(!amountCents||!o.username||o.username==='Admin')return o;
+ const moved=await walletMove(env,o.username,amountCents,'refund',note,ref);
+ o.coinsRefunded=centsCoins(coinCents(o.coinsRefunded||0)+amountCents);
+ o.walletBalanceAfter=centsCoins(moved.wallet.balanceCents);
+ if(coinCents(o.coinsRefunded)>=coinCents(o.coinsCharged||0))o.paymentStatus='refunded';else o.paymentStatus='partial_refund';
+ return o;
 }
 
 /* Cuentas creadas por Admin: usuario + contraseña con PBKDF2 y sesión revocable.
@@ -512,7 +566,7 @@ export default {
       if (action === 'auth') { if (!admin) return json(env, req, 401, { error:'Contraseña Admin incorrecta' }); return json(env, req, 200, { ok:true, admin:true }); }
       if(action==='admin-create-user'||action==='admin-list-users'||action==='admin-update-user'){
         if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'Falta KV KRAVE_SMM'});
-        if(action==='admin-list-users'){const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];const users=[];for(const name of idx){const u=await getUser(env,name);if(u)users.push(publicUser(u));}return json(env,req,200,{users});}
+        if(action==='admin-list-users'){const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];const users=[];for(const name of idx){const u=await getUser(env,name);if(u)users.push({...publicUser(u),coins:centsCoins((await getWallet(env,name)).balanceCents)});}return json(env,req,200,{users});}
         const username=normUsername(input.username);if(!/^[a-z0-9._-]{3,32}$/.test(username)||username==='admin')return json(env,req,400,{error:'Usuario inválido: 3 a 32 letras, números, punto, guión o _'});
         let u=await getUser(env,username);
         if(action==='admin-create-user'){
@@ -537,9 +591,67 @@ export default {
         u.lastLoginAt=new Date().toISOString();await saveUser(env,u);
         const session=await createUserSession(env,u);return json(env,req,200,{ok:true,user:publicUser(u),sessionToken:session.token,expiresAt:session.expiresAt});
       }
-      if(action==='user-me'){const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});return json(env,req,200,{ok:true,user:publicUser(u)});}
+      if(action==='user-me'){const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});const w=await getWallet(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(w.balanceCents)},wallet:publicWallet(w)});}
       if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
+
+      if(action==='wallet'||action==='create-recharge'||action==='upload-recharge-receipt'||action==='recharges'||action==='approve-recharge'||action==='reject-recharge'||action==='admin-adjust-coins'){
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Wallet no configurada'});
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(action==='wallet'){
+          if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
+          const username=admin&&input.username?normUsername(input.username):account.username;
+          if(username==='Admin')return json(env,req,200,{ok:true,wallet:{username:'Admin',coins:null,balanceMXN:null,transactions:[]},bank:await paymentConfig(env),recharges:[]});
+          const [w,rs,bank]=await Promise.all([getWallet(env,username),listRecharges(env,username),paymentConfig(env)]);
+          return json(env,req,200,{ok:true,wallet:publicWallet(w),bank,bankConfigured:!!(bank.clabe||bank.account),recharges:rs.slice(0,30).map(r=>publicRecharge(r,admin))});
+        }
+        if(action==='create-recharge'){
+          if(admin)return json(env,req,400,{error:'Admin no recarga coins: entra como cliente'});
+          if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para recargar'});
+          const amountMXN=Math.round(Number(input.amountMXN||input.coins||0)*100)/100;
+          if(!(amountMXN>=10)||amountMXN>100000)return json(env,req,400,{error:'Recarga mínima $10 MXN y máxima $100,000 MXN'});
+          const bank=await paymentConfig(env);let code=rechargeCode();while(await getRecharge(env,code))code=rechargeCode();
+          const r={code,username:account.username,accountName:account.name||account.username,amountMXN,coins:amountMXN,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+          await saveRecharge(env,r);
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:!!(bank.clabe||bank.account),instructions:(bank.clabe||bank.account)?`Deposita exactamente $${amountMXN.toFixed(2)} MXN y pon como concepto ${code}. Al aprobarse recibes ${amountMXN.toLocaleString('es-MX')} coins.`:'Recarga registrada. Admin aún debe configurar la cuenta bancaria.'});
+        }
+        if(action==='upload-recharge-receipt'){
+          if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
+          const r=await getRecharge(env,String(input.code||'').toUpperCase());if(!r)return json(env,req,404,{error:'Recarga no encontrada'});
+          if(!admin&&r.username!==account.username)return json(env,req,404,{error:'Recarga no encontrada'});
+          if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
+          const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
+          r.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};r.status='receipt_uploaded';await saveRecharge(env,r);
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r,admin)});
+        }
+        if(action==='recharges'){
+          if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
+          const rs=await listRecharges(env,admin?null:account.username);
+          return json(env,req,200,{ok:true,recharges:rs.slice(0,100).map(r=>publicRecharge(r,admin)),bank:await paymentConfig(env)});
+        }
+        if(action==='approve-recharge'||action==='reject-recharge'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          const r=await getRecharge(env,String(input.code||'').toUpperCase());if(!r)return json(env,req,404,{error:'Recarga no encontrada'});
+          if(action==='reject-recharge'){
+            if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
+            r.status='rejected';r.rejectedAt=new Date().toISOString();r.rejectedBy='Admin';await saveRecharge(env,r);
+            return json(env,req,200,{ok:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username))});
+          }
+          if(r.status==='approved')return json(env,req,200,{ok:true,duplicate:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username))});
+          const approvedMXN=Math.round(Number(input.amountMXN||r.amountMXN)*100)/100;
+          if(!(approvedMXN>0)||approvedMXN>100000)return json(env,req,400,{error:'Monto aprobado inválido'});
+          const moved=await walletMove(env,r.username,coinCents(approvedMXN),'recharge',`Recarga aprobada ${r.code}`,'recharge:'+r.code);
+          r.status='approved';r.approvedMXN=approvedMXN;r.coinsCredited=approvedMXN;r.approvedAt=new Date().toISOString();r.approvedBy='Admin';await saveRecharge(env,r);
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r,true),wallet:publicWallet(moved.wallet)});
+        }
+        if(action==='admin-adjust-coins'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          const username=normUsername(input.username);const u=await getUser(env,username);if(!u)return json(env,req,404,{error:'Usuario no existe'});
+          const coins=Math.round(Number(input.coins||0)*100)/100;if(!coins||Math.abs(coins)>100000)return json(env,req,400,{error:'Cantidad de coins inválida'});
+          const moved=await walletMove(env,username,coinCents(coins),'admin_adjust',String(input.note||'Ajuste Admin').slice(0,160),null);
+          return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(moved.wallet.balanceCents)},wallet:publicWallet(moved.wallet)});
+        }
+      }
       if (action === 'catalog') {
         const snap = await snapshotCatalog(env, req, input, admin, ctx);
         if (snap) return snap;
@@ -630,7 +742,8 @@ export default {
       }
       if (action === 'balance') { if (!admin) return json(env, req, 401, { error:'Admin requerido' }); return json(env, req, 200, await provider(env,'balance')); }
       if (action === 'add') {
-        if (!admin) return json(env, req, 401, { error:'Pedido protegido: falta autorización' });
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if (!account) return json(env, req, 401, { error:'Inicia sesión con tu cuenta para pedir' });
         const prep = await preparedCatalog(env), svc = prep.byId.get(Number(input.service));
         if (!svc) return json(env, req, 400, { error:'Servicio no existe en catálogo sincronizado' });
         const sale = effectivePrice(svc, prep.prices);
@@ -644,23 +757,34 @@ export default {
         if (input.comments) extra.comments = String(input.comments).slice(0,2000);
         if (input.runs && svc.dripfeed) { extra.runs=String(Math.max(1,Number(input.runs))); extra.interval=String(Math.max(1,Number(input.interval||60))); }
         const requestId=String(input.requestId||'').slice(0,80);
-        if(requestId&&env.KRAVE_SMM){const existing=(await listOrders(env)).find(o=>o.requestId===requestId);if(existing)return json(env,req,200,{ok:true,order:existing.providerOrder,record:publicOrder(existing,true),duplicate:true});}
-        let record={id:orderId(),requestId:requestId||null,username:'Admin',accountName:'Admin',service:svc.id,serviceName:svc.name,network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN:+(sale.price*quantity/1000).toFixed(2),paymentStatus:'admin_direct',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
-        if(env.KRAVE_SMM)record=await saveOrder(env,record);
+        if(!admin&&!requestId)return json(env,req,400,{error:'Falta identificador del pedido'});
+        if(requestId&&env.KRAVE_SMM){const existing=(await listOrders(env)).find(o=>o.requestId===requestId&&o.username===account.username);if(existing)return json(env,req,200,{ok:true,order:existing.providerOrder,record:publicOrder(existing,admin),duplicate:true,wallet:admin?null:publicWallet(await getWallet(env,account.username))});}
+        const amountMXN=Math.round(sale.price*quantity/1000*100)/100;
+        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:svc.name,network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN,coinsCharged:admin?0:amountMXN,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+        let debit=null;
+        if(!admin){
+          try{debit=await walletMove(env,account.username,-coinCents(amountMXN),'order',`Pedido ${record.id} · ${svc.name}`,'order:'+requestId);}
+          catch(e){return json(env,req,e.status||409,{error:e.message,coins:e.coins??null,needed:e.needed??amountMXN,missing:e.missing??null});}
+          if(debit.duplicate)return json(env,req,409,{error:'Este pedido ya se está procesando. Revisa Pedidos.',wallet:publicWallet(debit.wallet)});
+          record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);
+        }
+        try{if(env.KRAVE_SMM)record=await saveOrder(env,record);}
+        catch(e){if(debit)await refundOrderCoins(env,record,coinCents(amountMXN),'Reembolso automático: no se pudo registrar el pedido','refund:'+record.id).catch(()=>{});throw e;}
         try{
           const sent = await provider(env,'add',extra);
           if(!sent.order)throw Object.assign(new Error('El proveedor no devolvió número de pedido'),{status:502});
           record.providerOrder=sent.order;record.orderedAt=new Date().toISOString();record.status='Pending';record.providerStatus='Pending';record.lastError=null;
           if(env.KRAVE_SMM){record=await saveOrder(env,record);record=await refreshOrder(env,record);}
-          return json(env, req, 200, { ok:true, order:sent.order, record:publicOrder(record,true), service:svc.id, quantity, saleTotalMXN:record.amountMXN });
+          return json(env, req, 200, { ok:true, order:sent.order, record:publicOrder(record,admin), service:svc.id, quantity, saleTotalMXN:record.amountMXN, coinsCharged:record.coinsCharged||0, wallet:admin?null:publicWallet(await getWallet(env,account.username)) });
         }catch(e){
           record.status='send_failed';record.lastError=e.message||'No se pudo enviar al proveedor';
+          if(debit)await refundOrderCoins(env,record,coinCents(record.coinsCharged),'Reembolso automático: SMM no aceptó el pedido','refund:'+record.id).catch(()=>{});
           if(env.KRAVE_SMM)await saveOrder(env,record).catch(()=>{});
-          throw Object.assign(new Error('No se envió a SMM: '+(e.message||'error del proveedor')),{status:e.status||502,orderRecord:publicOrder(record,true)});
+          throw Object.assign(new Error('No se envió a SMM: '+(e.message||'error del proveedor')+(debit?` · Se te regresaron ${record.coinsCharged} coins.`:'' )),{status:e.status||502,orderRecord:publicOrder(record,admin)});
         }
       }
       if (action === 'status') { const account=admin?{username:'Admin'}:await sessionUser(env,req); if(!account)return json(env,req,401,{error:'Inicia sesión'}); const wanted=String(input.order||input.id||''); const known=env.KRAVE_SMM?(await listOrders(env)).find(o=>o.id===wanted||String(o.providerOrder||'')===wanted):null; if(known&&!admin&&known.username!==account.username)return json(env,req,404,{error:'Pedido no encontrado'}); if(known?.providerOrder){const refreshed=await refreshOrder(env,known);return json(env,req,200,{ok:true,order:publicOrder(refreshed,admin)});} if(!admin)return json(env,req,404,{error:'Pedido no encontrado'}); return json(env, req, 200, await provider(env,'status',{order:wanted})); }
       return json(env, req, 400, { error:'Acción no permitida' });
-    } catch (e) { return json(env, req, e.status || 502, { error:e.message || 'Error del proveedor' }); }
+    } catch (e) { return json(env, req, e.status || 502, { error:e.message || 'Error del proveedor', ...(e.orderRecord?{order:e.orderRecord}:{}), ...(e.coins!=null?{coins:e.coins,needed:e.needed,missing:e.missing}:{}) }); }
   }
 };
