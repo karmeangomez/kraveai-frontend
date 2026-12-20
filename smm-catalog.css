@@ -45,3 +45,24 @@
 @media(max-width:560px){.smm-easy{padding:.85rem;border-radius:1.1rem}.smm-sort{grid-template-columns:1fr 1fr}.smm-send{width:100%}}
 .smm-summary{list-style:none;margin:.7rem 0;padding:0;display:grid;gap:.3rem;font-size:.92rem}
 .smm-summary li b{color:#0a4ea3}
+
+/* Una sola sección: Servicio desplegable, todas las redes y servicios */
+.smm-one{max-width:46rem;margin:0 auto}
+.smm-selected,.smm-option{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.8rem;align-items:center;text-align:left;border:1px solid rgba(120,170,230,.5);background:#fff;color:#0a1a33;border-radius:.85rem;padding:.85rem 1rem;font:inherit;cursor:pointer}
+.smm-selected{border-color:#35b6ff;box-shadow:0 8px 24px rgba(8,124,255,.12)}
+.smm-selected b,.smm-option b{display:block;font-size:1rem}
+.smm-selected small,.smm-option small{display:block;margin-top:.2rem;color:#64748f;line-height:1.35}
+.smm-chevron{color:#087cff;font-size:1.35rem;font-weight:900}
+.smm-options{display:grid;max-height:19rem;overflow:auto;border:1px solid rgba(120,170,230,.45);border-radius:.85rem;background:#fff;margin-top:-.35rem}
+.smm-option{border:0;border-bottom:1px solid rgba(120,170,230,.22);border-radius:0;padding:.8rem 1rem}
+.smm-option:last-child{border-bottom:0}
+.smm-option.active{background:#eaf4ff;box-shadow:inset 4px 0 0 #087cff}
+.smm-check{color:#087cff;font-weight:1000;font-size:1.1rem;min-width:1rem;text-align:center}
+.smm-adminline{display:grid;gap:.45rem}
+.smm-adminline small{color:#079455;font-weight:800}
+.smm-adminlinks{display:flex;gap:.8rem}
+.smm-adminlinks button{border:0;background:transparent;color:#087cff;font:inherit;font-weight:850;cursor:pointer;padding:0}
+.smm-payform{display:grid;gap:.7rem}
+.smm-payform label{display:grid;gap:.35rem;font-weight:850}
+.smm-payrow{padding:.9rem 0;border-top:1px solid rgba(120,170,230,.3);line-height:1.5}
+@media(max-width:560px){.smm-options{max-height:16rem}.smm-selected,.smm-option{padding:.8rem}}
