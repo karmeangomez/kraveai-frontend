@@ -9,6 +9,7 @@ function money(v){return v==null?'Precio a consultar':'$'+Number(v).toLocaleStri
 
 /* Todo lo del proveedor se muestra en español y resumido: nunca el nombre largo original. */
 const NET_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',other:'Otro'};
+const NET_ICON={instagram:'#ig',tiktok:'#tiktok',youtube:'#yt',facebook:'#fb',x:'#x',threads:'#threads',telegram:'#tg',spotify:'#sp',linkedin:'#li',kick:'#kick'};
 const TYPE_ES={followers:'Seguidores',likes:'Me gusta',views:'Vistas',comments:'Comentarios',shares:'Compartidos',saves:'Guardados',live:'En vivo',other:'Servicio'};
 const REGION_ES=[[/\bindia(n)?\b|🇮🇳/,'India'],[/turkish|türkiye|turkey|🇹🇷/,'Turquía'],[/brazil|brasil|🇧🇷/,'Brasil'],[/\busa\b|united states|🇺🇸/,'EE. UU.'],[/\buk\b|united kingdom|🇬🇧/,'Reino Unido'],[/arab|🇦🇪/,'Árabe'],[/russian|russia|🇷🇺/,'Rusia'],[/ukrain|🇺🇦/,'Ucrania'],[/european|europe|🇪🇺/,'Europa'],[/french|france|🇫🇷/,'Francia'],[/german|germany|🇩🇪/,'Alemania'],[/indonesian|indonesia|🇮🇩/,'Indonesia'],[/italian|italy|🇮🇹/,'Italia'],[/chinese|china|🇨🇳/,'China'],[/egyptian|egypt|🇪🇬/,'Egipto'],[/azeri|azerbaijan|🇦🇿/,'Azerbaiyán'],[/mexic|🇲🇽/,'México'],[/spanish|spain|🇪🇸/,'España'],[/global|worldwide|🌎|🌍/,'Global']];
 const normTxt=s=>String(s||'').normalize('NFKC').toLowerCase();
@@ -167,7 +168,9 @@ function render(){
  if(s)state.selected=s.id;
  const qty=state.quantity??s?.min??'';
  const group=groups.find(g=>g.key===state.group);
+ const nets=[...new Set(groups.map(g=>g.network))];
  box.innerHTML=`<section class="smm-easy smm-one" aria-label="Nuevo pedido">
+  <div class="smm-logos" aria-label="Redes sociales">${nets.map(n=>`<button type="button" data-netlogo="${n}" class="${group?.network===n?'active':''}" title="${esc(NET_ES[n]||n)}">${NET_ICON[n]?`<svg aria-hidden="true"><use href="${NET_ICON[n]}"></use></svg>`:'<span>✦</span>'}<small>${esc(NET_ES[n]||n)}</small></button>`).join('')}</div>
   <label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar" value="${esc(state.q)}" autocomplete="off"></label>
   <label>Servicio
    <select class="input" id="smmGroup" aria-label="Servicio">
@@ -185,13 +188,16 @@ function render(){
     </button>`).join('')}
    </div>`:''}
    <label>Enlace<input class="input" id="smmLink" placeholder="Pega el enlace o @usuario" value="${esc(state.link)}"></label>
+   <div class="smm-row3">
    <label>Cantidad<input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}"></label>
-   <div class="smm-minmax">Mín.: ${s.min.toLocaleString()} - Máx.: ${s.max.toLocaleString()}</div>
    <label>Tiempo medio<input class="input" id="smmTime" readonly value="${esc(avgTime(s,qty))}"></label>
    <label>Cargo<input class="input" id="smmCharge" readonly value="${s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(qty||0)/1000).toFixed(2)+' MXN'}"></label>
+   </div>
+   <div class="smm-minmax">Mín.: ${s.min.toLocaleString()} - Máx.: ${s.max.toLocaleString()} · $${Number(s.salePricePer1000||0).toLocaleString('es-MX')} MXN / 1,000</div>
    ${state.admin?`<div class="smm-adminline">
-     ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000</small>`:''}
-     <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar precio</button></div>
+     ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: $${s.autoPricePer1000} · Mínimo seguro: $${s.minSafePricePer1000} MXN</small>`:''}
+     <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
+     <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · ancla IG Seguidores 100,000 = $20,000 MXN'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
    </div>`:''}
    <button class="btn primary smm-send" id="smmOrder" ${s.enabled?'':'disabled'}>${s.enabled?'Enviar':'Precio a consultar'}</button>
@@ -218,6 +224,13 @@ function render(){
    const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
    state.selected=best?.id??null;state.quantity=best?.min??null;render();
  };
+ box.querySelectorAll('[data-netlogo]').forEach(b=>b.onclick=()=>{
+   const net=b.dataset.netlogo;const gs=serviceGroups().filter(g=>g.network===net);
+   const g=gs.find(x=>x.type==='followers')||gs[0];if(!g)return;
+   state.group=g.key;state.q='';state.expanded=true;
+   const opts=groupServices(state.group);const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
+   state.selected=best?.id??null;state.quantity=best?.min??null;render();
+ });
  const toggle=document.getElementById('smmToggle');
  if(toggle)toggle.onclick=()=>{state.expanded=!state.expanded;render();};
  box.querySelectorAll('[data-service]').forEach(b=>b.onclick=()=>{
@@ -226,6 +239,7 @@ function render(){
    if(ns&&(!state.quantity||state.quantity<ns.min||state.quantity>ns.max))state.quantity=ns.min;
    render();
  });
+ const autoBtn=document.getElementById('smmAuto');if(autoBtn)autoBtn.onclick=async()=>{try{await api('set-price',{service:s.id,price:''});showToast('💰 Precio automático premium');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
  const payments=document.getElementById('smmPayments');if(payments)payments.onclick=openPayments;
  const sync=document.getElementById('smmSync');if(sync)sync.onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');state.services=[];load();}catch(e){showToast('❌ '+e.message);}};
  if(!s)return;

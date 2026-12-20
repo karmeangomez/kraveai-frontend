@@ -89,17 +89,66 @@ function enrichStats(services){
  return services;
 }
 
+/* Precios premium KraveAI (ancla Karmean): mejor Instagram Seguidores =
+   $200 MXN/1,000 (100,000 = $20,000). El resto se adapta proporcional a
+   costo + calidad (Índice Krave), con piso por tipo y piso anti-pérdida
+   costo USD x tipo de cambio seguro x margen mínimo. Admin puede editar
+   cualquier servicio (override) o volver al automático; nunca bajo el
+   costo seguro. El cliente solo ve el precio premium, nunca el costo. */
+const PRICING_DEFAULT={anchorMXN:200,fxMXN:19,minMargin:2.3,floors:{followers:35,likes:12,views:8,comments:80,shares:15,saves:15,live:60,other:25}};
+function mergePricing(saved){const c={...PRICING_DEFAULT,...(saved||{}),floors:{...PRICING_DEFAULT.floors,...((saved||{}).floors||{})}};
+ c.anchorMXN=Math.min(100000,Math.max(1,Number(c.anchorMXN)||200));
+ c.fxMXN=Math.min(40,Math.max(10,Number(c.fxMXN)||19));
+ c.minMargin=Math.min(10,Math.max(1.1,Number(c.minMargin)||2.3));
+ for(const k of Object.keys(c.floors))c.floors[k]=Math.min(100000,Math.max(0,Number(c.floors[k])||0));
+ return c;}
+function roundPremium(v){if(!(v>0))return 0;const step=v<100?1:v<500?5:v<2000?10:50;return Math.ceil(v/step)*step;}
+function applyPricing(services,cfg){
+ cfg=mergePricing(cfg);
+ const anchor=services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('best')&&s._rate>0)
+  ||services.filter(s=>s.network==='instagram'&&s.type==='followers'&&s._rate>0).sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||0))[0];
+ const anchorRate=anchor?._rate||4.224,anchorScore=anchor?._stats?.score||72;
+ const qBase=.82+.36*(anchorScore/100);
+ for(const s of services){
+  const score=s._stats?.score||50;
+  const quality=(.82+.36*(score/100))/qBase;
+  const raw=cfg.anchorMXN*(Math.max(s._rate,0)/anchorRate)*quality;
+  const floor=(cfg.floors[s.type]??cfg.floors.other)*(.7+.6*(score/100));
+  const safe=Math.max(s._rate,0)*cfg.fxMXN*cfg.minMargin;
+  s._autoPrice=roundPremium(Math.max(raw,floor,safe));
+  s._minSafePrice=Math.ceil(safe*100)/100;
+ }
+ return cfg;
+}
+function effectivePrice(s,p){
+ const sale=p[String(s.id)];
+ if(sale&&Number(sale.price)>0)return{price:Number(sale.price),enabled:!!sale.enabled,source:'manual'};
+ return{price:s._autoPrice||null,enabled:!!s._autoPrice,source:'auto'};
+}
+function refreshPriceBadges(services,p){
+ const groups=new Map();
+ for(const s of services){const k=`${s.network}|${s.type}`;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(s);}
+ for(const list of groups.values()){
+  const priced=list.filter(s=>effectivePrice(s,p).enabled);
+  const cheapest=[...priced].sort((a,b)=>effectivePrice(a,p).price-effectivePrice(b,p).price||(b._stats?.score||0)-(a._stats?.score||0))[0];
+  const value=[...priced].filter(s=>s._stats?.speedMax).sort((a,b)=>(b._stats.speedMax/effectivePrice(b,p).price)-(a._stats.speedMax/effectivePrice(a,p).price))[0];
+  for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>x!=='cheapest'&&x!=='value'));
+   if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
+ }
+}
+
+async function pricingConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('pricing-config','json').catch(()=>null):null;return mergePricing(saved);}
 async function catalog(env, force = false) {
   if (!force && cache.services && Date.now() - cache.at < 10 * 60 * 1000) return cache.services;
   const raw = await provider(env, 'services');
   if (!Array.isArray(raw)) throw Object.assign(new Error('Catálogo inválido'), { status: 502 });
-  cache = { at: Date.now(), services: raw.map(s => ({ id:Number(s.service), name:String(s.name||''), category:String(s.category||''), min:Number(s.min||1), max:Number(s.max||0), refill:!!s.refill, cancel:!!s.cancel, dripfeed:!!s.dripfeed, _rate:Number(s.rate||0), ...classify(s) })).filter(s => s.id > 0) }; enrichStats(cache.services);
+  cache = { at: Date.now(), services: raw.map(s => ({ id:Number(s.service), name:String(s.name||''), category:String(s.category||''), min:Number(s.min||1), max:Number(s.max||0), refill:!!s.refill, cancel:!!s.cancel, dripfeed:!!s.dripfeed, _rate:Number(s.rate||0), ...classify(s) })).filter(s => s.id > 0) }; enrichStats(cache.services);applyPricing(cache.services,PRICING_DEFAULT);
   return cache.services;
 }
 function publicService(s, p, admin) {
-  const sale = p[String(s.id)];
-  const out = { id:s.id, name:s.name, category:s.category, network:s.network, type:s.type, min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:sale?.price ?? null, currency:sale?.currency || 'MXN', enabled:!!sale?.enabled, stats:s._stats||null };
-  if (admin) out.providerCostPer1000USD = s._rate;
+  const eff = effectivePrice(s, p);
+  const out = { id:s.id, name:s.name, category:s.category, network:s.network, type:s.type, min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price, currency:'MXN', enabled:eff.enabled, priceSource:eff.source, stats:s._stats||null };
+  if (admin) { out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.minSafePricePer1000 = s._minSafePrice; }
   return out;
 }
 
@@ -194,22 +243,24 @@ export default {
       if (action === 'auth') { if (!admin) return json(env, req, 401, { error:'Contraseña Admin incorrecta' }); return json(env, req, 200, { ok:true, admin:true }); }
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
       if (action === 'catalog') {
-        const [services, p] = await Promise.all([catalog(env, !!input.refresh && admin), prices(env)]);
+        const [services, p, pcfg] = await Promise.all([catalog(env, !!input.refresh && admin), prices(env), pricingConfig(env)]); applyPricing(services, pcfg); refreshPriceBadges(services, p);
         let list = services;
         if (input.network) list = list.filter(s => s.network === input.network);
         if (input.type) list = list.filter(s => s.type === input.type);
         if (input.category) list = list.filter(s => s.category === input.category);
         if (input.q) { const q = norm(input.q); list = list.filter(s => norm(`${s.id} ${s.category} ${s.name}`).includes(q)); }
-        const sort=String(input.sort||'recommended'); list=[...list].sort((a,b)=>sort==='fastest'?((b._stats?.speedMax||0)-(a._stats?.speedMax||0)||(b._stats?.score||0)-(a._stats?.score||0)):sort==='price'?(((p[String(a.id)]?.price??Infinity)-(p[String(b.id)]?.price??Infinity))||(a._rate-b._rate)):sort==='value'?(((b._stats?.speedMax||0)/Math.max(b._rate,.0001))-((a._stats?.speedMax||0)/Math.max(a._rate,.0001))):((b._stats?.score||0)-(a._stats?.score||0)||(b._stats?.speedMax||0)-(a._stats?.speedMax||0)));
+        const sort=String(input.sort||'recommended'); list=[...list].sort((a,b)=>sort==='fastest'?((b._stats?.speedMax||0)-(a._stats?.speedMax||0)||(b._stats?.score||0)-(a._stats?.score||0)):sort==='price'?(((effectivePrice(a,p).price??Infinity)-(effectivePrice(b,p).price??Infinity))||(b._stats?.score||0)-(a._stats?.score||0)):sort==='value'?(((b._stats?.speedMax||0)/Math.max(effectivePrice(b,p).price||Infinity,1))-((a._stats?.speedMax||0)/Math.max(effectivePrice(a,p).price||Infinity,1))):((b._stats?.score||0)-(a._stats?.score||0)||(b._stats?.speedMax||0)-(a._stats?.speedMax||0)));
         const total = list.length, offset = Math.max(0, Number(input.offset || 0)), limit = Math.min(500, Math.max(1, Number(input.limit || 100)));
-        return json(env, req, 200, { total, totalCatalog:services.length, categories:[...new Set(services.map(s=>s.category))].sort(), syncedAt:new Date(cache.at).toISOString(), services:list.slice(offset, offset+limit).map(s=>publicService(s,p,admin)) });
+        return json(env, req, 200, { total, totalCatalog:services.length, pricing:{anchorMXN:pcfg.anchorMXN,anchor:'Instagram Seguidores 100,000 = $'+(pcfg.anchorMXN*100).toLocaleString('es-MX')+' MXN'}, categories:[...new Set(services.map(s=>s.category))].sort(), syncedAt:new Date(cache.at).toISOString(), services:list.slice(offset, offset+limit).map(s=>publicService(s,p,admin)) });
       }
 
+      if(action==='pricing-config'){const cfg=await pricingConfig(env);return json(env,req,200,admin?{ok:true,...cfg}:{ok:true,anchorMXN:cfg.anchorMXN});}
+      if(action==='set-pricing-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'Falta KV KRAVE_SMM'});const cfg=mergePricing({...await pricingConfig(env),anchorMXN:input.anchorMXN,fxMXN:input.fxMXN,minMargin:input.minMargin,floors:input.floors});await env.KRAVE_SMM.put('pricing-config',JSON.stringify(cfg));return json(env,req,200,{ok:true,...cfg});}
       if(action==='payment-config'){return json(env,req,200,await paymentConfig(env));}
       if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const cfg={bank:String(input.bank||'').slice(0,80),holder:String(input.holder||'').slice(0,120),clabe:String(input.clabe||'').replace(/\D/g,'').slice(0,18),account:String(input.account||'').replace(/[^\d-]/g,'').slice(0,30)};if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));return json(env,req,200,{ok:true,...cfg});}
       if(action==='create-payment'){
         const services=await catalog(env),svc=services.find(s=>s.id===Number(input.service));if(!svc)return json(env,req,400,{error:'Servicio no existe'});
-        const p=await prices(env),sale=p[String(svc.id)];if(!sale?.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});
+        const p=await prices(env);applyPricing(services,await pricingConfig(env));const sale=effectivePrice(svc,p);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});
         const quantity=Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
         let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
         const cfg=await paymentConfig(env);if(!cfg.clabe&&!cfg.account)return json(env,req,409,{error:'Admin aún no configuró la cuenta bancaria'});
@@ -233,8 +284,12 @@ export default {
         if (!env.KRAVE_SMM) return json(env, req, 503, { error:'Falta KV KRAVE_SMM en Cloudflare' });
         const id = String(Number(input.service)); if (!(Number(id)>0)) return json(env, req, 400, { error:'Servicio inválido' });
         const p = await prices(env);
-        if (input.price === null || input.price === '') delete p[id];
-        else { const price = Number(input.price); if (!(price>0)) return json(env, req, 400, { error:'Precio inválido' }); p[id] = { price, currency:'MXN', enabled:input.enabled !== false, updatedAt:new Date().toISOString() }; }
+        if (input.price === null || input.price === '') delete p[id]; // vuelve al precio automático premium
+        else { const price = Number(input.price); if (!(price>0)) return json(env, req, 400, { error:'Precio inválido' });
+          const services = await catalog(env); applyPricing(services, await pricingConfig(env));
+          const svc = services.find(s=>s.id===Number(id)); if (!svc) return json(env, req, 400, { error:'Servicio no existe' });
+          if (price < svc._minSafePrice) return json(env, req, 409, { error:`Precio bajo costo seguro: mínimo $${svc._minSafePrice.toFixed(2)} MXN / 1,000 para no perder`, minSafePricePer1000:svc._minSafePrice, autoPricePer1000:svc._autoPrice });
+          p[id] = { price, currency:'MXN', enabled:input.enabled !== false, updatedAt:new Date().toISOString() }; }
         await env.KRAVE_SMM.put('sale-prices', JSON.stringify(p));
         return json(env, req, 200, { ok:true, service:Number(id), sale:p[id] || null });
       }
@@ -243,8 +298,8 @@ export default {
         if (!admin) return json(env, req, 401, { error:'Pedido protegido: falta autorización' });
         const services = await catalog(env), svc = services.find(s=>s.id===Number(input.service));
         if (!svc) return json(env, req, 400, { error:'Servicio no existe en catálogo sincronizado' });
-        const p = await prices(env), sale = p[String(svc.id)];
-        if (!sale?.enabled || !(sale.price>0)) return json(env, req, 409, { error:'Karmean aún no puso precio de venta a este servicio' });
+        const p = await prices(env); applyPricing(services, await pricingConfig(env)); const sale = effectivePrice(svc, p);
+        if (!sale.enabled || !(sale.price>0)) return json(env, req, 409, { error:'Precio a consultar' });
         const quantity = Number(input.quantity), link = String(input.link||'').trim();
         if (!Number.isInteger(quantity) || quantity < svc.min || (svc.max && quantity > svc.max)) return json(env, req, 400, { error:`Cantidad debe estar entre ${svc.min} y ${svc.max}` });
         let u; try { u = new URL(link.startsWith('http') ? link : `https://${link}`); } catch { return json(env, req, 400, { error:'Enlace inválido' }); }

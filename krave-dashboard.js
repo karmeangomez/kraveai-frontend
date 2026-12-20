@@ -26,6 +26,12 @@ document.body.insertAdjacentHTML('beforeend',`
 <div class="sheet-backdrop" id="adminSheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
  <section class="krave-sheet"><div class="sheet-head"><div><h2 id="adminTitle">👑 Precios Premium</h2><p>Ya entraste como Admin. Aquí ves tu saldo y pones tu precio premium; el cliente nunca ve tu costo.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
  <div class="admin-balance"><span>Saldo SMMProvider</span><br><b id="adminBalance">—</b></div>
+ <div class="pricing-config"><b>Precios automáticos premium</b><small>Ancla: Instagram Seguidores 100,000 = $20,000 MXN. Todo lo demás se adapta por costo y calidad, sin bajar del costo seguro. Puedes editar cualquier servicio.</small>
+ <label>Ancla MXN / 1,000<input class="input" id="priceAnchor" type="number" min="1" step="1" value="200"></label>
+ <label>Dólar seguro MXN<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
+ <label>Margen mínimo ×<input class="input" id="priceMargin" type="number" min="1.1" max="10" step="0.1" value="2.3"></label>
+ <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
+ <small>Ejemplos / 1,000: IG Seguidores $200 · TikTok Seguidores $73 · YouTube Vistas $41 · IG Me gusta $14</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
  </section></div>`);
@@ -124,13 +130,19 @@ async function adminApi(action,token,body={}){
 function refreshAdminUI(){
   const token=sessionStorage.getItem('krave_admin')||'';
   const m=$('#metricAdmin'); if(m)m.textContent=token?'Activo ✓':'—';
-  if(token)adminApi('balance',token).then(d=>{$('#adminBalance').textContent='$'+Number(d.balance).toFixed(2)+' '+(d.currency||'USD');})
-    .catch(()=>{$('#adminBalance').textContent='Revisar conexión';});
+  if(token){adminApi('pricing-config',token).then(c=>{if($('#priceAnchor'))$('#priceAnchor').value=c.anchorMXN;if($('#priceFx'))$('#priceFx').value=c.fxMXN;if($('#priceMargin'))$('#priceMargin').value=c.minMargin;}).catch(()=>{});adminApi('balance',token).then(d=>{$('#adminBalance').textContent='$'+Number(d.balance).toFixed(2)+' '+(d.currency||'USD');})
+    .catch(()=>{$('#adminBalance').textContent='Revisar conexión';});}
 }
 $('#adminPrices').addEventListener('click',()=>{closeSheets();if(window.openSmmCatalog)window.openSmmCatalog(null,'');});
 $('#adminSync').addEventListener('click',async()=>{
   const token=sessionStorage.getItem('krave_admin')||'';
   try{await adminApi('catalog',token,{refresh:true,limit:1});if(typeof showToast==='function')showToast('🔄 Catálogo sincronizado');}
+  catch(e){if(typeof showToast==='function')showToast('❌ '+e.message);}
+});
+$('#priceCfgSave')?.addEventListener('click',async()=>{
+  const token=sessionStorage.getItem('krave_admin')||'';
+  try{await adminApi('set-pricing-config',token,{anchorMXN:Number($('#priceAnchor').value),fxMXN:Number($('#priceFx').value),minMargin:Number($('#priceMargin').value)});
+   if(typeof showToast==='function')showToast('💰 Precios automáticos guardados');}
   catch(e){if(typeof showToast==='function')showToast('❌ '+e.message);}
 });
 refreshAdminUI();
