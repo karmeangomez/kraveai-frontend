@@ -378,12 +378,21 @@ function methodDest(b,m){
  if(m==='binance')return `<p><b>Binance Pay ID:</b> ${esc(b.binancePayId)} <button type="button" class="btn smm-copy" data-copy="${esc(b.binancePayId)}">Copiar ID</button><br><small>Paga en USDT y pon tu código único en la nota.</small></p>`;
  return `<p><b>Wallet USDT:</b> ${esc(b.usdtAddress)} <button type="button" class="btn smm-copy" data-copy="${esc(b.usdtAddress)}">Copiar wallet</button><br>${b.usdtNetwork?`<b>Red:</b> ${esc(b.usdtNetwork)}<br>`:''}<small>Envía solo USDT por esa red y guarda tu comprobante/TxID.</small></p>`;
 }
+function ensureResultsView(title,sub){
+ const host=document.getElementById('networkServices')||document.getElementById('netServices');
+ if(typeof showView==='function')showView('network');
+ const titleEl=document.getElementById('networkTitle'),subEl=document.getElementById('networkSub');
+ if(titleEl){titleEl.textContent=title;titleEl.dataset.network='';}
+ if(subEl)subEl.textContent=sub;
+ let box=document.getElementById('smmResults');
+ if(!box&&host){host.innerHTML='<div id="smmResults" class="smm-results"></div>';box=document.getElementById('smmResults');}
+ return box;
+}
 async function openWallet(prefill=''){
  state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
- let box=document.getElementById('smmResults');
- if(!box){if(typeof showView==='function')showView('network');const host=document.getElementById('netServices');if(host)host.innerHTML='<div id="smmResults" class="smm-results"></div>';box=document.getElementById('smmResults');}
+ const box=ensureResultsView('Mis coins','Saldo y recarga en coins');
  if(!box)return;
- if(state.admin){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Coins de clientes</b><p>Admin aprueba recargas en 🧾 Pagos y ajusta coins en Cuentas de usuario.</p><button class="btn" id="walletBack">← Volver</button></section>';document.getElementById('walletBack').onclick=()=>render();return;}
+ if(state.admin){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Coins de clientes</b><p>Admin aprueba recargas en 🧾 Pagos y ajusta coins en Cuentas de usuario.</p><button class="btn" id="walletBack">← Volver</button></section>';document.getElementById('walletBack').onclick=()=>showView('home');return;}
  if(!state.user){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Mis coins</b><p>Inicia sesión con tu cuenta para recargar.</p></section>';return;}
  box.innerHTML='<section class="smm-easy smm-one"><div class="muted">Cargando tu saldo…</div></section>';
  try{
@@ -403,7 +412,7 @@ async function openWallet(prefill=''){
    ${d.recharges?.length?`<b>Mis recargas</b>${d.recharges.map(r=>`<div class="smm-payrow"><b>${esc(r.code)} · ${coinsFmt(r.coins)} coins</b><p><b>Método:</b> ${esc(r.methodLabel||methodLabel(r.method||'bank'))}</p>${r.status!=='approved'&&r.status!=='rejected'?`<p>Paga exactamente <b>${r.amountDue!=null?esc(Number(r.amountDue).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:4}))+' '+esc(r.currencyDue||'MXN'):mxnFmt(Number(r.coins||0)/COINS_PER_MXN)}</b></p>${methodDest(bank,r.method||'bank')}<p><b>Concepto/código único:</b> ${esc(r.code)} <button type="button" class="btn smm-copy" data-copy="${esc(r.code)}">Copiar</button></p>`:''}<p>Estado: <b>${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido · esperando aprobación Admin',approved:'aprobada · coins acreditados',rejected:'rechazada'}[r.status]||r.status)}</b> · ${esc(fmtDate(r.createdAt))}</p>${r.status!=='approved'&&r.status!=='rejected'?`<label>Comprobante<input class="input recharge-file" data-code="${esc(r.code)}" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn recharge-upload" data-code="${esc(r.code)}">Enviar comprobante</button>`:''}</div>`).join('')}`:''}
    ${d.wallet.transactions?.length?`<b>Movimientos</b><div class="smm-tx-list">${d.wallet.transactions.map(t=>`<div><span><b>${esc(txLabel[t.type]||t.type)}</b><small>${esc(fmtDate(t.createdAt))}${t.note?' · '+esc(brandText(t.note)):''}</small></span><b class="${t.coins>=0?'plus':'minus'}">${t.coins>=0?'+':'−'}${coinsFmt(Math.abs(t.coins))}</b></div>`).join('')}</div>`:''}
   </section>`;
-  document.getElementById('walletBack').onclick=()=>render();
+  document.getElementById('walletBack').onclick=()=>showView('home');
   box.querySelectorAll('.smm-copy').forEach(x=>x.onclick=()=>navigator.clipboard?.writeText(x.dataset.copy).then(()=>showToast('Copiado ✓')));
   const rechargeInput=document.getElementById('rechargeAmount'),rechargeHint=document.getElementById('rechargeCoinsHint'),rechargeMethod=document.getElementById('rechargeMethod'),rechargeDest=document.getElementById('rechargeDest');
   const bindCopy=()=>box.querySelectorAll('.smm-copy').forEach(x=>x.onclick=()=>navigator.clipboard?.writeText(x.dataset.copy).then(()=>showToast('Copiado ✓')));
@@ -436,13 +445,26 @@ async function openWallet(prefill=''){
 }
 window.openWallet=openWallet;
 
-async function openPayments(){state.admin=sessionStorage.getItem('krave_admin')||state.admin;let box=document.getElementById('smmResults');if(!state.admin){showToast('Entra como Admin');return;}if(!box){if(typeof showView==='function')showView('network');const host=document.getElementById('netServices');if(host)host.innerHTML='<div id="smmResults" class="smm-results"></div>';box=document.getElementById('smmResults');}if(!box)return;
- const [cfg,d,rd]=await Promise.all([api('payment-config'),api('payments',{includeReceipt:true}),api('recharges',{},20000).catch(()=>({recharges:[]}))]);
+async function openPayments(){
+ state.admin=sessionStorage.getItem('krave_admin')||state.admin;
+ if(!state.admin){showToast('Entra como Admin');return;}
+ const box=ensureResultsView('Pagos','Métodos de recarga y comprobantes');
+ if(!box)return;
+ box.innerHTML='<section class="smm-easy smm-one"><b>🧾 Pagos / Métodos de recarga</b><div class="muted">Cargando métodos…</div></section>';
+ let cfg,d,rd;
+ try{
+  [cfg,d,rd]=await Promise.all([api('payment-config',{},20000),api('payments',{includeReceipt:true},20000),api('recharges',{},20000).catch(()=>({recharges:[]}))]);
+ }catch(e){
+  box.innerHTML=`<section class="smm-easy smm-one"><button class="btn" id="payBack">← Volver</button><b>🧾 Pagos / Métodos de recarga</b><p>${esc(e.message)}</p><button class="btn primary" id="payRetry" type="button">Reintentar</button></section>`;
+  document.getElementById('payBack').onclick=()=>showView('home');
+  document.getElementById('payRetry').onclick=()=>openPayments();
+  return;
+ }
  box.innerHTML=`<section class="smm-easy smm-one"><button class="btn" id="payBack">← Volver</button><div><b>💳 Métodos de recarga</b><div class="muted">Banco/tarjeta, Binance Pay y USDT. El cliente verá estos datos y un código único como concepto/nota.</div></div>${rd.pendingReceipts?`<div class="smm-payment"><b>🔔 ${rd.pendingReceipts} comprobante(s) esperando tu aprobación</b><p>Revisa el comprobante y toca “Aprobar y acreditar coins”.</p></div>`:''}
  <div class="smm-payform"><label>Banco<input class="input" id="payBank" value="${esc(cfg.bank||'')}"></label><label>Titular<input class="input" id="payHolder" value="${esc(cfg.holder||'')}"></label><label>CLABE 18 dígitos<input class="input" id="payClabe" inputmode="numeric" value="${esc(cfg.clabe||'')}"></label><label>Cuenta (opcional)<input class="input" id="payAccount" value="${esc(cfg.account||'')}"></label><label>💳 Enlace pago con tarjeta (https://…)<input class="input" id="payCardLink" value="${esc(cfg.cardLink||'')}"></label><label>🟡 Binance Pay ID<input class="input" id="payBinance" value="${esc(cfg.binancePayId||'')}"></label><label>💵 Wallet USDT<input class="input" id="payUsdt" value="${esc(cfg.usdtAddress||'')}"></label><label>Red USDT (ej. TRC20)<input class="input" id="payUsdtNet" value="${esc(cfg.usdtNetwork||'')}"></label><label>Tipo de cambio USDT (MXN por 1 USDT)<input class="input" id="payUsdtRate" type="number" step="0.01" min="1" value="${esc(cfg.usdtRateMXN||19)}"></label><button class="btn primary" id="paySave">Guardar métodos</button></div>
  <h3>🪙 Recargas de coins</h3>${rd.recharges?.length?[...rd.recharges].sort((a,b)=>(b.status==='receipt_uploaded')-(a.status==='receipt_uploaded')).map(r=>`<div class="smm-payrow"><b>${esc(r.code)} · ${coinsFmt(r.coins)} coins</b><p><b>Método:</b> ${esc(r.methodLabel||methodLabel(r.method||'bank'))} · <b>Debe pagar:</b> ${r.amountDue!=null?esc(Number(r.amountDue).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:4}))+' '+esc(r.currencyDue||'MXN'):mxnFmt(r.amountMXN)}${r.currencyDue==='USDT'?' (= '+mxnFmt(r.amountMXN)+')':''}<br><b>Cuenta:</b> ${esc(r.accountName||r.username)} (@${esc(r.username)})<br>Estado: <b>${esc({pending:'esperando depósito',receipt_uploaded:'comprobante recibido',approved:'aprobada',rejected:'rechazada'}[r.status]||r.status)}</b>${r.approvedMXN?' · Acreditado $'+Number(r.approvedMXN).toFixed(2):''}</p>${r.receipt?`<a class="btn" target="_blank" href="${r.receipt.dataUrl}">Ver comprobante</a>`:''} ${r.status!=='approved'&&r.status!=='rejected'?`<button class="btn primary recharge-approve" data-code="${esc(r.code)}" data-amount="${r.amountMXN}">Aprobar y acreditar coins</button> <button class="btn recharge-reject" data-code="${esc(r.code)}">Rechazar</button>`:''}</div>`).join(''):'<p class="muted">Aún no hay recargas.</p>'}
  <h3>Pagos recibidos</h3>${d.payments.length?d.payments.map(p=>`<div class="smm-payrow"><b>${esc(p.code)} · $${Number(p.amountMXN).toFixed(2)} MXN</b><p>${p.username?`<b>Cuenta:</b> ${esc(p.accountName||p.username)} (@${esc(p.username)})<br>`:''}${esc(categoryLabel(p.serviceName))} · ${p.quantity.toLocaleString()} · ${esc(p.link)}<br>Estado: <b>${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[p.status]||p.status)}</b>${p.order?` · Pedido #${p.order}`:''}</p>${p.receipt?`<a class="btn" target="_blank" href="${p.receipt.dataUrl}">Ver comprobante</a>`:''} ${p.status!=='paid'?`<button class="btn primary pay-confirm" data-code="${p.code}">Confirmar pago y crear pedido</button> <button class="btn pay-reject" data-code="${p.code}">Rechazar</button>`:''}</div>`).join(''):'<p class="muted">Aún no hay pagos.</p>'}</section>`;
- document.getElementById('payBack').onclick=()=>render();
+ document.getElementById('payBack').onclick=()=>showView('home');
  document.getElementById('paySave').onclick=async()=>{try{await api('set-payment-config',{bank:payBank.value,holder:payHolder.value,clabe:payClabe.value,account:payAccount.value,cardLink:payCardLink.value,binancePayId:payBinance.value,usdtAddress:payUsdt.value,usdtNetwork:payUsdtNet.value,usdtRateMXN:Number(payUsdtRate.value)});showToast('💳 Métodos guardados');openPayments();}catch(e){showToast('❌ '+e.message);}};
  box.querySelectorAll('.pay-confirm').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('confirm-payment',{code:b.dataset.code,createOrder:true});showToast('✅ Pago registrado · Pedido #'+r.payment.order);openPayments();}catch(e){showToast('❌ '+e.message);b.disabled=false;}});
  box.querySelectorAll('.pay-reject').forEach(b=>b.onclick=async()=>{await api('reject-payment',{code:b.dataset.code});openPayments();});
