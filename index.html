@@ -1113,7 +1113,7 @@ async function checkPassword(){
   catch(e){errorMessage.textContent=e.message||'Contraseña incorrecta';errorMessage.style.display='block';document.getElementById('passwordInput').value='';showToast(errorMessage.textContent);}
 }
 /* Rostro */
-const LS_FACE='krave_rostro_v1';
+const LS_FACE='krave_rostro_v2'; /* v2: no descubrible, sin Use Passkey */
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const ub64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 function faceSupported(){return !!(window.isSecureContext&&window.PublicKeyCredential&&navigator.credentials&&crypto.subtle&&window.indexedDB);}
