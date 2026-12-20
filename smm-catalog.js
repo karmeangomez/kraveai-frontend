@@ -28,7 +28,7 @@ function render(){
   (state.offset<state.total?'<button class="btn" id="smmMore">Cargar más</button>':'');
  box.querySelectorAll('.smm-card').forEach(card=>{const s=state.services.find(x=>x.id==card.dataset.id),qty=card.querySelector('.smm-qty'),tot=card.querySelector('.smm-total');
   const calc=()=>tot.textContent=s.salePricePer1000==null?'':`Total premium: $${(s.salePricePer1000*Number(qty.value||0)/1000).toFixed(2)} MXN`;qty.oninput=calc;calc();
-  card.querySelector('.smm-order').onclick=async e=>{if(!state.admin){if(window.kraveOpenAdmin)window.kraveOpenAdmin();showToast('🔐 Entra como Admin para autorizar');return;}
+  card.querySelector('.smm-order').onclick=async e=>{if(!state.admin){if(window.kraveOpenAdmin)window.kraveOpenAdmin();showToast('🔐 Vuelve a entrar a KraveAI para autorizar');return;}
    e.target.disabled=true;e.target.textContent='Enviando…';try{const d=await api('add',{service:s.id,link:card.querySelector('.smm-link').value,quantity:Number(qty.value)});showToast('✅ Pedido #'+d.order);}catch(err){showToast('❌ '+err.message);}e.target.disabled=false;e.target.textContent='Ordenar';};
   const save=card.querySelector('.smm-save');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,price:card.querySelector('.smm-sale').value});showToast('💰 Precio guardado');load();}catch(err){showToast('❌ '+err.message);}};
  });
@@ -40,7 +40,7 @@ window.openSmmCatalog=function(network,q){
  netTitle.textContent=network?('Servicios · '+network):'Servicios · Todas las redes';netTitle.dataset.network=network||'';
  netServices.innerHTML=`<div class="smm-toolbar"><input class="input" id="smmQ" placeholder="Buscar en todo el catálogo…" value="${esc(state.q)}">
  <select class="input" id="smmType"><option value="">Todos los servicios</option><option value="views">Vistas</option><option value="followers">Seguidores</option><option value="likes">Likes</option><option value="comments">Comentarios</option><option value="live">En vivo</option><option value="shares">Compartidos</option><option value="saves">Guardados</option></select>
- <button class="btn" id="smmAdmin">${state.admin?'Admin activo ✓':'🔐 Admin precios'}</button><button class="btn" id="smmSync">Sincronizar</button></div><div id="smmResults" class="smm-results"></div>`;
+ <button class="btn" id="smmAdmin">👑 Precios Premium</button><button class="btn" id="smmSync">Sincronizar</button></div><div id="smmResults" class="smm-results"></div>`;
  showView('network');
  let t;document.getElementById('smmQ').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{state.q=e.target.value;state.offset=0;load();},350);};
  document.getElementById('smmType').onchange=e=>{state.type=e.target.value;state.offset=0;load();};
@@ -53,7 +53,7 @@ window.openNetwork=function(key){
  netTitle.textContent='Servicios · '+net.name;netTitle.dataset.network=key;
  netServices.innerHTML=`<div class="smm-toolbar"><input class="input" id="smmQ" placeholder="Buscar en todo el catálogo…">
  <select class="input" id="smmType"><option value="">Todos los servicios</option>${(net.services||[]).map(s=>`<option value="${TYPE[s]||'other'}">${esc(s)}</option>`).join('')}</select>
- <button class="btn" id="smmAdmin">${state.admin?'Admin activo':'Admin precios'}</button><button class="btn" id="smmSync">Sincronizar</button></div><div id="smmResults" class="smm-results"></div>`;
+ <button class="btn" id="smmAdmin">👑 Precios Premium</button><button class="btn" id="smmSync">Sincronizar</button></div><div id="smmResults" class="smm-results"></div>`;
  showView('network');
  let t;document.getElementById('smmQ').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{state.q=e.target.value;state.offset=0;load();},350);};
  document.getElementById('smmType').onchange=e=>{state.type=e.target.value;state.offset=0;load();};

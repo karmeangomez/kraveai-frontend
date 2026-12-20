@@ -190,7 +190,7 @@
 </style>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
 <link rel="stylesheet" href="/smm-catalog.css?v=20261220-p3">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-p3">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-entrada">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -343,14 +343,16 @@
           <circle cx="22" cy="32" r="6" fill="#19c2ff"/><circle cx="42" cy="32" r="6" fill="#19c2ff"/>
           <rect x="28" y="40" width="8" height="4" rx="2" fill="#19c2ff"/>
         </svg>
-        <h3 style="margin:0;font-weight:800">Enter password</h3>
+        <h3 style="margin:0;font-weight:800">Admin</h3>
       </div>
-      <input id="passwordInput" class="input" type="password" placeholder="Password" autocomplete="current-password"/>
+      <input id="passwordInput" class="input" type="password" placeholder="Contraseña Admin" autocomplete="current-password"/>
       <div style="display:flex;gap:10px;margin-top:12px">
-        <button class="btn primary" onclick="checkPassword()">Enter</button>
-        <button class="btn ghost" onclick="document.getElementById('passwordInput').value = ''">Clear</button>
+        <button class="btn primary" onclick="checkPassword()">Entrar</button>
+        <button class="btn ghost" onclick="document.getElementById('passwordInput').value = ''">Borrar</button>
       </div>
-      <div id="errorMessage" class="muted" style="margin-top:10px;display:none;color:#e0565b">Wrong password</div>
+      <button class="btn primary" id="faceLoginBtn" type="button" hidden style="width:100%;margin-top:10px">◉ Entrar con rostro</button>
+      <div class="muted" id="faceNote" style="margin-top:10px;font-size:12px"></div>
+      <div id="errorMessage" class="muted" style="margin-top:10px;display:none;color:#e0565b">Contraseña incorrecta</div>
     </div>
   </div>
 
@@ -1005,25 +1007,87 @@ window.addEventListener('beforeinstallprompt',(e)=>{e.preventDefault(); deferred
 installBtn.addEventListener('click',async()=>{if(!deferredPrompt) return; try{await deferredPrompt.prompt(); const choice=await deferredPrompt.userChoice; if(choice?.outcome==='accepted'){showToast('App instalada')}}catch(_){} deferredPrompt=null; installBtn.classList.add('hidden')});
 window.addEventListener('appinstalled',()=>{showToast('App instalada'); installBtn.classList.add('hidden')});
 
-/* PASSWORD GATE (demo) */
-const validPasswords = new Set(['Andrick99','invitado25']);
+/* ENTRADA ORIGINAL KRAVEAI: una sola contraseña Admin (la misma de Cloudflare).
+   Se valida contra el Worker; nunca va escrita en la app. Tras el primer acceso
+   correcto se activa el rostro en este teléfono (WebAuthn + token cifrado AES-GCM
+   con clave no extraíble en IndexedDB, igual que Drealer). */
+const KRAVE_ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 document.body.classList.add('locked');
-function checkPassword() {
-  const input = document.getElementById('passwordInput').value;
-  const errorMessage = document.getElementById('errorMessage');
-  if (validPasswords.has(input)) {
-    document.getElementById('passwordModal').classList.remove('show');
-    document.body.classList.remove('locked');
-    showToast('Access granted');
-    document.getElementById('passwordInput').value='';
-  } else {
-    errorMessage.style.display = 'block';
-    document.getElementById('passwordInput').value = '';
-    showToast('Wrong password');
-  }
+async function kraveValidateAdmin(token){
+  const r=await fetch(KRAVE_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action:'balance'})});
+  const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||'Error '+r.status); return d;
 }
-document.getElementById('passwordModal').classList.add('show');
-document.getElementById('passwordInput').addEventListener('keypress', (e) => { if (e.key === 'Enter') checkPassword(); });
+function kraveUnlock(token,fromFace){
+  sessionStorage.setItem('krave_admin',token);
+  document.getElementById('passwordModal').classList.remove('show');
+  document.body.classList.remove('locked');
+  document.getElementById('passwordInput').value='';
+  showToast('Access granted');
+  if(window.kraveAdminChanged)window.kraveAdminChanged();
+  if(!fromFace)kraveFaceEnroll(token);
+}
+async function checkPassword(){
+  const input=document.getElementById('passwordInput').value.trim();
+  const errorMessage=document.getElementById('errorMessage');
+  if(!input){errorMessage.style.display='block';return;}
+  errorMessage.style.display='none';
+  try{await kraveValidateAdmin(input);kraveUnlock(input,false);}
+  catch(e){errorMessage.style.display='block';document.getElementById('passwordInput').value='';showToast('Contraseña incorrecta');}
+}
+/* Rostro */
+const LS_FACE='krave_rostro_v1';
+const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const ub64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+function faceSupported(){return !!(window.isSecureContext&&window.PublicKeyCredential&&navigator.credentials&&crypto.subtle&&window.indexedDB);}
+function faceRecord(){try{const r=JSON.parse(localStorage.getItem(LS_FACE)||'null');return r&&r.credId&&r.iv&&r.data?r:null;}catch(e){return null;}}
+function idbFace(op,val){return new Promise((res,rej)=>{const q=indexedDB.open('krave-rostro',1);
+  q.onupgradeneeded=()=>q.result.createObjectStore('k');
+  q.onerror=()=>rej(q.error);q.onsuccess=()=>{const db=q.result,tx=db.transaction('k',op==='get'?'readonly':'readwrite'),st=tx.objectStore('k');
+  const r=op==='get'?st.get('key'):op==='put'?st.put(val,'key'):st.delete('key');
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);};});}
+async function faceKey(create){let k=await idbFace('get').catch(()=>null);
+  if(!k&&create){k=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await idbFace('put',k);}
+  return k;}
+async function kraveFaceEnroll(token){
+  if(!faceSupported()||faceRecord())return;
+  try{
+    if(PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable&&!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()))return;
+    const cred=await navigator.credentials.create({publicKey:{
+      challenge:crypto.getRandomValues(new Uint8Array(32)),
+      rp:{name:'KraveAI',id:location.hostname},
+      user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'Admin',displayName:'Admin'},
+      pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+      authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},
+      timeout:60000}});
+    const key=await faceKey(true),iv=crypto.getRandomValues(new Uint8Array(12));
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(token));
+    localStorage.setItem(LS_FACE,JSON.stringify({credId:b64u(cred.rawId),iv:b64u(iv),data:b64u(data)}));
+    showToast('◉ Rostro activado: la próxima vez entras con tu rostro');
+  }catch(e){/* sin rostro: sigue entrando con contraseña */}
+}
+async function kraveFaceLogin(){
+  const rec=faceRecord(),note=document.getElementById('faceNote');
+  if(!rec||!faceSupported())return;
+  note.textContent='Mirando tu rostro…';
+  try{
+    await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rpId:location.hostname,
+      allowCredentials:[{type:'public-key',id:ub64u(rec.credId),transports:['internal']}],
+      userVerification:'required',timeout:60000}});
+    const key=await faceKey(false); if(!key)throw new Error('sin-clave');
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64u(rec.iv)},key,ub64u(rec.data));
+    const token=new TextDecoder().decode(plain);
+    await kraveValidateAdmin(token);
+    kraveUnlock(token,true);
+  }catch(e){note.textContent='No se completó el rostro. Toca Entrar con rostro otra vez o usa tu contraseña Admin.';}
+}
+(function initGate(){
+  const btn=document.getElementById('faceLoginBtn'),note=document.getElementById('faceNote');
+  if(faceRecord()&&faceSupported()){btn.hidden=false;note.textContent='Acceso con rostro activado en este teléfono.';}
+  else if(faceSupported())note.textContent='Al entrar con tu contraseña Admin, el rostro quedará activado en este teléfono.';
+  btn.addEventListener('click',kraveFaceLogin);
+  document.getElementById('passwordModal').classList.add('show');
+  document.getElementById('passwordInput').addEventListener('keypress',e=>{if(e.key==='Enter')checkPassword();});
+})();
 
 /* BOTÓN F1 */
 const f1Btn = document.getElementById('f1Btn');
@@ -1144,7 +1208,7 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* SMM catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-p3" defer></script>
-<script src="/krave-dashboard.js?v=20261220-p3" defer></script>
+<script src="/smm-catalog.js?v=20261220-entrada" defer></script>
+<script src="/krave-dashboard.js?v=20261220-entrada" defer></script>
 </body>
 </html>
