@@ -67,7 +67,7 @@ if(home&&!$('.krave-home-head')){
 /* Submenú de red: tipos reales del catálogo, pedido en una sección */
 document.body.insertAdjacentHTML('beforeend',`
 <div class="sheet-backdrop" id="netSheet" role="dialog" aria-modal="true" aria-labelledby="netSheetTitle">
- <section class="krave-sheet net-sheet"><div class="sheet-head"><div class="net-sheet-id"><span class="net-sheet-logo" id="netSheetLogo"></span><div><h2 id="netSheetTitle">Red</h2><p>¿Qué servicio quieres?</p></div></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
+ <section class="krave-sheet net-sheet"><div class="sheet-head"><div class="net-sheet-id"><span class="net-sheet-logo" id="netSheetLogo"></span><div><h2 id="netSheetTitle">Red</h2><p>Elige una opción</p></div></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
  <div class="net-types" id="netTypes"><p class="muted">Cargando servicios…</p></div>
  </section></div>`);
 $$('#netSheet [data-close]').forEach(b=>b.addEventListener('click',closeSheets));
@@ -88,7 +88,7 @@ async function openNetSheet(card){
     if(!groups.length)throw new Error('sin servicios');
     box.innerHTML=groups.map(g=>`<button type="button" class="net-type" data-group="${g.key}">
       <span class="net-type-ic">${TYPE_ICON[g.type]||'✦'}</span>
-      <b>${g.label.replace(/^\S+\s/,'')}</b><small>${g.count.toLocaleString('es-MX')} opciones</small>
+      <span class="net-type-main"><b>${g.label.replace(/^\S+\s/,'')}</b><small>${g.count.toLocaleString('es-MX')} opciones</small></span>
       <span class="net-type-arrow">›</span></button>`).join('');
     box.querySelectorAll('[data-group]').forEach(b=>b.addEventListener('click',()=>{
       closeSheets();
@@ -99,6 +99,10 @@ async function openNetSheet(card){
     $('#netRetry').addEventListener('click',()=>{closeSheets();if(window.openSmmCatalog)window.openSmmCatalog(key,'');});
   }
 }
+document.addEventListener('krave:open-network',e=>{
+  const card=document.querySelector(`#socialGrid [data-net="${e.detail}"]`);
+  if(card)openNetSheet(card);
+});
 document.addEventListener('click',e=>{
   const card=e.target.closest&&e.target.closest('#socialGrid [data-net]');
   if(card&&card.dataset.net!=='missu'){e.preventDefault();e.stopPropagation();openNetSheet(card);}

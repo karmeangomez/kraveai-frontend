@@ -2,7 +2,7 @@
 (function(){
 const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={'Me gusta':'likes',Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Vistas Shorts':'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares',Republicaciones:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Vistas en vivo':'live','Live Views':'live','Chat en vivo':'live',Chatters:'live','Oyentes mensuales':'views'};
-let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:true,admin:sessionStorage.getItem('krave_admin')||''};
+let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:false,admin:sessionStorage.getItem('krave_admin')||''};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(action,body={}){const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Error '+r.status);return d;}
 function money(v){return v==null?'Precio a consultar':'$'+Number(v).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})+' MXN / 1,000';}
@@ -111,7 +111,7 @@ async function load(){
   const opts=groupServices(state.group);
   const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
   if(!opts.some(x=>x.id===state.selected)){state.selected=best?.id??null;state.quantity=best?.min??null;}
-  const sub=document.getElementById('networkSub');if(sub)sub.textContent='Elige el servicio y se despliegan todas sus opciones';
+  const sub=document.getElementById('networkSub');if(sub)sub.textContent='Una sola sección · elige y envía';
   render();
  }catch(e){if(box)box.innerHTML=`<div class="smm-easy"><h4>Catálogo no disponible</h4><p>${esc(e.message)}</p></div>`;}
 }
@@ -157,17 +157,14 @@ function optionTitle(s){
  if(b.includes('cheapest'))return '💲 Más barato';
  if(b.includes('fastest'))return '⚡ Más rápido';
  if(b.includes('value'))return '⚖ Barato y veloz';
- return shortName(s);
+ const extra=shortName(s).split(' · ').slice(1).join(' · ');
+ return extra||'Estándar';
 }
 function optionMeta(s){
  const x=s.stats||{};const parts=[];
- const q=qualityOf(s);if(q.length)parts.push(q[0]);
- const r=regionOf(s);if(r)parts.push(r);
  if(x.speedLabel&&!/no indicada|según panel/.test(x.speedLabel))parts.push(x.speedLabel);
- if(x.startLabel&&!/no indicado|según panel/.test(x.startLabel))parts.push(x.startLabel.replace(/^Inicio /,''));
- const st=stabilityOf(s);if(st)parts.push(st);
  parts.push(guaranteeOf(s));
- parts.push(s.salePricePer1000==null?'Precio a consultar':'$'+Number(s.salePricePer1000).toFixed(2)+' MXN / 1,000');
+ parts.push(s.salePricePer1000==null?'Precio a consultar':'$'+Number(s.salePricePer1000).toLocaleString('es-MX')+' / 1,000');
  return parts.join(' · ');
 }
 function render(){
@@ -180,75 +177,75 @@ function render(){
  const qty=state.quantity??s?.min??'';
  const group=groups.find(g=>g.key===state.group);
  const nets=[...new Set(groups.map(g=>g.network))];
- box.innerHTML=`<section class="smm-easy smm-one" aria-label="Nuevo pedido">
-  <div class="smm-logos" aria-label="Redes sociales">${nets.map(n=>`<button type="button" data-netlogo="${n}" class="${group?.network===n?'active':''}" title="${esc(NET_ES[n]||n)}">${NET_ICON[n]?`<svg aria-hidden="true"><use href="${NET_ICON[n]}"></use></svg>`:'<span>✦</span>'}<small>${esc(NET_ES[n]||n)}</small></button>`).join('')}</div>
-  <label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar" value="${esc(state.q)}" autocomplete="off"></label>
-  <label>Servicio
+ const inNetwork=!!(state.network&&group&&group.network===state.network);
+ box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="Nuevo pedido">
+  ${inNetwork?`<div class="smm-context">
+    <span class="smm-context-logo"><svg aria-hidden="true"><use href="${NET_ICON[group.network]||''}"></use></svg></span>
+    <span class="smm-context-main"><b>${esc(NET_ES[group.network]||group.network)}</b><small>${esc(typeLabel(group.network,group.type))} · ${options.length.toLocaleString('es-MX')} opciones</small></span>
+    <button type="button" class="smm-change" id="smmChange">Cambiar</button>
+  </div>`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>
+  <label class="smm-field"><span>Servicio</span>
    <select class="input" id="smmGroup" aria-label="Servicio">
     ${groups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${esc(g.label)}</option>`).join('')||'<option value="">Sin resultados</option>'}
    </select>
-  </label>
-  ${s?`<button type="button" class="smm-selected" id="smmToggle" aria-expanded="${state.expanded}">
-    <span><b>${esc(optionTitle(s))}</b><small>${esc(optionMeta(s))}</small></span>
+  </label>`}
+  ${s?`<div class="smm-choice-head"><span>Opción elegida</span><small>${state.expanded?'Toca una opción':'Toca para ver todas'}</small></div>
+  <button type="button" class="smm-selected" id="smmToggle" aria-expanded="${state.expanded}">
+    <span class="smm-option-main"><b>${esc(optionTitle(s))}</b><small>${esc(optionMeta(s))}</small></span>
     <span class="smm-chevron">${state.expanded?'⌃':'⌄'}</span>
    </button>
    ${state.expanded?`<div class="smm-options" role="listbox" aria-label="Opciones de ${esc(group?.label||'servicio')}">
+    <div class="smm-options-head">Arriba: mejor · barato · rápido</div>
     ${options.map(x=>`<button type="button" role="option" aria-selected="${x.id===s.id}" class="smm-option ${x.id===s.id?'active':''}" data-service="${x.id}">
-      <span><b>${esc(optionTitle(x))}</b><small>${esc(optionMeta(x))}</small></span>
+      <span class="smm-option-main"><b>${esc(optionTitle(x))}</b><small>${esc(optionMeta(x))}</small></span>
       <span class="smm-check">${x.id===s.id?'✓':''}</span>
     </button>`).join('')}
    </div>`:''}
-   <label>Enlace<input class="input" id="smmLink" placeholder="Pega el enlace o @usuario" value="${esc(state.link)}"></label>
-   <div class="smm-row3">
-   <label>Cantidad<input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}"></label>
-   <label>Tiempo medio<input class="input" id="smmTime" readonly value="${esc(avgTime(s,qty))}"></label>
-   <label>Cargo<input class="input" id="smmCharge" readonly value="${s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(qty||0)/1000).toFixed(2)+' MXN'}"></label>
+   <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="Pega el enlace o @usuario" value="${esc(state.link)}"></label>
+   <div class="smm-row2">
+   <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}"></label>
+   <label class="smm-field"><span>Cargo</span><input class="input smm-charge" id="smmCharge" readonly value="${s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(qty||0)/1000).toFixed(2)+' MXN'}"></label>
    </div>
-   <div class="smm-minmax">Mín.: ${s.min.toLocaleString()} - Máx.: ${s.max.toLocaleString()} · $${Number(s.salePricePer1000||0).toLocaleString('es-MX')} MXN / 1,000</div>
-   ${state.admin?`<div class="smm-adminline">
+   <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>Mín. ${s.min.toLocaleString('es-MX')} · Máx. ${s.max.toLocaleString('es-MX')}</span></div>
+   ${state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
      ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: $${s.autoPricePer1000} · Mínimo seguro: $${s.minSafePricePer1000} MXN</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
      <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · ancla IG Seguidores 100,000 = $20,000 MXN'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
-   </div>`:''}
+   </div></details>`:''}
    <button class="btn primary smm-send" id="smmOrder" ${s.enabled?'':'disabled'}>${s.enabled?'Enviar':'Precio a consultar'}</button>
    <div class="smm-pay"></div>`
   :'<p class="muted">Prueba otra búsqueda.</p>'}
  </section>`;
 
  let t;const q=document.getElementById('smmQ');
- q.oninput=e=>{state.q=e.target.value;clearTimeout(t);t=setTimeout(()=>{
+ if(q)q.oninput=e=>{state.q=e.target.value;clearTimeout(t);t=setTimeout(()=>{
    const groups2=serviceGroups().filter(g=>groupServices(g.key).length);
    const exact=groups2.find(g=>fold(g.label).includes(fold(state.q)));
    if(exact&&exact.key!==state.group){state.group=exact.key;state.selected=null;}
    else if(groups2.length&&!groups2.some(g=>g.key===state.group)){state.group=groups2[0].key;state.selected=null;}
    const opts=groupServices(state.group);
    if(!opts.some(x=>x.id===state.selected)){const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];state.selected=best?.id??null;state.quantity=best?.min??null;}
-   state.expanded=true;render();
+   state.expanded=false;render();
    const nq=document.getElementById('smmQ');if(nq){nq.focus();nq.setSelectionRange(nq.value.length,nq.value.length);}
  },300);};
 
  const groupEl=document.getElementById('smmGroup');
  if(groupEl)groupEl.onchange=e=>{
-   state.group=e.target.value;state.q='';state.expanded=true;
+   state.group=e.target.value;state.q='';state.expanded=false;
    const opts=groupServices(state.group);
    const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
    state.selected=best?.id??null;state.quantity=best?.min??null;render();
  };
- box.querySelectorAll('[data-netlogo]').forEach(b=>b.onclick=()=>{
-   const net=b.dataset.netlogo;const gs=serviceGroups().filter(g=>g.network===net);
-   const g=gs.find(x=>x.type==='followers')||gs[0];if(!g)return;
-   state.group=g.key;state.q='';state.expanded=true;
-   const opts=groupServices(state.group);const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
-   state.selected=best?.id??null;state.quantity=best?.min??null;render();
- });
+ const change=document.getElementById('smmChange');
+ if(change)change.onclick=()=>document.dispatchEvent(new CustomEvent('krave:open-network',{detail:state.network}));
  const toggle=document.getElementById('smmToggle');
  if(toggle)toggle.onclick=()=>{state.expanded=!state.expanded;render();};
  box.querySelectorAll('[data-service]').forEach(b=>b.onclick=()=>{
    state.selected=Number(b.dataset.service);
    const ns=options.find(x=>x.id===state.selected);
    if(ns&&(!state.quantity||state.quantity<ns.min||state.quantity>ns.max))state.quantity=ns.min;
-   render();
+   state.expanded=false;render();
  });
  const autoBtn=document.getElementById('smmAuto');if(autoBtn)autoBtn.onclick=async()=>{try{await api('set-price',{service:s.id,price:''});showToast('💰 Precio automático premium');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
  const payments=document.getElementById('smmPayments');if(payments)payments.onclick=openPayments;
@@ -256,7 +253,7 @@ function render(){
  if(!s)return;
  const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty');
  link.oninput=e=>state.link=e.target.value;
- qtyEl.oninput=e=>{state.quantity=Number(e.target.value);document.getElementById('smmTime').value=avgTime(s,state.quantity);document.getElementById('smmCharge').value=s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(state.quantity||0)/1000).toFixed(2)+' MXN';};
+ qtyEl.oninput=e=>{state.quantity=Number(e.target.value);document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(state.quantity||0)/1000).toFixed(2)+' MXN';};
  const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,price:document.getElementById('smmSale').value});showToast('💰 Precio guardado');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
  document.getElementById('smmOrder').onclick=async e=>{e.target.disabled=true;e.target.textContent='Generando código…';try{const d=await api('create-payment',{service:s.id,link:link.value,quantity:Number(qtyEl.value)});localStorage.setItem('krave_payment_code',d.payment.code);
   box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment"><b>🏦 Transferencia bancaria</b><p>${esc(d.instructions)}</p><p><b>Banco:</b> ${esc(d.bank.bank||'—')}<br><b>Titular:</b> ${esc(d.bank.holder||'—')}<br>${d.bank.clabe?`<b>CLABE:</b> ${esc(d.bank.clabe)} <button class="btn smm-copy" data-copy="${esc(d.bank.clabe)}">Copiar</button><br>`:''}${d.bank.account?`<b>Cuenta:</b> ${esc(d.bank.account)}<br>`:''}<b>Concepto/código:</b> ${esc(d.payment.code)} <button class="btn smm-copy" data-copy="${esc(d.payment.code)}">Copiar</button></p><label>Sube tu comprobante<input class="input smm-receipt" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn primary smm-upload">Enviar comprobante</button><div class="smm-pay-status">Estado: esperando pago</div></div>`;
@@ -282,13 +279,13 @@ window.kraveGroups=async function(){
  return serviceGroups();
 };
 window.openSmmCatalog=function(network,q,group){
- state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:group||'',expanded:true,admin:sessionStorage.getItem('krave_admin')||''};
- netTitle.textContent='Nuevo pedido'+(network?' · '+network:'');netTitle.dataset.network=network||'';
+ state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:group||'',expanded:false,admin:sessionStorage.getItem('krave_admin')||''};
+ netTitle.textContent='Nuevo pedido'+(network?' · '+(NET_ES[network]||network):'');netTitle.dataset.network=network||'';
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
 window.openNetwork=function(key){
  const net=networks.find(x=>x.key===key);if(!net)return;
- state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:true,admin:sessionStorage.getItem('krave_admin')||''};
+ state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:false,admin:sessionStorage.getItem('krave_admin')||''};
  netTitle.textContent='Nuevo pedido · '+net.name;netTitle.dataset.network=key;
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
