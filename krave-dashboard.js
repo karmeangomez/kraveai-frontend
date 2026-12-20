@@ -100,12 +100,15 @@ window.kraveOpenProfile=openProfile;
 function kraveLogout(){
   if(!confirm('¿Cerrar sesión de Admin?'))return;
   sessionStorage.removeItem('krave_admin');
+  if(window.kraveClearDirectSession)window.kraveClearDirectSession();
   closeSheets();
   if(window.kraveAdminChanged)window.kraveAdminChanged();
   const modal=$('#passwordModal'),input=$('#passwordInput'),error=$('#errorMessage');
   if(input)input.value='';
   if(error)error.style.display='none';
   document.body.classList.add('locked');
+  const faceBtn=document.getElementById('faceLoginBtn'),passWrap=document.getElementById('passwordWrap'),usePass=document.getElementById('usePasswordBtn'),note=document.getElementById('faceNote');
+  if(faceBtn&&!faceBtn.hidden){if(passWrap)passWrap.hidden=true;if(usePass)usePass.hidden=false;if(note)note.textContent='Toca para entrar con tu rostro o huella.';}
   if(modal)modal.classList.add('show');
   refreshAdminUI();
   if(typeof showToast==='function')showToast('Sesión cerrada');

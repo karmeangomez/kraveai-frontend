@@ -190,9 +190,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261220-perfil">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-perfil">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261220-perfil">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-rostro-directo">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-rostro-directo">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261220-rostro-directo">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -347,12 +347,15 @@
         </svg>
         <h3 style="margin:0;font-weight:800">Admin</h3>
       </div>
-      <input id="passwordInput" class="input" type="password" placeholder="Contraseña Admin" autocomplete="current-password"/>
-      <div style="display:flex;gap:10px;margin-top:12px">
-        <button class="btn primary" onclick="checkPassword()">Entrar</button>
-        <button class="btn ghost" onclick="document.getElementById('passwordInput').value = ''">Borrar</button>
+      <button class="btn primary" id="faceLoginBtn" type="button" hidden style="width:100%">◉ Entrar con rostro / huella</button>
+      <div id="passwordWrap">
+        <input id="passwordInput" class="input" type="password" placeholder="Contraseña Admin" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" name="krave-admin-code" data-lpignore="true"/>
+        <div style="display:flex;gap:10px;margin-top:12px">
+          <button class="btn primary" onclick="checkPassword()">Entrar</button>
+          <button class="btn ghost" onclick="document.getElementById('passwordInput').value = ''">Borrar</button>
+        </div>
       </div>
-      <button class="btn primary" id="faceLoginBtn" type="button" hidden style="width:100%;margin-top:10px">◉ Entrar con rostro</button>
+      <button class="btn ghost" id="usePasswordBtn" type="button" hidden style="width:100%;margin-top:10px">Usar contraseña</button>
       <div class="muted" id="faceNote" style="margin-top:10px;font-size:12px"></div>
       <div id="errorMessage" class="muted" style="margin-top:10px;display:none;color:#e0565b">Contraseña incorrecta</div>
     </div>
@@ -1098,6 +1101,7 @@ function kraveUnlock(token,fromFace){
   document.getElementById('passwordInput').value='';
   showToast('Access granted');
   if(window.kraveAdminChanged)window.kraveAdminChanged();
+  kraveSaveDirectSession(token);
   if(!fromFace)kraveFaceEnroll(token);
 }
 async function checkPassword(){
@@ -1123,16 +1127,18 @@ async function faceKey(create){let k=await idbFace('get').catch(()=>null);
   if(!k&&create){k=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await idbFace('put',k);}
   return k;}
 async function kraveFaceEnroll(token){
-  if(!faceSupported()||faceRecord())return;
+  if(!faceSupported())return;
+  const existing=faceRecord();
+  if(existing){try{const key=await faceKey(true),iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(token));localStorage.setItem(LS_FACE,JSON.stringify({...existing,iv:b64u(iv),data:b64u(data)}));}catch(e){}return;}
   try{
     if(PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable&&!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()))return;
     const cred=await navigator.credentials.create({publicKey:{
       challenge:crypto.getRandomValues(new Uint8Array(32)),
       rp:{name:'KraveAI',id:location.hostname},
-      user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'Admin',displayName:'Admin'},
+      user:{id:new TextEncoder().encode('kraveai-admin'),name:'Admin',displayName:'Admin'},
       pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
-      authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},
-      timeout:60000}});
+      authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged',requireResidentKey:false},
+      attestation:'none',timeout:60000}});
     const key=await faceKey(true),iv=crypto.getRandomValues(new Uint8Array(12));
     const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(token));
     localStorage.setItem(LS_FACE,JSON.stringify({credId:b64u(cred.rawId),iv:b64u(iv),data:b64u(data)}));
@@ -1154,13 +1160,48 @@ async function kraveFaceLogin(){
     kraveUnlock(token,true);
   }catch(e){note.textContent='No se completó el rostro. Toca Entrar con rostro otra vez o usa tu contraseña Admin.';}
 }
+/* Sesión directa guardada (como Drealer/Zapatería): token cifrado AES-GCM
+   con clave no extraíble en IndexedDB. Al abrir entra directo, sin modal,
+   sin contraseña y sin hoja "Use Passkey". Cerrar sesión la borra; después
+   se entra con rostro/huella y la contraseña solo es respaldo. */
+const LS_DIRECT='krave_sesion_directa_v1';
+async function kraveSaveDirectSession(token){
+  try{
+    const key=await faceKey(true),iv=crypto.getRandomValues(new Uint8Array(12));
+    const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(token));
+    localStorage.setItem(LS_DIRECT,JSON.stringify({iv:b64u(iv),data:b64u(data)}));
+  }catch(e){}
+}
+window.kraveClearDirectSession=function(){try{localStorage.removeItem(LS_DIRECT);}catch(e){}};
+async function kraveDirectSession(){
+  try{
+    const rec=JSON.parse(localStorage.getItem(LS_DIRECT)||'null');
+    if(!rec||!rec.iv||!rec.data)return false;
+    const key=await faceKey(false); if(!key)return false;
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:ub64u(rec.iv)},key,ub64u(rec.data));
+    const token=new TextDecoder().decode(plain);
+    await kraveValidateAdmin(token);
+    kraveUnlock(token,true);
+    return true;
+  }catch(e){window.kraveClearDirectSession();return false;}
+}
 (function initGate(){
   const btn=document.getElementById('faceLoginBtn'),note=document.getElementById('faceNote');
-  if(faceRecord()&&faceSupported()){btn.hidden=false;note.textContent='Acceso con rostro activado en este teléfono.';}
-  else if(faceSupported())note.textContent='Al entrar con tu contraseña Admin, el rostro quedará activado en este teléfono.';
+  const passWrap=document.getElementById('passwordWrap'),usePass=document.getElementById('usePasswordBtn');
   btn.addEventListener('click',kraveFaceLogin);
-  document.getElementById('passwordModal').classList.add('show');
+  usePass.addEventListener('click',()=>{passWrap.hidden=false;usePass.hidden=true;});
   document.getElementById('passwordInput').addEventListener('keypress',e=>{if(e.key==='Enter')checkPassword();});
+  kraveDirectSession().then(direct=>{
+    if(direct)return; /* entró directo con la sesión guardada */
+    if(faceRecord()&&faceSupported()){
+      btn.hidden=false;passWrap.hidden=true;usePass.hidden=false;
+      note.textContent='Toca para entrar con tu rostro o huella.';
+      kraveFaceLogin(); /* intento automático; si el navegador exige toque, queda el botón */
+    }else if(faceSupported()){
+      note.textContent='Primera vez: entra con tu contraseña Admin y el rostro/huella quedará activado en este teléfono.';
+    }
+    document.getElementById('passwordModal').classList.add('show');
+  });
 })();
 
 /* BOTÓN F1 */
@@ -1282,8 +1323,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* SMM catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-perfil" defer></script>
-<script src="/krave-dashboard.js?v=20261220-perfil" defer></script>
-<script src="/krave-mascota.js?v=20261220-perfil" defer></script>
+<script src="/smm-catalog.js?v=20261220-rostro-directo" defer></script>
+<script src="/krave-dashboard.js?v=20261220-rostro-directo" defer></script>
+<script src="/krave-mascota.js?v=20261220-rostro-directo" defer></script>
 </body>
 </html>
