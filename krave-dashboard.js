@@ -54,11 +54,21 @@ $('#aaOpen')?.addEventListener('click',()=>openSheet('aaSheet'));
 /* Inicio: todas las redes en una pantalla, submenú al tocar.
    Clientes en vivo NO van en inicio: solo en Admin. */
 const home=$('#view-home');
-if(home&&!$('.krave-home-head')){
-  /* Inicio aprobado: solo logos de redes, sin buscador ni títulos. */
-  const titles=$$('#view-home .section-title');
-  titles.forEach(t=>t.classList.add('krave-hide-home'));
+if(home&&!$('.krave-approved-hero')){
+  /* Imagen aprobada exacta: hero KraveAI + robot, sin campo de idea.
+     Debajo solo logos de redes (burbujas cristal) con submenú al tocar. */
+  $$('#view-home .section-title').forEach(t=>t.classList.add('krave-hide-home'));
   const ai=$('#aiPrompt'); if(ai&&ai.parentElement)ai.parentElement.classList.add('krave-ai-row');
+  const grid=$('#socialGrid');
+  if(grid)grid.insertAdjacentHTML('beforebegin',`
+   <section class="krave-approved-hero" aria-label="KraveAI">
+     <span class="krave-eyebrow2">✦ Tu asistente creativo con IA</span>
+     <h1>¿Qué quieres<br><span>crear hoy?</span></h1>
+     <p>Imágenes, videos, ideas<br>y más. Todo en segundos.</p>
+     <img class="krave-approved-robot" src="/icons/robot-512.png" alt="" aria-hidden="true">
+     <i class="krave-spark s1">✦</i><i class="krave-spark s2">+</i><i class="krave-spark s3">✦</i>
+   </section>
+   <div class="krave-logos-label"><span></span><b>Elige una red</b><span></span></div>`);
 }
 /* Submenú de red: tipos reales del catálogo, pedido en una sección */
 document.body.insertAdjacentHTML('beforeend',`
@@ -145,8 +155,8 @@ fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:J
  .catch(()=>{const el=$('#metricServices');if(el)el.textContent='—';});
 /* Nav original: Inicio · Clientes · Farm · Cuentas (sin Admin abajo) */
 const navItems=$$('.nav .item');
-const labels=['Inicio','Clientes','Farm','Cuentas'];
-navItems.forEach((el,i)=>{if(labels[i])el.textContent=labels[i];});
+const labels=[['⌂','Inicio'],['👥','Clientes'],['▦','Farm'],['👤','Cuentas']];
+navItems.forEach((el,i)=>{if(labels[i])el.innerHTML='<span class="nav-ic">'+labels[i][0]+'</span><span>'+labels[i][1]+'</span>';});
 /* Precios: usa la misma sesión Admin de la entrada, sin pedir otra clave */
 async function adminApi(action,token,body={}){
   const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action,...body})});
