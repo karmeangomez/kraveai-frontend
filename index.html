@@ -206,9 +206,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261220-all-networks">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-all-networks">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261220-all-networks">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-login-switch">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-login-switch">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261220-login-switch">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -383,7 +383,7 @@
       <div id="passwordWrap">
         <input id="passwordInput" class="input" type="password" placeholder="Contraseña" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" name="krave-admin-code" data-lpignore="true"/>
         <div style="display:flex;gap:10px;margin-top:12px">
-          <button class="btn primary" onclick="checkPassword()">Entrar</button>
+          <button class="btn primary" id="loginSubmitBtn" type="button" onclick="checkPassword()">Entrar</button>
           <button class="btn ghost" onclick="document.getElementById('passwordInput').value = ''">Borrar</button>
         </div>
       </div>
@@ -1129,18 +1129,31 @@ async function kraveValidateAdmin(token){
 let kraveLoginMode='admin';
 function kraveSetLoginMode(mode){
   kraveLoginMode=mode==='user'?'user':'admin';
+  try{sessionStorage.setItem('krave_login_mode',kraveLoginMode);}catch(e){}
   const user=kraveLoginMode==='user';
+  const username=document.getElementById('usernameInput'),password=document.getElementById('passwordInput');
   document.getElementById('loginTitle').textContent=user?'Mi cuenta':'Admin';
-  document.getElementById('usernameInput').hidden=!user;
-  document.getElementById('passwordInput').placeholder=user?'Contraseña de tu cuenta':'Contraseña Admin';
+  username.hidden=!user;username.style.display=user?'block':'none';
+  password.placeholder=user?'Contraseña de tu cuenta':'Contraseña Admin';
+  password.autocomplete=user?'current-password':'off';
   document.getElementById('loginModeAdmin').className='btn '+(user?'ghost':'primary');
   document.getElementById('loginModeUser').className='btn '+(user?'primary':'ghost');
   document.getElementById('faceLoginBtn').hidden=user||!faceRecord();
   document.getElementById('passwordWrap').hidden=!user&&!!faceRecord();
   document.getElementById('usePasswordBtn').hidden=user||!faceRecord();
   document.getElementById('faceNote').textContent=user?'Entra con el usuario y contraseña que te creó Admin.':(faceRecord()?'Toca para entrar con tu rostro o huella.':'Primera vez: entra con tu contraseña Admin y el rostro/huella quedará activado en este teléfono.');
+  const err=document.getElementById('errorMessage');if(err)err.style.display='none';
 }
+window.kraveSetLoginMode=kraveSetLoginMode;
+window.kraveOpenLogin=function(mode){
+  document.body.classList.add('locked');
+  kraveSetLoginMode(mode||sessionStorage.getItem('krave_login_mode')||'admin');
+  document.getElementById('passwordModal').classList.add('show');
+  const focusEl=kraveLoginMode==='user'?document.getElementById('usernameInput'):document.getElementById('passwordInput');
+  if(focusEl&&!focusEl.hidden)setTimeout(()=>focusEl.focus(),80);
+};
 function kraveUnlockUser(sessionToken,user){
+  sessionStorage.removeItem('krave_logged_out');
   localStorage.setItem('krave_user_session',sessionToken);
   localStorage.setItem('krave_user_profile',JSON.stringify(user||{}));
   sessionStorage.removeItem('krave_admin');
@@ -1162,6 +1175,7 @@ async function kraveUserSession(){
   }catch(e){if(/vencida|inválida|invalida/i.test(e.message||'')){localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');}return false;}
 }
 function kraveUnlock(token,fromFace){
+  sessionStorage.removeItem('krave_logged_out');
   localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');
   sessionStorage.setItem('krave_admin',token);
   document.getElementById('passwordModal').classList.remove('show');
@@ -1174,20 +1188,23 @@ function kraveUnlock(token,fromFace){
   if(!fromFace)kraveFaceEnroll(token);
 }
 async function checkPassword(){
-  const input=document.getElementById('passwordInput').value.trim();
-  const username=document.getElementById('usernameInput').value.trim();
-  const errorMessage=document.getElementById('errorMessage');
-  if(!input||(kraveLoginMode==='user'&&!username)){errorMessage.textContent=kraveLoginMode==='user'?'Escribe tu usuario y contraseña':'Contraseña incorrecta';errorMessage.style.display='block';return;}
+  const passwordEl=document.getElementById('passwordInput');
+  const input=passwordEl.value; /* contraseña exacta, sin recortar */
+  const username=document.getElementById('usernameInput').value.trim().toLowerCase().replace(/^@/,'');
+  const errorMessage=document.getElementById('errorMessage'),submit=document.getElementById('loginSubmitBtn');
+  if(!input||(kraveLoginMode==='user'&&!username)){errorMessage.textContent=kraveLoginMode==='user'?'Escribe tu usuario y contraseña':'Escribe tu contraseña Admin';errorMessage.style.display='block';return;}
   errorMessage.style.display='none';
+  if(submit){submit.disabled=true;submit.textContent='Entrando…';}
   try{
     if(kraveLoginMode==='user'){
       const r=await fetch(KRAVE_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'user-login',username,password:input})});
       const d=await r.json().catch(()=>({}));
-      if(!r.ok)throw new Error(d.error||'Usuario o contraseña incorrectos');
+      if(!r.ok||!d.sessionToken)throw new Error(d.error||'Usuario o contraseña incorrectos');
       kraveUnlockUser(d.sessionToken,d.user);
-    }else{await kraveValidateAdmin(input);kraveUnlock(input,false);}
+    }else{await kraveValidateAdmin(input.trim());kraveUnlock(input.trim(),false);}
   }
-  catch(e){errorMessage.textContent=e.message||'Contraseña incorrecta';errorMessage.style.display='block';document.getElementById('passwordInput').value='';showToast(errorMessage.textContent);}
+  catch(e){errorMessage.textContent=e.message||'Contraseña incorrecta';errorMessage.style.display='block';passwordEl.value='';showToast(errorMessage.textContent);}
+  finally{if(submit){submit.disabled=false;submit.textContent='Entrar';}}
 }
 /* Rostro */
 const LS_FACE='krave_rostro_v2'; /* v2: no descubrible, sin Use Passkey */
@@ -1293,13 +1310,14 @@ async function kraveDirectSession(){
   document.getElementById('usernameInput').addEventListener('keypress',e=>{if(e.key==='Enter')checkPassword();});
   usePass.addEventListener('click',()=>{passWrap.hidden=false;usePass.hidden=true;});
   document.getElementById('passwordInput').addEventListener('keypress',e=>{if(e.key==='Enter')checkPassword();});
-  kraveDirectSession().then(async direct=>{
+  kraveSetLoginMode(sessionStorage.getItem('krave_login_mode')||'admin');
+  (sessionStorage.getItem('krave_logged_out')?Promise.resolve(false):kraveDirectSession()).then(async direct=>{
     if(direct)return; /* entró directo con la sesión guardada */
-    if(await kraveUserSession())return; /* cuenta creada por Admin */
+    if(!sessionStorage.getItem('krave_logged_out')&&await kraveUserSession())return; /* cuenta creada por Admin */
     if(faceRecord()&&faceSupported()){
       btn.hidden=false;passWrap.hidden=true;usePass.hidden=false;
       note.textContent='Toca para entrar con tu rostro o huella.';
-      kraveFaceLogin(); /* intento automático; si el navegador exige toque, queda el botón */
+      if(!sessionStorage.getItem('krave_logged_out')&&kraveLoginMode==='admin')kraveFaceLogin(); /* intento automático; si el navegador exige toque, queda el botón */
     }else if(faceSupported()){
       note.textContent='Primera vez: entra con tu contraseña Admin y el rostro/huella quedará activado en este teléfono.';
     }
@@ -1426,8 +1444,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* SMM catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-all-networks" defer></script>
-<script src="/krave-dashboard.js?v=20261220-all-networks" defer></script>
-<script src="/krave-mascota.js?v=20261220-all-networks" defer></script>
+<script src="/smm-catalog.js?v=20261220-login-switch" defer></script>
+<script src="/krave-dashboard.js?v=20261220-login-switch" defer></script>
+<script src="/krave-mascota.js?v=20261220-login-switch" defer></script>
 </body>
 </html>

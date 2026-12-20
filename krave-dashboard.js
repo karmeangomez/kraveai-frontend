@@ -90,6 +90,7 @@ document.body.insertAdjacentHTML('beforeend',`
     <button type="button" data-profile="clients" data-admin-only><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
     <button type="button" data-profile="sync" data-admin-only><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios SMM en vivo</small><i>›</i></button>
   </div>
+  <button type="button" class="krave-secondary" data-profile="switch" style="width:100%;margin-top:.9rem">Cambiar de cuenta</button>
   <button type="button" class="krave-logout" data-profile="logout">Cerrar sesión</button>
  </section></div>`);
 function openSheet(id){$('#'+id).classList.add('open');document.body.style.overflow='hidden';}
@@ -117,32 +118,32 @@ function refreshProfile(){
 function openProfile(){refreshProfile();openSheet('profileSheet');}
 window.kraveOpenProfile=openProfile;
 window.kraveProfileChanged=function(){refreshProfile();refreshAdminUI();const id=currentIdentity();const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;};
-async function kraveLogout(){
+async function kraveLogout(nextMode){
   const id=currentIdentity();
-  if(!confirm('¿Cerrar sesión de '+id.name+'?'))return;
   const userSession=localStorage.getItem('krave_user_session')||'';
   if(userSession)fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'user-logout'})}).catch(()=>{});
   localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');
   sessionStorage.removeItem('krave_admin');
+  sessionStorage.setItem('krave_logged_out','1');
   if(window.kraveClearDirectSession)window.kraveClearDirectSession();
   closeSheets();
   if(window.kraveAdminChanged)window.kraveAdminChanged();
-  const modal=$('#passwordModal'),input=$('#passwordInput'),error=$('#errorMessage');
+  const input=$('#passwordInput'),error=$('#errorMessage');
   if(input)input.value='';
   if(error)error.style.display='none';
-  document.body.classList.add('locked');
-  const faceBtn=document.getElementById('faceLoginBtn'),passWrap=document.getElementById('passwordWrap'),usePass=document.getElementById('usePasswordBtn'),note=document.getElementById('faceNote');
-  if(window.kraveSetLoginMode)window.kraveSetLoginMode(id.admin?'admin':'user');
-  else if(faceBtn&&!faceBtn.hidden){if(passWrap)passWrap.hidden=true;if(usePass)usePass.hidden=false;if(note)note.textContent='Toca para entrar con tu rostro o huella.';}
-  if(modal)modal.classList.add('show');
-  refreshAdminUI();
-  if(typeof showToast==='function')showToast('Sesión cerrada');
+  const mode=nextMode||(id.admin?'admin':'user');
+  sessionStorage.setItem('krave_login_mode',mode);
+  if(window.kraveOpenLogin)window.kraveOpenLogin(mode);
+  else{document.body.classList.add('locked');$('#passwordModal')?.classList.add('show');}
+  refreshAdminUI();refreshProfile();
+  if(typeof showToast==='function')showToast(nextMode?'Elige la cuenta':'Sesión cerrada');
 }
 window.kraveLogout=kraveLogout;
 $$('[data-theme-mode]').forEach(b=>b.addEventListener('click',()=>applyTheme(b.dataset.themeMode)));
 $$('[data-profile]').forEach(b=>b.addEventListener('click',()=>{
   const k=b.dataset.profile;
   if(k==='logout'){kraveLogout();return;}
+  if(k==='switch'){const id=currentIdentity();kraveLogout(id.admin?'user':'admin');return;}
   closeSheets();
   if(k==='mascot'&&window.kraveMascota)window.kraveMascota.abrirSelector();
   if(k==='aa')openSheet('aaSheet');
