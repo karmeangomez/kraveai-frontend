@@ -46,7 +46,7 @@ document.body.insertAdjacentHTML('beforeend',`
  <p>Botones, tarjetas y textos cambian juntos. Se guarda en este teléfono.</p></section></div>
 <div class="sheet-backdrop" id="adminSheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
  <section class="krave-sheet"><div class="sheet-head"><div><h2 id="adminTitle">👑 Precios Premium</h2><p>Ya entraste como Admin. Aquí ves tu saldo y pones tu precio premium; el cliente nunca ve tu costo.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
- <div class="admin-balance"><span>Saldo SMMProvider</span><br><b id="adminBalance">—</b></div>
+ <div class="admin-balance"><span>Saldo KraveAI</span><br><b id="adminBalance">—</b></div>
  <div class="pricing-config"><b>Precios automáticos premium</b><small>Instagram: Seguidores 3,000 coins/1,000 · mínimo 10,000; Me gusta 2,000 coins/1,000 · permite menos de 5,000 con cargo mínimo 10,000 coins/post; Vistas 100 coins/1,000 · mínimo 10,000. Demás tipos IG con piso premium y precio proporcional por costo/calidad, sin bajar del costo seguro. Puedes editar cualquier servicio.</small>
  <label>Ancla interna MXN / 1,000 (cliente x10 coins)<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
  <label>Dólar seguro MXN<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
@@ -87,8 +87,9 @@ document.body.insertAdjacentHTML('beforeend',`
     <button type="button" data-profile="wallet"><span>🪙</span><b>Mis coins</b><small>Saldo y recarga en coins</small><i>›</i></button>
     <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
     <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
+    <button type="button" data-profile="payments" data-admin-only><span>🧾</span><b>Pagos / Métodos de recarga</b><small>Banco · tarjeta · Binance · USDT</small><i>›</i></button>
     <button type="button" data-profile="clients" data-admin-only><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
-    <button type="button" data-profile="sync" data-admin-only><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios SMM en vivo</small><i>›</i></button>
+    <button type="button" data-profile="sync" data-admin-only><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios KraveAI en vivo</small><i>›</i></button>
   </div>
   <button type="button" class="krave-secondary" data-profile="switch" style="width:100%;margin-top:.9rem">Cambiar de cuenta</button>
   <button type="button" class="krave-logout" data-profile="logout">Cerrar sesión</button>
@@ -148,6 +149,7 @@ $$('[data-profile]').forEach(b=>b.addEventListener('click',()=>{
   if(k==='mascot'&&window.kraveMascota)window.kraveMascota.abrirSelector();
   if(k==='aa')openSheet('aaSheet');
   if(k==='admin')window.kraveOpenAdmin();
+  if(k==='payments'&&window.openPayments)window.openPayments();
   if(k==='orders'&&window.openOrders)window.openOrders(true);
   if(k==='wallet'&&window.openWallet)window.openWallet();
   if(k==='clients'&&typeof showView==='function')showView('clients');

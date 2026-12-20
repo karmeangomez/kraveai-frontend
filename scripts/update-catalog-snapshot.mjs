@@ -38,7 +38,8 @@ W.applyPricing(services, cfg);
 W.refreshPriceBadges(services, {}, cfg);
 
 const sorted = [...services].sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||0)||(b._stats?.speedMax||0)-(a._stats?.speedMax||0));
-const categories = [...new Set(services.map(s => s.category))].sort();
+const brandText = v => String(v ?? '').normalize('NFKC').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');
+const categories = [...new Set(services.map(s => brandText(s.category)))].sort();
 const syncedAt = new Date().toISOString();
 const pricing = { coinsPerMXN: 10, anchorCoins: cfg.anchorMXN*10, anchor: 'Instagram Seguidores 100,000 = ' + (cfg.anchorMXN*1000).toLocaleString('es-MX') + ' coins' };
 const anchor = services.find(s => s.network==='instagram' && s.type==='followers' && s._stats?.badges?.includes('recommended'))
@@ -52,7 +53,7 @@ for (let offset = 0; offset < sorted.length; offset += PAGE) {
   const body = { total: sorted.length, totalCatalog: services.length, pricing, categories, syncedAt,
     services: sorted.slice(offset, offset + PAGE).map(s => W.publicService(s, {}, false)) };
   const text = JSON.stringify(body);
-  if (/providerCost|_rate|minSafePrice/.test(text)) { console.error('ERROR: costo filtrado en página', offset); process.exit(1); }
+  if (/providerCost|_rate|minSafePrice|\bsmm(provider)?\b|\bprovider\b|proveedor/i.test(text)) { console.error('ERROR: costo filtrado en página', offset); process.exit(1); }
   await writeFile(path.join(outDir, `page-${offset / PAGE}.json`), text);
   pages++;
 }
