@@ -78,6 +78,17 @@ function fallbackStats(list){
 async function load(){
  const box=document.getElementById('smmResults'); if(box&&!state.services.length)box.innerHTML='<div class="smm-easy"><div class="muted">Cargando servicios…</div></div>';
  try{
+  if(state.services.length&&state.cachedAdmin===state.admin){
+   const groups=serviceGroups();
+   if(!groups.some(g=>g.key===state.group)){
+    const preferred=state.network?groups.find(g=>g.network===state.network&&g.type==='followers')||groups.find(g=>g.network===state.network):groups.find(g=>g.key==='instagram|followers');
+    state.group=(preferred||groups[0])?.key||'';
+   }
+   const opts=groupServices(state.group);
+   const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
+   if(!opts.some(x=>x.id===state.selected)){state.selected=best?.id??null;state.quantity=best?.min??null;}
+   render();return;
+  }
   // Una sola sección para absolutamente todas las redes y servicios:
   // se carga el catálogo completo una vez y todo se filtra localmente.
   let all=[],offset=0,total=Infinity,categories=[];
@@ -86,7 +97,7 @@ async function load(){
    total=d.total;categories=d.categories||categories;all=all.concat(d.services||[]);offset=all.length;
    if(!d.services?.length)break;
   }
-  state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all);
+  state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all);state.cachedAdmin=state.admin;
   const groups=serviceGroups();
   if(state.q){
    const q=fold(state.q);
@@ -265,14 +276,19 @@ async function openPayments(){const box=document.getElementById('smmResults');if
  box.querySelectorAll('.pay-reject').forEach(b=>b.onclick=async()=>{await api('reject-payment',{code:b.dataset.code});openPayments();});
 }
 window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';if(document.getElementById('smmResults'))load();};
-window.openSmmCatalog=function(network,q){
- state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:true,services:[],admin:sessionStorage.getItem('krave_admin')||''};
+window.kraveGroups=async function(){
+ state.admin=sessionStorage.getItem('krave_admin')||'';
+ if(!state.services.length||state.cachedAdmin!==state.admin)await load();
+ return serviceGroups();
+};
+window.openSmmCatalog=function(network,q,group){
+ state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:group||'',expanded:true,admin:sessionStorage.getItem('krave_admin')||''};
  netTitle.textContent='Nuevo pedido'+(network?' · '+network:'');netTitle.dataset.network=network||'';
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
 window.openNetwork=function(key){
  const net=networks.find(x=>x.key===key);if(!net)return;
- state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:true,services:[],admin:sessionStorage.getItem('krave_admin')||''};
+ state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:true,admin:sessionStorage.getItem('krave_admin')||''};
  netTitle.textContent='Nuevo pedido · '+net.name;netTitle.dataset.network=key;
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };

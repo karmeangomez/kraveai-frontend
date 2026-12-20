@@ -149,3 +149,32 @@ button{font-size:calc(14px * var(--font-scale))}
 .pricing-config label{display:grid;gap:.25rem;font-weight:850;font-size:.85rem}
 .pricing-config .input{padding:.55rem .7rem}
 @media(max-width:560px){.krave-hero h1{font-size:1.22rem;max-width:none}.krave-metrics{grid-template-columns:repeat(4,1fr)}}
+
+
+/* Redes sociales: normal futurista, compacto, fácil. Una pantalla. */
+.krave-hide-home,#view-home #recentList,#view-home #summaryFollowers{display:none!important}
+.krave-home-head{display:grid;gap:.55rem;margin:.15rem 0 .7rem}
+.krave-home-head h1{font-size:1.55rem;letter-spacing:-.04em;margin:0;color:var(--ink)}
+.krave-home-head p{margin:.1rem 0 0;color:var(--muted2);font-size:.88rem;font-weight:750}
+.krave-home-head .krave-search{margin:0;max-width:none}
+#socialGrid.grid{grid-template-columns:repeat(4,1fr);gap:.55rem!important}
+#socialGrid .card{min-height:5.4rem!important;padding:.65rem .2rem!important;border-radius:1.15rem!important;cursor:pointer;transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease}
+#socialGrid .card:active{transform:scale(.96)}
+#socialGrid .card.net-active{border-color:#35b6ff!important;box-shadow:0 0 0 1.5px #35b6ff,0 14px 30px rgba(8,124,255,.22)}
+#socialGrid .logo-wrap{width:2.6rem!important;height:2.6rem!important;border-radius:.85rem}
+#socialGrid .logo-wrap svg{width:30px;height:30px}
+#socialGrid .card .title{font-size:.72rem;font-weight:900}
+@media(min-width:760px){#socialGrid.grid{grid-template-columns:repeat(6,1fr)}}
+/* Submenú al tocar una red */
+.net-sheet{border-radius:1.6rem}
+.net-sheet-id{display:flex;align-items:center;gap:.7rem}
+.net-sheet-logo{width:2.9rem;height:2.9rem;display:grid;place-items:center;border-radius:.95rem;background:linear-gradient(145deg,#eaf6ff,#fff);border:1px solid var(--line2);font-size:1.3rem}
+.net-sheet-logo svg{width:32px;height:32px}
+.net-sheet .sheet-head p{margin:.15rem 0 0}
+.net-types{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.9rem}
+.net-type{display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;column-gap:.55rem;align-items:center;text-align:left;border:1px solid var(--line2);border-radius:1.05rem;background:rgba(255,255,255,.9);padding:.65rem .75rem;cursor:pointer;color:var(--ink);font:inherit}
+.net-type:active{transform:scale(.97)}
+.net-type-ic{grid-row:1/3;font-size:1.15rem}
+.net-type b{font-size:.92rem;line-height:1.15}
+.net-type small{color:var(--muted2);font-weight:750;font-size:.72rem}
+.net-type-arrow{grid-row:1/3;color:var(--blue);font-size:1.3rem;font-weight:900}

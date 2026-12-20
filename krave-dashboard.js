@@ -33,6 +33,7 @@ document.body.insertAdjacentHTML('beforeend',`
  <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
  <small>Ejemplos / 1,000: IG Seguidores $200 · TikTok Seguidores $73 · YouTube Vistas $41 · IG Me gusta $14</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
+ <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
  <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
  </section></div>`);
 function openSheet(id){$('#'+id).classList.add('open');document.body.style.overflow='hidden';}
@@ -50,34 +51,58 @@ if(right&&!$('#aaOpen')){
   right.insertAdjacentHTML('afterbegin','<button class="aa-btn" id="aaOpen" type="button" aria-label="Ajustar tamaño de letra">Aa</button>');
 }
 $('#aaOpen')?.addEventListener('click',()=>openSheet('aaSheet'));
-/* Hero propuesta 3 (foto) + métricas reales, sin inventar */
-const robotSvg=`<svg class="krave-robot" viewBox="0 0 220 220" aria-hidden="true"><defs><linearGradient id="krBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe9ff"/></linearGradient><linearGradient id="krBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#35b6ff"/><stop offset="1" stop-color="#0066ff"/></linearGradient></defs><circle cx="110" cy="108" r="92" fill="rgba(170,220,255,.28)"/><circle cx="110" cy="108" r="74" fill="none" stroke="rgba(140,205,255,.65)" stroke-width="2"/><path d="M62 132 Q38 150 34 174" stroke="#d9efff" stroke-width="22" stroke-linecap="round" fill="none"/><path d="M158 126 Q188 108 196 82" stroke="#d9efff" stroke-width="22" stroke-linecap="round" fill="none"/><circle cx="34" cy="178" r="13" fill="#123a73"/><circle cx="198" cy="78" r="14" fill="#123a73"/><ellipse cx="110" cy="150" rx="52" ry="46" fill="url(#krBody)" stroke="#b9dcff" stroke-width="3"/><rect x="88" y="132" width="44" height="42" rx="13" fill="url(#krBlue)"/><text x="110" y="164" text-anchor="middle" font-size="30" font-weight="900" fill="#fff" font-family="Arial">K</text><rect x="52" y="38" width="116" height="88" rx="42" fill="url(#krBody)" stroke="#b9dcff" stroke-width="3"/><rect x="66" y="52" width="88" height="60" rx="30" fill="#071a38"/><path d="M86 82 q7-12 14 0" stroke="#54d8ff" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M120 82 q7-12 14 0" stroke="#54d8ff" stroke-width="6" stroke-linecap="round" fill="none"/><path d="M98 98 q12 10 24 0" stroke="#54d8ff" stroke-width="5" stroke-linecap="round" fill="none"/><circle cx="52" cy="84" r="13" fill="url(#krBlue)"/><circle cx="168" cy="84" r="13" fill="url(#krBlue)"/><path d="M150 42 L176 18" stroke="#8fc9ff" stroke-width="6" stroke-linecap="round"/><circle cx="180" cy="15" r="9" fill="url(#krBlue)"/></svg>`;
+/* Inicio: todas las redes en una pantalla, submenú al tocar.
+   Clientes en vivo NO van en inicio: solo en Admin. */
 const home=$('#view-home');
-if(home&&!$('.krave-hero')){
-  const today=new Date().toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'});
-  home.insertAdjacentHTML('afterbegin',`<section class="krave-hero"><div class="krave-eyebrow">☀️ <b>Panel de control</b> · ${today}</div>
-  <h1>Hola, Admin<br>¿Qué quieres crear hoy con <span>KraveAI</span>?</h1>
-  <p>Gestiona tus servicios, pedidos y clientes desde un solo lugar, de forma simple y profesional.</p>
-  <div class="krave-hero-actions"><button class="krave-cta" id="heroServices" type="button">＋ Nuevo pedido</button><button class="krave-ghost" id="heroClients" type="button">Ver clientes en vivo</button></div>
-  <form class="krave-search" id="kraveSearch"><span aria-hidden="true">⌕</span><input id="kraveSearchInput" type="search" placeholder="Buscar servicios, pedidos, clientes…"><button type="submit">Buscar</button></form>
-  <div class="krave-live-chip">✦ Clientes en vivo<small id="liveChip">Conectando información real…</small></div>${robotSvg}</section>
-  <section class="krave-metrics" aria-label="Datos reales">
-   <div class="krave-metric"><span class="ic">👥</span><span>Clientes</span><b id="metricClients">—</b><small id="metricClientsSub">tus clientes guardados</small></div>
-   <div class="krave-metric"><span class="ic">📈</span><span>Seguidores totales</span><b id="metricFollowers">—</b><small>suma real de tus clientes</small></div>
-   <div class="krave-metric"><span class="ic">⚡</span><span>Servicios activos</span><b id="metricServices">—</b><small>catálogo SMM sincronizado</small></div>
-   <div class="krave-metric"><span class="ic">👑</span><span>Precios Premium</span><b id="metricAdmin">Activo ✓</b><small>tú pones el precio</small></div>
+if(home&&!$('.krave-home-head')){
+  home.insertAdjacentHTML('afterbegin',`<section class="krave-home-head">
+  <div><h1>Redes sociales</h1><p>Toca una red y elige el servicio</p></div>
+  <form class="krave-search" id="kraveSearch"><span aria-hidden="true">⌕</span><input id="kraveSearchInput" type="search" placeholder="Buscar servicio…"><button type="submit">Buscar</button></form>
   </section>`);
   $('#kraveSearch').addEventListener('submit',e=>{e.preventDefault();const q=$('#kraveSearchInput').value.trim();if(window.openSmmCatalog)window.openSmmCatalog(null,q);});
-  $('#heroServices').addEventListener('click',()=>{if(window.openSmmCatalog)window.openSmmCatalog(null,'');});
-  $('#heroClients').addEventListener('click',()=>{if(typeof showView==='function')showView('clients');});
   const titles=$$('#view-home .section-title');
-  if(titles[0])titles[0].firstElementChild.textContent='Servicios';
-  if(titles[1]){titles[1].firstElementChild.textContent='Clientes en vivo';
-    titles[1].insertAdjacentHTML('beforeend','<button class="mini btn ghost" id="refreshClients" type="button" title="Actualizar clientes ahora">↻ Actualizar</button>');
-    $('#refreshClients').addEventListener('click',()=>{if(typeof hydrateAllBatchRobust==='function')hydrateAllBatchRobust();});
-  }
+  titles.forEach(t=>t.classList.add('krave-hide-home'));
   const ai=$('#aiPrompt'); if(ai&&ai.parentElement)ai.parentElement.classList.add('krave-ai-row');
 }
+/* Submenú de red: tipos reales del catálogo, pedido en una sección */
+document.body.insertAdjacentHTML('beforeend',`
+<div class="sheet-backdrop" id="netSheet" role="dialog" aria-modal="true" aria-labelledby="netSheetTitle">
+ <section class="krave-sheet net-sheet"><div class="sheet-head"><div class="net-sheet-id"><span class="net-sheet-logo" id="netSheetLogo"></span><div><h2 id="netSheetTitle">Red</h2><p>¿Qué servicio quieres?</p></div></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
+ <div class="net-types" id="netTypes"><p class="muted">Cargando servicios…</p></div>
+ </section></div>`);
+$$('#netSheet [data-close]').forEach(b=>b.addEventListener('click',closeSheets));
+$('#netSheet').addEventListener('click',e=>{if(e.target.id==='netSheet')closeSheets();});
+const TYPE_ICON={followers:'👥',likes:'❤️',views:'▶️',live:'🔴',comments:'💬',shares:'↗️',saves:'🔖',other:'✦'};
+let netSheetKey='';
+async function openNetSheet(card){
+  const key=card.dataset.net; if(!key||key==='missu')return;
+  netSheetKey=key;
+  $$('#socialGrid .card').forEach(c=>c.classList.toggle('net-active',c===card));
+  $('#netSheetTitle').textContent=card.querySelector('.title')?.textContent.trim()||key;
+  $('#netSheetLogo').innerHTML=card.querySelector('.logo-wrap')?.innerHTML||'';
+  const box=$('#netTypes'); box.innerHTML='<p class="muted">Cargando servicios…</p>';
+  openSheet('netSheet');
+  try{
+    const groups=(await window.kraveGroups()).filter(g=>g.network===key);
+    if(netSheetKey!==key)return;
+    if(!groups.length)throw new Error('sin servicios');
+    box.innerHTML=groups.map(g=>`<button type="button" class="net-type" data-group="${g.key}">
+      <span class="net-type-ic">${TYPE_ICON[g.type]||'✦'}</span>
+      <b>${g.label.replace(/^\S+\s/,'')}</b><small>${g.count.toLocaleString('es-MX')} opciones</small>
+      <span class="net-type-arrow">›</span></button>`).join('');
+    box.querySelectorAll('[data-group]').forEach(b=>b.addEventListener('click',()=>{
+      closeSheets();
+      if(window.openSmmCatalog)window.openSmmCatalog(key,'',b.dataset.group);
+    }));
+  }catch(e){
+    box.innerHTML='<p class="muted">No se cargaron los servicios.</p><button type="button" class="krave-primary" id="netRetry">Nuevo pedido</button>';
+    $('#netRetry').addEventListener('click',()=>{closeSheets();if(window.openSmmCatalog)window.openSmmCatalog(key,'');});
+  }
+}
+document.addEventListener('click',e=>{
+  const card=e.target.closest&&e.target.closest('#socialGrid [data-net]');
+  if(card&&card.dataset.net!=='missu'){e.preventDefault();e.stopPropagation();openNetSheet(card);}
+},true);
 /* Sidebar desktop propuesta 3 */
 if(!$('.krave-sidebar')){
   document.body.insertAdjacentHTML('beforeend',`<aside class="krave-sidebar" aria-label="Menú KraveAI">
@@ -86,7 +111,7 @@ if(!$('.krave-sidebar')){
    <button type="button" data-side="clients">👥 Clientes</button>
    <button type="button" data-side="admin">👑 Precios Premium</button>
    <button type="button" data-side="aa">Aa&nbsp; Tamaño de letra</button>
-   <div class="side-note"><b>✦ IA Activa</b><p>Clientes y servicios conectados en vivo.</p><button type="button" data-side="admin">Precios →</button></div></aside>`);
+   <div class="side-note"><b>✦ IA Activa</b><p>Servicios conectados en vivo.</p><button type="button" data-side="admin">Precios →</button></div></aside>`);
   $$('.krave-sidebar [data-side]').forEach(b=>b.addEventListener('click',()=>{
     $$('.krave-sidebar [data-side]').forEach(x=>x.classList.toggle('active',x===b));
     const k=b.dataset.side;
@@ -134,6 +159,7 @@ function refreshAdminUI(){
     .catch(()=>{$('#adminBalance').textContent='Revisar conexión';});}
 }
 $('#adminPrices').addEventListener('click',()=>{closeSheets();if(window.openSmmCatalog)window.openSmmCatalog(null,'');});
+$('#adminClients')?.addEventListener('click',()=>{closeSheets();if(typeof showView==='function')showView('clients');});
 $('#adminSync').addEventListener('click',async()=>{
   const token=sessionStorage.getItem('krave_admin')||'';
   try{await adminApi('catalog',token,{refresh:true,limit:1});if(typeof showToast==='function')showToast('🔄 Catálogo sincronizado');}
