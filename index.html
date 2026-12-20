@@ -189,8 +189,8 @@
   .f1-btn:active{transform:scale(.96)}
 </style>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261220-una-seccion">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-entrada">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-autoupdate">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-autoupdate">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -1025,8 +1025,12 @@ document.querySelector('.brand').addEventListener('click',()=>document.getElemen
 if('serviceWorker' in navigator){
   window.addEventListener('load', async ()=>{
     try{
-      const reg = await navigator.serviceWorker.register('/sw.js', {scope:'/'});
-      if(reg.update) reg.update();
+      const reg = await navigator.serviceWorker.register('/sw.js', {scope:'/', updateViaCache:'none'});
+      const check=()=>reg.update().catch(()=>{});
+      check();
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)check();});
+      window.addEventListener('online',check);
+      setInterval(check,60000);
       let refreshing=false;
       navigator.serviceWorker.addEventListener('controllerchange',()=>{
         if(refreshing) return;
@@ -1246,7 +1250,7 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* SMM catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-una-seccion" defer></script>
-<script src="/krave-dashboard.js?v=20261220-entrada" defer></script>
+<script src="/smm-catalog.js?v=20261220-autoupdate" defer></script>
+<script src="/krave-dashboard.js?v=20261220-autoupdate" defer></script>
 </body>
 </html>
