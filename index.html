@@ -7,7 +7,7 @@
 
 <!-- PWA -->
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#0b1220">
+<meta name="theme-color" content="#eaf4ff">
 
 <!-- IMPORTANTE para imágenes externas en Android/Chrome -->
 <meta name="referrer" content="no-referrer">
@@ -189,8 +189,8 @@
   .f1-btn:active{transform:scale(.96)}
 </style>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css">
-<link rel="stylesheet" href="/krave-dashboard.css">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-p3">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-p3">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -732,13 +732,14 @@ async function postRefresh(users){
 
 function updateProgress(done,total){
   if(!loadProgress) return;
-  loadProgress.textContent = `Cargando ${done}/${total}`;
-  if(done>=total) setTimeout(()=>loadProgress.textContent='',1200);
+  loadProgress.textContent = done>=total ? `En vivo ${done}/${total}` : `Actualizando en vivo ${done}/${total}`;
 }
 
 async function hydrateAllBatchRobust(){
+  if(window.__kraveHydrating) return;
   const uniqueUsers = [...new Set(clients.map(c=>c.user))];
   if(!uniqueUsers.length) return;
+  window.__kraveHydrating=true;
   let done = 0;
   updateProgress(done, uniqueUsers.length);
 
@@ -827,13 +828,17 @@ async function hydrateAllBatchRobust(){
 
   saveClients(clients);
   paintRecent(); paintClientsGrid(clients);
-  updateProgress(uniqueUsers.length, uniqueUsers.length);
+  const hora=new Date().toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'});
+  if(loadProgress) loadProgress.textContent = done>0 ? `En vivo ${done}/${uniqueUsers.length} · ${hora}` : 'Sin conexión · datos guardados';
+  window.__kraveHydrating=false;
+  window.__kraveClientsUpdated=Date.now();
+  document.dispatchEvent(new CustomEvent('krave:clients-updated',{detail:{done,total:uniqueUsers.length}}));
 }
 
 // ACTUALIZACIÓN PERIÓDICA DE FOTOS
 setInterval(() => {
   hydrateAllBatchRobust();
-}, 15 * 60 * 1000); // Actualizar cada 15 minutos
+}, 5 * 60 * 1000); // Clientes en vivo: actualizar cada 5 minutos
 
 /* ====== AÑADIR CLIENTE ====== */
 async function promptAdd(){
@@ -892,7 +897,7 @@ document.addEventListener('click',(e)=>{
 /* ====== RENDER + HIDRATACIÓN ====== */
 paintRecent(); paintClientsGrid(clients);
 setTimeout(()=>hydrateAllBatchRobust(), 600);
-document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) hydrateAllBatchRobust(); });
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-(window.__kraveClientsUpdated||0)>60000) hydrateAllBatchRobust(); });
 
 /* ====== FARM (mock) ====== */
 const farmGrid=document.getElementById('farmGrid');
@@ -1119,7 +1124,7 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* SMM catalog handles orders */
 </script>
-<script src="/smm-catalog.js" defer></script>
-<script src="/krave-dashboard.js" defer></script>
+<script src="/smm-catalog.js?v=20261220-p3" defer></script>
+<script src="/krave-dashboard.js?v=20261220-p3" defer></script>
 </body>
 </html>
