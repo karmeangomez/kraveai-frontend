@@ -131,15 +131,32 @@ function effectivePrice(s,p){
  if(sale&&Number(sale.price)>0)return{price:Number(sale.price),enabled:!!sale.enabled,source:'manual'};
  return{price:s._autoPrice||null,enabled:!!s._autoPrice,source:'auto'};
 }
-function refreshPriceBadges(services,p){
+function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
  const groups=new Map();
  for(const s of services){const k=`${s.network}|${s.type}`;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(s);}
  for(const list of groups.values()){
   const priced=list.filter(s=>effectivePrice(s,p).enabled);
   const cheapest=[...priced].sort((a,b)=>effectivePrice(a,p).price-effectivePrice(b,p).price||(b._stats?.score||0)-(a._stats?.score||0))[0];
   const value=[...priced].filter(s=>s._stats?.speedMax).sort((a,b)=>(b._stats.speedMax/effectivePrice(b,p).price)-(a._stats.speedMax/effectivePrice(a,p).price))[0];
-  for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value'].includes(x)));
-   if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
+  /* Defecto ultra inteligente para Karmean: mayor ganancia esperada sin perder.
+     Costo bajo + precio premium atractivo + margen + velocidad + refill + estabilidad. */
+  const fx=mergePricing(cfg).fxMXN;
+  const salePrices=priced.map(s=>effectivePrice(s,p).price).filter(v=>v>0);
+  const rates=priced.map(s=>s._rate).filter(v=>v>0);
+  const speeds=priced.map(s=>s._stats?.speedMax).filter(Boolean);
+  const profits=priced.map(s=>Math.max(0,effectivePrice(s,p).price-s._rate*fx)).filter(v=>v>0);
+  const logNorm=(v,arr,inv=false)=>{if(!v||!arr.length)return .25;const lo=Math.log(Math.min(...arr)),hi=Math.log(Math.max(...arr));const x=hi>lo?(Math.log(v)-lo)/(hi-lo):1;return inv?1-x:x;};
+  for(const s of priced){
+   const x=s._stats||{},sale=effectivePrice(s,p).price,costMXN=s._rate*fx;
+   const profit=Math.max(0,sale-costMXN),marginRatio=costMXN>0?sale/costMXN:0;
+   s._profitPer1000MXN=Math.round(profit*100)/100;
+   s._marginRatio=Math.round(marginRatio*100)/100;
+   x.convenience=Math.round((20*logNorm(s._rate,rates,true)+10*logNorm(sale,salePrices,true)+22*logNorm(x.speedMax,speeds)+(x.lifetime?15:s.refill?12:0)+(x.nonDrop?10:0)+(x.startHours===0?4:x.startHours!=null?2:1)+(s.cancel?2:0)+10*Math.min(1,Math.log(Math.max(marginRatio,1))/Math.log(6))+8*logNorm(profit,profits))*10)/10;
+  }
+  const recommended=[...priced].filter(s=>effectivePrice(s,p).price>=s._minSafePrice).sort((a,b)=>(b._stats?.convenience||0)-(a._stats?.convenience||0)||(b._stats?.score||0)-(a._stats?.score||0))[0];
+  if(recommended&&recommended.network==='instagram'&&recommended.type==='followers'&&effectivePrice(recommended,p).source==='auto'&&recommended._minSafePrice<=mergePricing(cfg).anchorMXN)recommended._autoPrice=mergePricing(cfg).anchorMXN;
+  for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended'].includes(x)));
+   if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
  }
 }
 
@@ -154,7 +171,7 @@ async function catalog(env, force = false) {
 function publicService(s, p, admin) {
   const eff = effectivePrice(s, p);
   const out = { id:s.id, name:s.name, category:s.category, network:s.network, type:s.type, min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price, currency:'MXN', enabled:eff.enabled, priceSource:eff.source, stats:s._stats||null };
-  if (admin) { out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.minSafePricePer1000 = s._minSafePrice; }
+  if (admin) { out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.minSafePricePer1000 = s._minSafePrice; out.profitPer1000MXN = s._profitPer1000MXN ?? null; out.marginRatio = s._marginRatio ?? null; }
   return out;
 }
 
@@ -296,7 +313,7 @@ export default {
       if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
       if (action === 'catalog') {
-        const [services, p, pcfg] = await Promise.all([catalog(env, !!input.refresh && admin), prices(env), pricingConfig(env)]); applyPricing(services, pcfg); refreshPriceBadges(services, p);
+        const [services, p, pcfg] = await Promise.all([catalog(env, !!input.refresh && admin), prices(env), pricingConfig(env)]); applyPricing(services, pcfg); refreshPriceBadges(services, p, pcfg);
         let list = services;
         if (input.network) list = list.filter(s => s.network === input.network);
         if (input.type) list = list.filter(s => s.type === input.type);

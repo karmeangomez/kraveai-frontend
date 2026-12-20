@@ -74,7 +74,7 @@ function fallbackStats(list){
  Object.values(groups).forEach(g=>{const best=[...g].sort((a,b)=>b.stats.score-a.stats.score)[0],fast=[...g].filter(s=>s.stats.speedMax).sort((a,b)=>b.stats.speedMax-a.stats.speedMax)[0],cheap=[...g].filter(s=>s.salePricePer1000!=null).sort((a,b)=>a.salePricePer1000-b.salePricePer1000)[0],value=[...g].filter(s=>s.salePricePer1000&&s.stats.speedMax).sort((a,b)=>(b.stats.speedMax/b.salePricePer1000)-(a.stats.speedMax/a.salePricePer1000))[0];
   const priced=g.filter(s=>s.salePricePer1000>0),prices=priced.map(s=>s.salePricePer1000),speeds=priced.map(s=>s.stats.speedMax).filter(Boolean);
   const logNorm=(v,arr,inv=false)=>{if(!v||!arr.length)return .25;const lo=Math.log(Math.min(...arr)),hi=Math.log(Math.max(...arr));const x=hi>lo?(Math.log(v)-lo)/(hi-lo):1;return inv?1-x:x;};
-  priced.forEach(s=>{const x=s.stats;x.convenience=Math.round((35*logNorm(s.salePricePer1000,prices,true)+30*logNorm(x.speedMax,speeds)+(x.lifetime?20:s.refill?16:0)+(x.nonDrop?7:0)+(x.startHours===0?5:x.startHours!=null?2:1)+(s.cancel?3:0))*10)/10;});
+  priced.forEach(s=>{const x=s.stats;x.convenience=Math.round((30*logNorm(s.salePricePer1000,prices,true)+25*logNorm(x.speedMax,speeds)+(x.lifetime?15:s.refill?12:0)+(x.nonDrop?10:0)+(x.startHours===0?4:x.startHours!=null?2:1)+(s.cancel?2:0)+15*((x.score||50)/100))*10)/10;});
   const recommended=g.find(s=>s.stats.badges?.includes('recommended'))||[...priced].sort((a,b)=>(b.stats.convenience||0)-(a.stats.convenience||0)||b.stats.score-a.stats.score)[0];
   g.forEach(s=>{const b=new Set((s.stats.badges||[]).filter(x=>x!=='recommended'));if(s===best)b.add('best');if(s===fast)b.add('fastest');if(s===cheap)b.add('cheapest');if(s===value)b.add('value');if(s===recommended)b.add('recommended');s.stats.badges=[...b];});});
  return list;
@@ -220,7 +220,7 @@ function render(){
    </div>
    <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>Mín. ${s.min.toLocaleString('es-MX')} · Máx. ${s.max.toLocaleString('es-MX')}</span></div>
    ${state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
-     ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: $${s.autoPricePer1000} · Mínimo seguro: $${s.minSafePricePer1000} MXN</small>`:''}
+     ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: $${s.autoPricePer1000} · Mínimo seguro: $${s.minSafePricePer1000} MXN${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
      <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · ancla IG Seguidores 100,000 = $20,000 MXN'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
