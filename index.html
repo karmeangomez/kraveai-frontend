@@ -745,7 +745,7 @@ async function postRefresh(users){
         }
         // Snapshot viejo: pide el más nuevo a la función programada de Netlify.
         try{
-          const fr = await fetchWithTimeout('/.netlify/functions/clients-live',{timeout:25000,cache:'no-store'});
+          const fr = await fetchWithTimeout('/.netlify/functions/clients-live-http',{timeout:25000,cache:'no-store'});
           if(fr.ok){
             const fresh = await fr.json();
             const fu={};
