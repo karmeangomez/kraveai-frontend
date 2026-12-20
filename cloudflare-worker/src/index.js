@@ -433,7 +433,8 @@ async function clientsRefresh(env, users) {
   return { usuarios, total: list.length, updated: Object.keys(usuarios).length, updatedAt: new Date().toISOString() };
 }
 
-async function paymentConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('payment-config','json').catch(()=>null):null;const d={bank:env.PAYMENT_BANK_NAME||'',holder:env.PAYMENT_ACCOUNT_HOLDER||'',clabe:env.PAYMENT_CLABE||'',account:env.PAYMENT_ACCOUNT_NUMBER||'',cardLink:'',binancePayId:'',usdtAddress:'',usdtNetwork:'',usdtRateMXN:19};const cfg={...d,...(saved||{})};cfg.usdtRateMXN=Math.min(100,Math.max(1,Number(cfg.usdtRateMXN)||19));return cfg;}
+function normalizePaymentConfig(raw={}){const cfg={bank:String(raw.bank||''),holder:String(raw.holder||raw.cardHolder||''),clabe:String(raw.clabe||''),account:String(raw.account||''),cardLink:String(raw.cardLink||raw.card||''),binancePayId:String(raw.binancePayId||raw.binanceId||'').trim(),usdtAddress:String(raw.usdtAddress||'').trim(),usdtNetwork:String(raw.usdtNetwork||''),usdtRateMXN:Math.min(100,Math.max(1,Number(raw.usdtRateMXN||raw.usdtRate)||19))};cfg.card=cfg.cardLink;cfg.cardHolder=cfg.holder;cfg.binanceId=cfg.binancePayId;cfg.usdtRate=cfg.usdtRateMXN;return cfg;}
+async function paymentConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('payment-config','json').catch(()=>null):null;return normalizePaymentConfig({bank:env.PAYMENT_BANK_NAME||'',holder:env.PAYMENT_ACCOUNT_HOLDER||'',clabe:env.PAYMENT_CLABE||'',account:env.PAYMENT_ACCOUNT_NUMBER||'',...(saved||{})});}
 const RECHARGE_METHODS={bank:'Banco / transferencia',card:'Tarjeta',binance:'Binance Pay',usdt:'USDT'};
 function methodConfigured(cfg,m){return m==='bank'?!!(cfg.clabe||cfg.account):m==='card'?!!cfg.cardLink:m==='binance'?!!cfg.binancePayId:m==='usdt'?!!cfg.usdtAddress:false;}
 function rechargeDue(cfg,method,amountMXN){const crypto=method==='binance'||method==='usdt';const rate=cfg.usdtRateMXN;return{currencyDue:crypto?'USDT':'MXN',amountDue:crypto?Math.round(amountMXN/rate*10000)/10000:amountMXN,rateMXN:crypto?rate:null};}
@@ -568,7 +569,7 @@ async function walletMove(env,username,amountCents,type,note,ref){
  const tx={id:payCode().replace('KRAVE-','KRAVE-TX-'),type,amountCents,balanceAfterCents:w.balanceCents,note:String(note||'').slice(0,160),ref:ref||null,createdAt:new Date().toISOString()};
  w.transactions.unshift(tx);await saveWallet(env,w);return{wallet:w,transaction:tx,duplicate:false};
 }
-function rechargeCode(){return payCode().replace('KRAVE-','KRAVE-COIN-');}
+function rechargeCode(coins){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(6);crypto.getRandomValues(b);return `KRAVE-${Math.round(Number(coins)||0)}-${[...b].map(x=>a[x%a.length]).join('')}`;}
 async function getRecharge(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('recharge:'+code,'json').catch(()=>null):null;}
 async function saveRecharge(env,r){await env.KRAVE_SMM.put('recharge:'+r.code,JSON.stringify(r),{expirationTtl:60*60*24*180});const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];if(!idx.includes(r.code)){idx.unshift(r.code);await env.KRAVE_SMM.put('recharge-index',JSON.stringify(idx.slice(0,300)));}return r;}
 function publicRecharge(r,admin=false){
@@ -662,15 +663,18 @@ export default {
         if(action==='create-recharge'){
           if(admin)return json(env,req,400,{error:'Admin no recarga coins: entra como cliente'});
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para recargar'});
-          const amountMXN=Math.round(Number(input.amountMXN!=null?input.amountMXN:coinsToMXN(input.coins||0))*100)/100;
-          if(!(amountMXN>=10)||amountMXN>100000)return json(env,req,400,{error:'Recarga mínima 100 coins y máxima 1,000,000 coins'});
-          const method=RECHARGE_METHODS[input.method]?input.method:'bank';
-          const bank=await paymentConfig(env);let code=rechargeCode();while(await getRecharge(env,code))code=rechargeCode();
-          const due=rechargeDue(bank,method,amountMXN),configured=methodConfigured(bank,method);
-          const r={code,username:account.username,accountName:account.name||account.username,method,methodLabel:RECHARGE_METHODS[method],amountMXN,...due,coins:mxnToCoins(amountMXN),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+          const coins=Math.round(Number(input.coins!=null?input.coins:mxnToCoins(input.amountMXN||0)));
+          if(!(coins>=100)||coins>1000000)return json(env,req,400,{error:'Recarga mínima 100 coins y máxima 1,000,000 coins'});
+          const amountMXN=Math.round(coinsToMXN(coins)*100)/100;
+          const method=RECHARGE_METHODS[input.method]?input.method:'';
+          const bank=await paymentConfig(env),configured=!!method&&methodConfigured(bank,method);
+          if(!configured)return json(env,req,409,{error:'Ese método de recarga no está disponible',methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),bank});
+          let code=rechargeCode(coins);while(await getRecharge(env,code))code=rechargeCode(coins);
+          const due=rechargeDue(bank,method,amountMXN);
+          const r={code,username:account.username,accountName:account.name||account.username,method,methodLabel:RECHARGE_METHODS[method],amountMXN,...due,coins,coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
           await saveRecharge(env,r);
           const dest=method==='bank'?`${bank.bank||'la cuenta indicada'}${bank.clabe?' CLABE '+bank.clabe:bank.account?' cuenta '+bank.account:''}`:method==='card'?'el enlace de pago con tarjeta':method==='binance'?`Binance Pay ID ${bank.binancePayId}`:`la wallet USDT ${bank.usdtAddress}${bank.usdtNetwork?' ('+bank.usdtNetwork+')':''}`;
-          return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:configured,methodConfigured:configured,instructions:configured?`Paga exactamente ${due.amountDue} ${due.currencyDue} por ${RECHARGE_METHODS[method]} a ${dest} y pon como concepto/nota ${code}. Sube tu comprobante; al aprobar Admin recibes ${mxnToCoins(amountMXN).toLocaleString('es-MX')} coins.`:`Recarga registrada con código ${code}. Admin aún debe configurar ${RECHARGE_METHODS[method]}.`});
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:configured,methodConfigured:configured,instructions:`Paga exactamente ${due.amountDue} ${due.currencyDue} por ${RECHARGE_METHODS[method]} a ${dest} y pon como concepto/nota ${code}. Sube tu comprobante; al aprobar Admin recibes ${coins.toLocaleString('es-MX')} coins.`});
         }
         if(action==='upload-recharge-receipt'){
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
@@ -730,7 +734,7 @@ export default {
       if(action==='pricing-config'){const cfg=await pricingConfig(env);return json(env,req,200,admin?{ok:true,...cfg,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)}:{ok:true,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)});}
       if(action==='set-pricing-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});const cfg=mergePricing({...await pricingConfig(env),anchorMXN:input.anchorMXN,fxMXN:input.fxMXN,minMargin:input.minMargin,floors:input.floors});await env.KRAVE_SMM.put('pricing-config',JSON.stringify(cfg));invalidateCatalog();return json(env,req,200,{ok:true,...cfg});}
       if(action==='payment-config'){return json(env,req,200,await paymentConfig(env));}
-      if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const cfg={bank:String(input.bank||'').slice(0,80),holder:String(input.holder||'').slice(0,120),clabe:String(input.clabe||'').replace(/\D/g,'').slice(0,18),account:String(input.account||'').replace(/[^\d-]/g,'').slice(0,30),cardLink:String(input.cardLink||'').slice(0,300),binancePayId:String(input.binancePayId||'').trim().slice(0,80),usdtAddress:String(input.usdtAddress||'').trim().slice(0,120),usdtNetwork:String(input.usdtNetwork||'').trim().slice(0,30),usdtRateMXN:Math.min(100,Math.max(1,Number(input.usdtRateMXN)||19))};if(cfg.cardLink&&!/^https:\/\//.test(cfg.cardLink))return json(env,req,400,{error:'El enlace de tarjeta debe empezar con https://'});if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));return json(env,req,200,{ok:true,...cfg});}
+      if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const prev=await paymentConfig(env);const pick=(...keys)=>{for(const k of keys)if(input[k]!=null)return input[k];return undefined;};const merged={...prev};const fields={bank:pick('bank'),holder:pick('holder','cardHolder'),clabe:pick('clabe'),account:pick('account'),cardLink:pick('cardLink','card'),binancePayId:pick('binancePayId','binanceId'),usdtAddress:pick('usdtAddress'),usdtNetwork:pick('usdtNetwork'),usdtRateMXN:pick('usdtRateMXN','usdtRate')};for(const[k,v]of Object.entries(fields))if(v!==undefined)merged[k]=v;merged.clabe=String(merged.clabe||'').replace(/\D/g,'').slice(0,18);merged.account=String(merged.account||'').replace(/[^\d-]/g,'').slice(0,30);merged.bank=String(merged.bank||'').slice(0,80);merged.holder=String(merged.holder||'').slice(0,120);merged.cardLink=String(merged.cardLink||'').slice(0,300);merged.binancePayId=String(merged.binancePayId||'').trim().slice(0,80);merged.usdtAddress=String(merged.usdtAddress||'').trim().slice(0,120);merged.usdtNetwork=String(merged.usdtNetwork||'').slice(0,30);const cfg=normalizePaymentConfig(merged);if(cfg.cardLink&&!/^https:\/\//.test(cfg.cardLink))return json(env,req,400,{error:'El enlace de tarjeta debe empezar con https://'});if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));const saved=await paymentConfig(env);return json(env,req,200,{ok:true,...saved,methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(saved,m)]))});}
       if(action==='create-payment'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
         if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para pedir'});
