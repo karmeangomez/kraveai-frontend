@@ -178,14 +178,19 @@ function render(){
  if(s)state.selected=s.id;
  const qty=state.quantity??s?.min??'';
  const group=groups.find(g=>g.key===state.group);
- const nets=[...new Set(groups.map(g=>g.network))];
+ const networkGroups=state.network?groups.filter(g=>g.network===state.network):groups;
  const inNetwork=!!(state.network&&group&&group.network===state.network);
  box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="Nuevo pedido">
   ${inNetwork?`<div class="smm-context">
     <span class="smm-context-logo"><svg aria-hidden="true"><use href="${NET_ICON[group.network]||''}"></use></svg></span>
-    <span class="smm-context-main"><b>${esc(NET_ES[group.network]||group.network)}</b><small>${esc(typeLabel(group.network,group.type))} · ${options.length.toLocaleString('es-MX')} opciones</small></span>
-    <button type="button" class="smm-change" id="smmChange">Cambiar</button>
-  </div>`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>
+    <span class="smm-context-main"><b>${esc(NET_ES[group.network]||group.network)}</b><small>${options.length.toLocaleString('es-MX')} opciones · mejor preseleccionado</small></span>
+    <button type="button" class="smm-change" id="smmChange">Redes</button>
+  </div>
+  <label class="smm-field"><span>Servicio</span>
+   <select class="input" id="smmGroup" aria-label="Servicio de ${esc(NET_ES[group.network]||group.network)}">
+    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${esc(typeLabel(g.network,g.type))} · ${g.count.toLocaleString('es-MX')} opciones</option>`).join('')}
+   </select>
+  </label>`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>
   <label class="smm-field"><span>Servicio</span>
    <select class="input" id="smmGroup" aria-label="Servicio">
     ${groups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${esc(g.label)}</option>`).join('')||'<option value="">Sin resultados</option>'}
@@ -240,7 +245,7 @@ function render(){
    state.selected=best?.id??null;state.quantity=best?.min??null;render();
  };
  const change=document.getElementById('smmChange');
- if(change)change.onclick=()=>document.dispatchEvent(new CustomEvent('krave:open-network',{detail:state.network}));
+ if(change)change.onclick=()=>{if(typeof showView==='function')showView('home');};
  const toggle=document.getElementById('smmToggle');
  if(toggle)toggle.onclick=()=>{state.expanded=!state.expanded;render();};
  box.querySelectorAll('[data-service]').forEach(b=>b.onclick=()=>{
