@@ -28,12 +28,26 @@ function render(){
   (state.offset<state.total?'<button class="btn" id="smmMore">Cargar más</button>':'');
  box.querySelectorAll('.smm-card').forEach(card=>{const s=state.services.find(x=>x.id==card.dataset.id),qty=card.querySelector('.smm-qty'),tot=card.querySelector('.smm-total');
   const calc=()=>tot.textContent=s.salePricePer1000==null?'':`Total premium: $${(s.salePricePer1000*Number(qty.value||0)/1000).toFixed(2)} MXN`;qty.oninput=calc;calc();
-  card.querySelector('.smm-order').onclick=async e=>{if(!state.admin){state.admin=prompt('Clave Admin para autorizar pedido')||'';sessionStorage.setItem('krave_admin',state.admin);}
+  card.querySelector('.smm-order').onclick=async e=>{if(!state.admin){if(window.kraveOpenAdmin)window.kraveOpenAdmin();showToast('🔐 Entra como Admin para autorizar');return;}
    e.target.disabled=true;e.target.textContent='Enviando…';try{const d=await api('add',{service:s.id,link:card.querySelector('.smm-link').value,quantity:Number(qty.value)});showToast('✅ Pedido #'+d.order);}catch(err){showToast('❌ '+err.message);}e.target.disabled=false;e.target.textContent='Ordenar';};
   const save=card.querySelector('.smm-save');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,price:card.querySelector('.smm-sale').value});showToast('💰 Precio guardado');load();}catch(err){showToast('❌ '+err.message);}};
  });
  const more=document.getElementById('smmMore');if(more)more.onclick=()=>load(true);
 }
+window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';if(document.getElementById('smmResults'))load();};
+window.openSmmCatalog=function(network,q){
+ state={...state,network:network||null,offset:0,q:q||'',type:'',admin:sessionStorage.getItem('krave_admin')||''};
+ netTitle.textContent=network?('Servicios · '+network):'Servicios · Todas las redes';netTitle.dataset.network=network||'';
+ netServices.innerHTML=`<div class="smm-toolbar"><input class="input" id="smmQ" placeholder="Buscar en todo el catálogo…" value="${esc(state.q)}">
+ <select class="input" id="smmType"><option value="">Todos los servicios</option><option value="views">Vistas</option><option value="followers">Seguidores</option><option value="likes">Likes</option><option value="comments">Comentarios</option><option value="live">En vivo</option><option value="shares">Compartidos</option><option value="saves">Guardados</option></select>
+ <button class="btn" id="smmAdmin">${state.admin?'Admin activo ✓':'🔐 Admin precios'}</button><button class="btn" id="smmSync">Sincronizar</button></div><div id="smmResults" class="smm-results"></div>`;
+ showView('network');
+ let t;document.getElementById('smmQ').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{state.q=e.target.value;state.offset=0;load();},350);};
+ document.getElementById('smmType').onchange=e=>{state.type=e.target.value;state.offset=0;load();};
+ document.getElementById('smmAdmin').onclick=()=>{if(window.kraveOpenAdmin)window.kraveOpenAdmin();};
+ document.getElementById('smmSync').onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');load();}catch(e){showToast('❌ '+e.message);}};
+ load();
+};
 window.openNetwork=function(key){
  const net=networks.find(x=>x.key===key);if(!net)return;state={...state,network:key,offset:0,q:'',type:''};
  netTitle.textContent='Servicios · '+net.name;netTitle.dataset.network=key;
@@ -43,7 +57,7 @@ window.openNetwork=function(key){
  showView('network');
  let t;document.getElementById('smmQ').oninput=e=>{clearTimeout(t);t=setTimeout(()=>{state.q=e.target.value;state.offset=0;load();},350);};
  document.getElementById('smmType').onchange=e=>{state.type=e.target.value;state.offset=0;load();};
- document.getElementById('smmAdmin').onclick=()=>{state.admin=prompt('Clave Admin Karmean')||'';sessionStorage.setItem('krave_admin',state.admin);load();};
+ document.getElementById('smmAdmin').onclick=()=>{if(window.kraveOpenAdmin)window.kraveOpenAdmin();};
  document.getElementById('smmSync').onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');load();}catch(e){showToast('❌ '+e.message);}};
  load();
 };
