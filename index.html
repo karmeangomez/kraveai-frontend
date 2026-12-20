@@ -738,6 +738,24 @@ async function postRefresh(users){
       const usuarios={};
       (users||[]).forEach(u=>{ const info=snap.usuarios&&snap.usuarios[String(u).toLowerCase()]; if(info) usuarios[String(u).toLowerCase()]=info; });
       if(Object.keys(usuarios).length){
+        const ageMs = snap.updatedAt ? Date.now()-new Date(snap.updatedAt).getTime() : Infinity;
+        if(ageMs <= 45*60*1000){
+          window.__kraveSnapshotAt = snap.updatedAt || null;
+          return {usuarios,total:users.length,updated:Object.keys(usuarios).length,updatedAt:snap.updatedAt};
+        }
+        // Snapshot viejo: pide el más nuevo a la función programada de Netlify.
+        try{
+          const fr = await fetchWithTimeout('/.netlify/functions/clients-live',{timeout:25000,cache:'no-store'});
+          if(fr.ok){
+            const fresh = await fr.json();
+            const fu={};
+            (users||[]).forEach(u=>{ const info=fresh.usuarios&&fresh.usuarios[String(u).toLowerCase()]; if(info) fu[String(u).toLowerCase()]=info; });
+            if(Object.keys(fu).length && fresh.updatedAt && new Date(fresh.updatedAt)>new Date(snap.updatedAt)){
+              window.__kraveSnapshotAt = fresh.updatedAt;
+              return {usuarios:fu,total:users.length,updated:Object.keys(fu).length,updatedAt:fresh.updatedAt};
+            }
+          }
+        }catch(e){}
         window.__kraveSnapshotAt = snap.updatedAt || null;
         return {usuarios,total:users.length,updated:Object.keys(usuarios).length,updatedAt:snap.updatedAt};
       }

@@ -2,6 +2,9 @@
   publish = "./"
   functions = "netlify/functions"
 
+[functions."clients-live"]
+  schedule = "*/30 * * * *"
+
 [[redirects]]
   from = "/youtube-views"
   to = "/youtube-views/index.html"
