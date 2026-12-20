@@ -48,7 +48,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheets();});
 /* Header: Aa + Admin visibles */
 const right=$('.right-head');
 if(right&&!$('#aaOpen')){
-  right.insertAdjacentHTML('afterbegin','<button class="aa-btn" id="aaOpen" type="button" aria-label="Ajustar tamaño de letra">Aa</button>');
+  right.insertAdjacentHTML('afterbegin','<span class="krave-bell" aria-hidden="true">🔔<i></i></span><button class="aa-btn" id="aaOpen" type="button" aria-label="Ajustar tamaño de letra">Aa</button>');
 }
 $('#aaOpen')?.addEventListener('click',()=>openSheet('aaSheet'));
 /* Inicio: todas las redes en una pantalla; al tocar entra directo a su pedido.
@@ -60,15 +60,36 @@ if(home&&!$('.krave-approved-hero')){
   $$('#view-home .section-title').forEach(t=>t.classList.add('krave-hide-home'));
   const ai=$('#aiPrompt'); if(ai&&ai.parentElement)ai.parentElement.classList.add('krave-ai-row');
   const grid=$('#socialGrid');
-  if(grid)grid.insertAdjacentHTML('beforebegin',`
+  if(grid){
+    grid.insertAdjacentHTML('beforebegin',`
    <section class="krave-approved-hero" aria-label="KraveAI">
-     <span class="krave-eyebrow2">✦ Tu asistente creativo con IA</span>
-     <h1>¿Qué quieres<br><span>crear hoy?</span></h1>
-     <p>Imágenes, videos, ideas<br>y más. Todo en segundos.</p>
+     <span class="krave-eyebrow2">✦ TU ASISTENTE IA</span>
+     <h1>Hola de nuevo<br>¿Listo para<br><span>crecer hoy?</span></h1>
+     <p>Conecta tus redes y deja que<br>KraveAI haga el resto.</p>
+     <button class="krave-connect-now" type="button">Conectar ahora <span>→</span></button>
      <img class="krave-approved-robot" src="/icons/robot-512.png" alt="" aria-hidden="true">
+     <span class="krave-robot-tag">✦ KraveAI</span>
      <i class="krave-spark s1">✦</i><i class="krave-spark s2">+</i><i class="krave-spark s3">✦</i>
    </section>
-   <div class="krave-logos-label"><span></span><b>Elige una red</b><span></span></div>`);
+   <div class="krave-network-head"><div><h2>Elige una red</h2><p>Toca una burbuja para conectar</p></div><button type="button" id="kraveSeeAll">Ver todas <span>›</span></button></div>`);
+    grid.insertAdjacentHTML('afterend',`<div class="krave-secure"><span class="krave-secure-ic">🛡</span><div><b>Conexión segura</b><p>Tus cuentas siempre protegidas</p></div><span class="krave-secure-arrows">››</span></div>`);
+    const order=['instagram','tiktok','youtube','facebook','x','whatsapp'];
+    const cards=$$('#socialGrid .card');
+    cards.sort((a,b)=>{
+      const ai=order.indexOf(a.dataset.net),bi=order.indexOf(b.dataset.net);
+      return (ai<0?99:ai)-(bi<0?99:bi);
+    }).forEach((card,i)=>{
+      grid.appendChild(card);
+      if(i>=6)card.classList.add('krave-extra-net');
+      if(!card.querySelector('.krave-plus'))card.insertAdjacentHTML('beforeend','<span class="krave-plus">+</span><span class="krave-connect">Conectar</span>');
+    });
+    grid.classList.add('krave-main-nets');
+    $('#kraveSeeAll')?.addEventListener('click',e=>{
+      const open=grid.classList.toggle('show-all');
+      e.currentTarget.innerHTML=open?'Ver menos <span>‹</span>':'Ver todas <span>›</span>';
+    });
+    $('.krave-connect-now')?.addEventListener('click',()=>grid.scrollIntoView({behavior:'smooth',block:'center'}));
+  }
 }
 /* Red directa: sin submenú intermedio. Al tocar un logo se entra
    al menú/pedido de esa red, con sus servicios dentro y el mejor preseleccionado. */

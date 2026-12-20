@@ -279,3 +279,55 @@ body{background:linear-gradient(180deg,#f7fbff 0%,#eaf4ff 55%,#dcefff 100%)!impo
 .credit{display:none!important}
 @media(max-height:760px){.krave-approved-hero{min-height:12.6rem;padding:.8rem .95rem}.krave-approved-hero h1{font-size:1.95rem;margin:.55rem 0 .4rem}.krave-approved-robot{width:8.4rem;height:8.4rem}#socialGrid .logo-wrap{width:2rem!important;height:2rem!important}#socialGrid .logo-wrap svg{width:29px;height:29px}}
 @media(min-width:760px){#socialGrid.grid{grid-template-columns:repeat(9,1fr)}.krave-approved-hero h1{font-size:3rem}.krave-approved-robot{width:13rem;height:13rem;right:2rem}}
+
+
+/* ===== Diseño compacto aprobado 2026-12-20: foto exacta ===== */
+.topbar{padding:.55rem 1rem .25rem!important}
+.brand:before{content:"K";font-size:1.9rem}
+.brand .name{font-size:1.42rem!important}
+.brand .name:after{content:"CRECE • AUTOMATIZA • ESCALA";font-size:.48rem;letter-spacing:.16em}
+.krave-bell{position:relative;width:2.75rem;height:2.35rem;display:grid;place-items:center;border-radius:.85rem;background:rgba(255,255,255,.82);border:1px solid rgba(150,200,245,.45);box-shadow:0 8px 20px rgba(70,130,200,.12);font-size:1rem}
+.krave-bell i{position:absolute;top:.48rem;right:.62rem;width:.42rem;height:.42rem;border-radius:50%;background:#087cff;border:2px solid #fff}
+.aa-btn{width:2.65rem;height:2.65rem;color:#087cff;border-color:#35b6ff!important}
+.wrap{padding:.35rem .9rem calc(5.35rem + env(safe-area-inset-bottom))!important}
+#view-home.active{min-height:0}
+.krave-approved-hero{min-height:14.6rem;padding:1rem 1.05rem;border-radius:1.55rem}
+.krave-eyebrow2{font-size:.66rem;letter-spacing:.04em;padding:.34rem .68rem}
+.krave-approved-hero h1{font-size:2.05rem;line-height:1.08;margin:.65rem 0 .5rem}
+.krave-approved-hero p{font-size:.86rem;line-height:1.42;max-width:12.5rem}
+.krave-connect-now{position:relative;z-index:3;margin-top:.8rem;border:0;border-radius:999px;padding:.62rem .72rem .62rem 1rem;background:linear-gradient(90deg,#1597ff,#0066ff);color:#fff;font-weight:850;box-shadow:0 12px 26px rgba(0,102,255,.28);display:inline-flex;align-items:center;gap:.65rem}
+.krave-connect-now span{width:1.45rem;height:1.45rem;display:grid;place-items:center;border-radius:50%;background:rgba(255,255,255,.22)}
+.krave-approved-robot{width:10.6rem;height:10.6rem;right:.15rem;bottom:1.15rem}
+.krave-robot-tag{position:absolute;z-index:3;right:1rem;bottom:.75rem;padding:.38rem .7rem;border-radius:.65rem;background:linear-gradient(90deg,rgba(70,150,255,.78),rgba(120,90,255,.72));color:#fff;font-size:.78rem;font-weight:850;box-shadow:0 10px 22px rgba(70,110,230,.25)}
+.krave-network-head{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;margin:1rem .15rem .65rem}
+.krave-network-head h2{margin:0;font-size:1.22rem;letter-spacing:-.03em;color:#0a1f44}
+.krave-network-head p{margin:.18rem 0 0;color:#647b9b;font-size:.82rem}
+#kraveSeeAll{border:0;background:transparent;color:#087cff;font-weight:800;padding:.35rem 0;white-space:nowrap}
+#kraveSeeAll span{font-size:1.15rem}
+#socialGrid.grid.krave-main-nets{flex:none;display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:auto;gap:.85rem .55rem!important}
+#socialGrid .card{position:relative;aspect-ratio:auto;height:auto;min-height:8.15rem!important;padding:.35rem .1rem .25rem!important;border-radius:1.2rem!important;background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none;overflow:visible}
+#socialGrid .card.krave-extra-net{display:none!important}
+#socialGrid.show-all .card.krave-extra-net{display:flex!important}
+#socialGrid .logo-wrap{width:6.15rem!important;height:6.15rem!important;max-width:100%;aspect-ratio:1;border-radius:50%!important;background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.98),rgba(232,246,255,.62) 58%,rgba(190,225,255,.42))!important;border:1px solid rgba(170,215,250,.72)!important;box-shadow:0 14px 28px rgba(60,130,210,.16),inset 0 2px 4px #fff,inset 0 -14px 24px rgba(120,190,255,.20)!important}
+#socialGrid .logo-wrap svg{width:52px;height:52px}
+#socialGrid .card .title{display:block!important;margin-top:.48rem;font-size:.92rem!important;font-weight:900;color:#0a1f44}
+#socialGrid .krave-connect{display:block;margin-top:.12rem;color:#087cff;font-size:.78rem;font-weight:750}
+#socialGrid .krave-plus{position:absolute;z-index:2;top:4.72rem;right:calc(50% - 3.15rem);width:1.75rem;height:1.75rem;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#2ea8ff,#0066ff);color:#fff;font-size:1.15rem;font-weight:800;box-shadow:0 8px 18px rgba(0,102,255,.30);border:2px solid rgba(255,255,255,.9)}
+#socialGrid .card.mu .logo-wrap{background:radial-gradient(circle at 32% 24%,#fffdf4,#ffe9ad 75%)!important;font-size:2.4rem}
+#socialGrid .card.beast .logo-wrap{background:radial-gradient(circle at 32% 24%,#7fd0ff,#0066ff 72%)!important}
+#socialGrid .card.beast .title{color:#0a1f44}
+.krave-secure{margin-top:.9rem;display:flex;align-items:center;gap:.8rem;padding:.72rem .9rem;border-radius:1.15rem;background:linear-gradient(120deg,rgba(255,255,255,.9),rgba(224,242,255,.68));border:1px solid rgba(170,215,250,.65);box-shadow:0 12px 28px rgba(60,130,210,.12)}
+.krave-secure-ic{width:2.8rem;height:2.8rem;display:grid;place-items:center;border-radius:.9rem;background:rgba(255,255,255,.85);font-size:1.35rem;box-shadow:inset 0 1px 0 #fff,0 8px 18px rgba(60,130,210,.14)}
+.krave-secure b{color:#0a1f44}.krave-secure p{margin:.12rem 0 0;color:#647b9b;font-size:.8rem}
+.krave-secure-arrows{margin-left:auto;color:#8fb8dd;font-weight:900;letter-spacing:.15em}
+.nav{border-radius:1.35rem!important;background:rgba(255,255,255,.94)!important}
+.nav .item.active{background:linear-gradient(180deg,#35b6ff,#087cff)!important;color:#fff!important;box-shadow:0 10px 22px rgba(0,102,255,.28)!important}
+@media(max-width:380px){
+ .krave-approved-hero{min-height:13.4rem}.krave-approved-hero h1{font-size:1.82rem}.krave-approved-robot{width:9.2rem;height:9.2rem}
+ #socialGrid .logo-wrap{width:5.35rem!important;height:5.35rem!important}#socialGrid .logo-wrap svg{width:46px;height:46px}
+ #socialGrid .card{min-height:7.35rem!important}#socialGrid .krave-plus{top:4.05rem;right:calc(50% - 2.75rem)}
+}
+@media(min-width:760px){
+ #socialGrid.grid.krave-main-nets{grid-template-columns:repeat(6,1fr)}
+ #socialGrid .card.krave-extra-net{display:flex!important}
+}
