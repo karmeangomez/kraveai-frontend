@@ -436,7 +436,10 @@ async function clientsRefresh(env, users) {
   return { usuarios, total: list.length, updated: Object.keys(usuarios).length, updatedAt: new Date().toISOString() };
 }
 
-async function paymentConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('payment-config','json').catch(()=>null):null;return saved||{bank:env.PAYMENT_BANK_NAME||'',holder:env.PAYMENT_ACCOUNT_HOLDER||'',clabe:env.PAYMENT_CLABE||'',account:env.PAYMENT_ACCOUNT_NUMBER||''};}
+async function paymentConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('payment-config','json').catch(()=>null):null;const d={bank:env.PAYMENT_BANK_NAME||'',holder:env.PAYMENT_ACCOUNT_HOLDER||'',clabe:env.PAYMENT_CLABE||'',account:env.PAYMENT_ACCOUNT_NUMBER||'',cardLink:'',binancePayId:'',usdtAddress:'',usdtNetwork:'',usdtRateMXN:19};const cfg={...d,...(saved||{})};cfg.usdtRateMXN=Math.min(100,Math.max(1,Number(cfg.usdtRateMXN)||19));return cfg;}
+const RECHARGE_METHODS={bank:'Banco / transferencia',card:'Tarjeta',binance:'Binance Pay',usdt:'USDT'};
+function methodConfigured(cfg,m){return m==='bank'?!!(cfg.clabe||cfg.account):m==='card'?!!cfg.cardLink:m==='binance'?!!cfg.binancePayId:m==='usdt'?!!cfg.usdtAddress:false;}
+function rechargeDue(cfg,method,amountMXN){const crypto=method==='binance'||method==='usdt';const rate=cfg.usdtRateMXN;return{currencyDue:crypto?'USDT':'MXN',amountDue:crypto?Math.round(amountMXN/rate*10000)/10000:amountMXN,rateMXN:crypto?rate:null};}
 function payCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(8);crypto.getRandomValues(b);return 'KRAVE-'+[...b].map(x=>a[x%a.length]).join('');}
 async function getPayment(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('payment:'+code,'json').catch(()=>null):null;}
 async function savePayment(env,pay){await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
@@ -657,17 +660,20 @@ export default {
           const username=admin&&input.username?normUsername(input.username):account.username;
           if(username==='Admin')return json(env,req,200,{ok:true,wallet:{username:'Admin',coins:null,coinsPerMXN:COINS_PER_MXN,transactions:[]},bank:await paymentConfig(env),recharges:[]});
           const [w,rs,bank]=await Promise.all([getWallet(env,username),listRecharges(env,username),paymentConfig(env)]);
-          return json(env,req,200,{ok:true,wallet:publicWallet(w,admin),bank,bankConfigured:!!(bank.clabe||bank.account),recharges:rs.slice(0,30).map(r=>publicRecharge(r,admin))});
+          return json(env,req,200,{ok:true,wallet:publicWallet(w,admin),bank,bankConfigured:Object.keys(RECHARGE_METHODS).some(m=>methodConfigured(bank,m)),methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),recharges:rs.slice(0,30).map(r=>publicRecharge(r,admin))});
         }
         if(action==='create-recharge'){
           if(admin)return json(env,req,400,{error:'Admin no recarga coins: entra como cliente'});
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para recargar'});
           const amountMXN=Math.round(Number(input.amountMXN!=null?input.amountMXN:coinsToMXN(input.coins||0))*100)/100;
           if(!(amountMXN>=10)||amountMXN>100000)return json(env,req,400,{error:'Recarga mínima 100 coins y máxima 1,000,000 coins'});
+          const method=RECHARGE_METHODS[input.method]?input.method:'bank';
           const bank=await paymentConfig(env);let code=rechargeCode();while(await getRecharge(env,code))code=rechargeCode();
-          const r={code,username:account.username,accountName:account.name||account.username,amountMXN,coins:mxnToCoins(amountMXN),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+          const due=rechargeDue(bank,method,amountMXN),configured=methodConfigured(bank,method);
+          const r={code,username:account.username,accountName:account.name||account.username,method,methodLabel:RECHARGE_METHODS[method],amountMXN,...due,coins:mxnToCoins(amountMXN),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
           await saveRecharge(env,r);
-          return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:!!(bank.clabe||bank.account),instructions:(bank.clabe||bank.account)?`Deposita exactamente $${amountMXN.toFixed(2)} MXN (pesos mexicanos) a ${bank.bank||'la cuenta indicada'}${bank.clabe?' CLABE '+bank.clabe:bank.account?' cuenta '+bank.account:''} y pon como concepto ${code}. Al aprobarse recibes ${mxnToCoins(amountMXN).toLocaleString('es-MX')} coins.`:'Recarga registrada. Admin aún debe configurar la cuenta bancaria.'});
+          const dest=method==='bank'?`${bank.bank||'la cuenta indicada'}${bank.clabe?' CLABE '+bank.clabe:bank.account?' cuenta '+bank.account:''}`:method==='card'?'el enlace de pago con tarjeta':method==='binance'?`Binance Pay ID ${bank.binancePayId}`:`la wallet USDT ${bank.usdtAddress}${bank.usdtNetwork?' ('+bank.usdtNetwork+')':''}`;
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:configured,methodConfigured:configured,instructions:configured?`Paga exactamente ${due.amountDue} ${due.currencyDue} por ${RECHARGE_METHODS[method]} a ${dest} y pon como concepto/nota ${code}. Sube tu comprobante; al aprobar Admin recibes ${mxnToCoins(amountMXN).toLocaleString('es-MX')} coins.`:`Recarga registrada con código ${code}. Admin aún debe configurar ${RECHARGE_METHODS[method]}.`});
         }
         if(action==='upload-recharge-receipt'){
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
@@ -675,13 +681,13 @@ export default {
           if(!admin&&r.username!==account.username)return json(env,req,404,{error:'Recarga no encontrada'});
           if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
           const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
-          r.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};r.status='receipt_uploaded';await saveRecharge(env,r);
+          r.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};r.status='receipt_uploaded';r.adminNotice={type:'recharge_receipt',seen:false,at:new Date().toISOString()};await saveRecharge(env,r);
           return json(env,req,200,{ok:true,recharge:publicRecharge(r,admin)});
         }
         if(action==='recharges'){
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
           const rs=await listRecharges(env,admin?null:account.username);
-          return json(env,req,200,{ok:true,recharges:rs.slice(0,100).map(r=>publicRecharge(r,admin)),bank:await paymentConfig(env)});
+          return json(env,req,200,{ok:true,recharges:rs.slice(0,100).map(r=>publicRecharge(r,admin)),bank:await paymentConfig(env),pendingReceipts:admin?rs.filter(r=>r.status==='receipt_uploaded').length:0});
         }
         if(action==='approve-recharge'||action==='reject-recharge'){
           if(!admin)return json(env,req,401,{error:'Admin requerido'});
@@ -727,7 +733,7 @@ export default {
       if(action==='pricing-config'){const cfg=await pricingConfig(env);return json(env,req,200,admin?{ok:true,...cfg,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)}:{ok:true,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)});}
       if(action==='set-pricing-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'Falta KV KRAVE_SMM'});const cfg=mergePricing({...await pricingConfig(env),anchorMXN:input.anchorMXN,fxMXN:input.fxMXN,minMargin:input.minMargin,floors:input.floors});await env.KRAVE_SMM.put('pricing-config',JSON.stringify(cfg));invalidateCatalog();return json(env,req,200,{ok:true,...cfg});}
       if(action==='payment-config'){return json(env,req,200,await paymentConfig(env));}
-      if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const cfg={bank:String(input.bank||'').slice(0,80),holder:String(input.holder||'').slice(0,120),clabe:String(input.clabe||'').replace(/\D/g,'').slice(0,18),account:String(input.account||'').replace(/[^\d-]/g,'').slice(0,30)};if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));return json(env,req,200,{ok:true,...cfg});}
+      if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const cfg={bank:String(input.bank||'').slice(0,80),holder:String(input.holder||'').slice(0,120),clabe:String(input.clabe||'').replace(/\D/g,'').slice(0,18),account:String(input.account||'').replace(/[^\d-]/g,'').slice(0,30),cardLink:String(input.cardLink||'').slice(0,300),binancePayId:String(input.binancePayId||'').trim().slice(0,80),usdtAddress:String(input.usdtAddress||'').trim().slice(0,120),usdtNetwork:String(input.usdtNetwork||'').trim().slice(0,30),usdtRateMXN:Math.min(100,Math.max(1,Number(input.usdtRateMXN)||19))};if(cfg.cardLink&&!/^https:\/\//.test(cfg.cardLink))return json(env,req,400,{error:'El enlace de tarjeta debe empezar con https://'});if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));return json(env,req,200,{ok:true,...cfg});}
       if(action==='create-payment'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
         if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para pedir'});
