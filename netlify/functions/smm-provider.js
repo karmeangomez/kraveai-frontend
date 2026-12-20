@@ -38,16 +38,57 @@ function classify(s) {
   const type = (TYPES.find(([, r]) => r.test(h)) || ['other'])[0];
   return { network, type };
 }
+
+/* Estadísticas KraveAI: velocidad/inicio/garantía extraídos del panel original.
+   Score interno por red+tipo; costo solo pondera, nunca se expone al cliente. */
+function statText(s){return norm(String(`${s.category||''} ${s.name||''}`).normalize('NFKC')).replace(/[–—]/g,'-');}
+function amount(v,u){const n=Number(String(v).replace(/,/g,''));return n*({k:1e3,m:1e6,b:1e9}[String(u||'').toLowerCase()]||1);}
+function parseSpeed(s){
+ const h=statText(s);let vals=[];
+ const range=/(?:speed|velocidad)?\s*:?\s*(\d+(?:[.,]\d+)?)\s*([kmb])?\s*-\s*(\d+(?:[.,]\d+)?)\s*([kmb])?\s*(?:\/|\s*(?:per|por)\s*|\s+)(day|dia|daily|hour|hora|hr)\b/g;
+ for(const m of h.matchAll(range)){const f=/hour|hora|hr/.test(m[5])?24:1;vals.push([amount(m[1],m[2]||m[4])*f,amount(m[3],m[4]||m[2])*f]);}
+ const single=/(?:speed|velocidad|day|dia)\s*:?\s*(\d+(?:[.,]\d+)?)\s*([kmb])\b(?!\s*-)|(\d+(?:[.,]\d+)?)\s*([kmb])\s*(?:\/|\s*(?:per|por)\s*|\s+)(day|dia|daily|hour|hora|hr)\b/g;
+ for(const m of h.matchAll(single)){const v=amount(m[1]||m[3],m[2]||m[4]);const f=/hour|hora|hr/.test(m[5]||'')?24:1;if(v>=100)vals.push([v*f,v*f]);}
+ const hrs=/(\d+(?:[.,]\d+)?)\s*([kmb])\s*-\s*(\d+(?:[.,]\d+)?)\s*(?:hr|hour|hora)/g;
+ for(const m of h.matchAll(hrs)){const v=amount(m[1],m[2])*24/Math.max(1,Number(m[3]));vals.push([v,v]);}
+ vals=vals.filter(([a,b])=>a>0&&b>=a&&b<=1e9);if(!vals.length)return null;
+ vals.sort((a,b)=>b[1]-a[1]);return{min:Math.round(vals[0][0]),max:Math.round(vals[0][1])};
+}
+function parseStart(s){const h=statText(s);if(/\binstant|instantaneo|immediate|inmediato\b/.test(h))return{hours:0,label:'Inicio instantáneo'};
+ const m=h.match(/(?:start(?: time)?|inicio)\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:-\s*(\d+(?:[.,]\d+)?))?\s*(min|minute|minuto|hr|hour|hora)/);
+ if(m){const f=/min/.test(m[3])?1/60:1,a=Number(m[1])*f,b=Number(m[2]||m[1])*f;return{hours:b,label:b<1?'Inicio en minutos':`Inicio ${m[1]}${m[2]?'-'+m[2]:''} h`};}
+ return null;}
+function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-MX',{maximumFractionDigits:1})+'M';if(v>=1e3)return (v/1e3).toLocaleString('es-MX',{maximumFractionDigits:1})+'K';return String(Math.round(v));}
+function enrichStats(services){
+ const groups=new Map();
+ for(const s of services){const h=statText(s),sp=parseSpeed(s),st=parseStart(s);
+  s._stats={speedMin:sp?.min||null,speedMax:sp?.max||null,speedLabel:sp?`${fmtSpeed(sp.min)}${sp.max!==sp.min?'–'+fmtSpeed(sp.max):''}/día`:'Velocidad no indicada',startHours:st?.hours??null,startLabel:st?.label||'Inicio según panel',lifetime:/lifetime|de por vida|life time/.test(h),nonDrop:/non ?drop|no drop|0% drop|%0 drop|sin caida/.test(h),real:/100% real|real users|usuarios reales/.test(h),bestClaim:/\bbest\b|top pick|recomendado/.test(h)};
+  const k=`${s.network}|${s.type}`;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(s);}
+ for(const list of groups.values()){
+  const speeds=list.map(s=>s._stats.speedMax).filter(Boolean).sort((a,b)=>a-b),rates=list.map(s=>s._rate).filter(v=>v>0).sort((a,b)=>a-b);
+  const pct=(arr,v,inv=false)=>{if(!arr.length||!v)return .35;let i=arr.findIndex(x=>x>=v);if(i<0)i=arr.length-1;const p=arr.length<2?1:i/(arr.length-1);return inv?1-p:p;};
+  for(const s of list){const x=s._stats;let score=34*pct(speeds,x.speedMax)+14*pct(rates,s._rate,true);
+   score+=x.lifetime?13:s.refill?9:0;score+=x.nonDrop?10:0;score+=x.real?7:0;score+=s.cancel?4:0;score+=x.bestClaim?4:0;
+   score+=x.startHours==null?2:Math.max(0,8-Math.min(8,x.startHours/6));score+=s.min<=100?4:s.min<=1000?2:0;score+=s.max>=100000?2:0;
+   x.score=Math.max(1,Math.min(99,Math.round(score)));x.groupTotal=list.length;}
+  [...list].sort((a,b)=>b._stats.score-a._stats.score||(b._stats.speedMax||0)-(a._stats.speedMax||0)).forEach((s,i)=>s._stats.rank=i+1);
+  const best=[...list].sort((a,b)=>a._stats.rank-b._stats.rank)[0];
+  const fastest=[...list].filter(s=>s._stats.speedMax).sort((a,b)=>b._stats.speedMax-a._stats.speedMax||b._stats.score-a._stats.score)[0];
+  for(const s of list)s._stats.badges=[...(s===best?['best']:[]),...(s===fastest?['fastest']:[])];
+ }
+ return services;
+}
+
 async function catalog(force = false) {
   if (!force && cache.services && Date.now() - cache.at < 10 * 60 * 1000) return cache.services;
   const raw = await provider('services');
   if (!Array.isArray(raw)) throw Object.assign(new Error('Catálogo inválido'), { status: 502 });
-  cache = { at: Date.now(), services: raw.map(s => ({ id: Number(s.service), name: String(s.name || ''), category: String(s.category || ''), type: String(s.type || ''), min: Number(s.min || 1), max: Number(s.max || 0), refill: !!s.refill, cancel: !!s.cancel, dripfeed: !!s.dripfeed, _rate: Number(s.rate || 0), ...classify(s) })).filter(s => s.id > 0) };
+  cache = { at: Date.now(), services: raw.map(s => ({ id: Number(s.service), name: String(s.name || ''), category: String(s.category || ''), type: String(s.type || ''), min: Number(s.min || 1), max: Number(s.max || 0), refill: !!s.refill, cancel: !!s.cancel, dripfeed: !!s.dripfeed, _rate: Number(s.rate || 0), ...classify(s) })).filter(s => s.id > 0) }; enrichStats(cache.services);
   return cache.services;
 }
 function publicService(s, p, admin) {
   const sale = p[String(s.id)];
-  const out = { id: s.id, name: s.name, category: s.category, network: s.network, type: s.type, min: s.min, max: s.max, refill: s.refill, cancel: s.cancel, dripfeed: s.dripfeed, salePricePer1000: sale?.price ?? null, currency: sale?.currency || 'MXN', enabled: !!sale?.enabled };
+  const out = { id: s.id, name: s.name, category: s.category, network: s.network, type: s.type, min: s.min, max: s.max, refill: s.refill, cancel: s.cancel, dripfeed: s.dripfeed, salePricePer1000: sale?.price ?? null, currency: sale?.currency || 'MXN', enabled: !!sale?.enabled, stats: s._stats || null };
   if (admin) out.providerCostPer1000USD = s._rate;
   return out;
 }
@@ -63,7 +104,8 @@ exports.handler = async event => {
       if (input.type) list = list.filter(s => s.type === input.type);
       if (input.category) list = list.filter(s => s.category === input.category);
       if (input.q) { const q = norm(input.q); list = list.filter(s => norm(`${s.id} ${s.category} ${s.name}`).includes(q)); }
-      const total = list.length, offset = Math.max(0, Number(input.offset || 0)), limit = Math.min(500, Math.max(1, Number(input.limit || 100)));
+      const sort=String(input.sort||'recommended'); list=[...list].sort((a,b)=>sort==='fastest'?((b._stats?.speedMax||0)-(a._stats?.speedMax||0)||(b._stats?.score||0)-(a._stats?.score||0)):sort==='price'?(((p[String(a.id)]?.price??Infinity)-(p[String(b.id)]?.price??Infinity))||(b._stats?.score||0)-(a._stats?.score||0)):((b._stats?.score||0)-(a._stats?.score||0)||(b._stats?.speedMax||0)-(a._stats?.speedMax||0)));
+        const total = list.length, offset = Math.max(0, Number(input.offset || 0)), limit = Math.min(500, Math.max(1, Number(input.limit || 100)));
       const categories = [...new Set(services.map(s => s.category))].sort();
       return json(200, { total, totalCatalog: services.length, categories, syncedAt: new Date(cache.at).toISOString(), services: list.slice(offset, offset + limit).map(s => publicService(s, p, admin)) });
     }
