@@ -260,7 +260,7 @@ export default {
       if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const cfg={bank:String(input.bank||'').slice(0,80),holder:String(input.holder||'').slice(0,120),clabe:String(input.clabe||'').replace(/\D/g,'').slice(0,18),account:String(input.account||'').replace(/[^\d-]/g,'').slice(0,30)};if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));return json(env,req,200,{ok:true,...cfg});}
       if(action==='create-payment'){
         const services=await catalog(env),svc=services.find(s=>s.id===Number(input.service));if(!svc)return json(env,req,400,{error:'Servicio no existe'});
-        const p=await prices(env);applyPricing(services,await pricingConfig(env));const sale=effectivePrice(svc,p);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});
+        const p=await prices(env);applyPricing(services,await pricingConfig(env));const sale=effectivePrice(svc,p);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});if(sale.price<svc._minSafePrice)return json(env,req,409,{error:'Precio bajo costo seguro: no se cobra para no perder'}); // cargo = precio premium, jamás costo API
         const quantity=Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
         let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
         const cfg=await paymentConfig(env);if(!cfg.clabe&&!cfg.account)return json(env,req,409,{error:'Admin aún no configuró la cuenta bancaria'});
@@ -274,6 +274,7 @@ export default {
       if(action==='payment-status'){const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});return json(env,req,200,{payment:publicPayment(pay),bank:await paymentConfig(env)});}
       if(action==='payments'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];const list=[];for(const code of idx.slice(0,100)){const pay=await getPayment(env,code);if(pay)list.push(admin&&input.includeReceipt?pay:publicPayment(pay));}return json(env,req,200,{payments:list});}
       if(action==='confirm-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});
+        if(pay.status!=='paid'&&input.createOrder!==false&&!pay.order){const services=await catalog(env);applyPricing(services,await pricingConfig(env));const svc=services.find(s=>s.id===pay.service);if(!svc)return json(env,req,409,{error:'Servicio ya no existe: no se ordenó'});const minTotal=svc._minSafePrice*pay.quantity/1000;if(pay.amountMXN<minTotal)return json(env,req,409,{error:'El costo subió y el pago ya no deja ganancia mínima: no se ordenó, revisar con Admin',minTotalMXN:+minTotal.toFixed(2)});}
         if(pay.status!=='paid'){pay.status='paid';pay.paidAt=new Date().toISOString();pay.confirmedBy='Admin';
           if(input.createOrder!==false&&!pay.order){const order=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity)});pay.order=order.order;pay.orderedAt=new Date().toISOString();}
           await savePayment(env,pay);}
@@ -300,6 +301,7 @@ export default {
         if (!svc) return json(env, req, 400, { error:'Servicio no existe en catálogo sincronizado' });
         const p = await prices(env); applyPricing(services, await pricingConfig(env)); const sale = effectivePrice(svc, p);
         if (!sale.enabled || !(sale.price>0)) return json(env, req, 409, { error:'Precio a consultar' });
+        if (sale.price < svc._minSafePrice) return json(env, req, 409, { error:'Precio bajo costo seguro: no se ordena para no perder' });
         const quantity = Number(input.quantity), link = String(input.link||'').trim();
         if (!Number.isInteger(quantity) || quantity < svc.min || (svc.max && quantity > svc.max)) return json(env, req, 400, { error:`Cantidad debe estar entre ${svc.min} y ${svc.max}` });
         let u; try { u = new URL(link.startsWith('http') ? link : `https://${link}`); } catch { return json(env, req, 400, { error:'Enlace inválido' }); }

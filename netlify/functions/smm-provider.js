@@ -180,6 +180,7 @@ exports.handler = async event => {
       if (!svc) return json(400, { error: 'Servicio no existe en catálogo sincronizado' });
       const p = await prices(); applyPricing(services, await pricingConfig()); const sale = effectivePrice(svc, p);
       if (!sale.enabled || !(sale.price > 0)) return json(409, { error: 'Precio a consultar' });
+      if (sale.price < svc._minSafePrice) return json(409, { error: 'Precio bajo costo seguro: no se ordena para no perder' });
       const quantity = Number(input.quantity), link = String(input.link || '').trim();
       if (!Number.isInteger(quantity) || quantity < svc.min || (svc.max && quantity > svc.max)) return json(400, { error: `Cantidad debe estar entre ${svc.min} y ${svc.max}` });
       let u; try { u = new URL(link.startsWith('http') ? link : `https://${link}`); } catch { return json(400, { error: 'Enlace inválido' }); }
