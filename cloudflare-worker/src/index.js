@@ -255,6 +255,73 @@ async function getPayment(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get
 async function savePayment(env,pay){await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
 function publicPayment(pay){const{receipt,...rest}=pay;return{...rest,hasReceipt:!!receipt};}
 
+/* Pedidos KraveAI: registro propio + seguimiento real del proveedor.
+   Cliente ve su pedido; Admin ve todos. Costo/cargo proveedor solo Admin. */
+function orderId(){return payCode().replace('KRAVE-','KRAVE-ORD-');}
+async function getOrder(env,id){return env.KRAVE_SMM?await env.KRAVE_SMM.get('order:'+id,'json').catch(()=>null):null;}
+async function saveOrder(env,order){
+ order.updatedAt=new Date().toISOString();
+ await env.KRAVE_SMM.put('order:'+order.id,JSON.stringify(order),{expirationTtl:60*60*24*365});
+ const idx=await env.KRAVE_SMM.get('order-index','json').catch(()=>[])||[];
+ if(!idx.includes(order.id)){idx.unshift(order.id);await env.KRAVE_SMM.put('order-index',JSON.stringify(idx.slice(0,500)));}
+ return order;
+}
+function orderProgress(o){
+ const qty=Math.max(0,Number(o.quantity||0)),rem=o.remains==null?null:Math.max(0,Number(o.remains));
+ let delivered=o.delivered==null?(rem==null?null:Math.max(0,qty-rem)):Math.max(0,Number(o.delivered));
+ if(/completed/i.test(o.providerStatus||''))delivered=qty;
+ const percent=qty&&delivered!=null?Math.min(100,Math.round(delivered/qty*100)):null;
+ return{delivered,percent};
+}
+function publicOrder(o,admin){
+ const{requestId,providerChargeUSD,providerCurrency,...rest}=o;
+ const out={...rest,...orderProgress(o)};
+ if(admin){out.providerChargeUSD=providerChargeUSD??null;out.providerCurrency=providerCurrency||'USD';}
+ return out;
+}
+async function syncPaymentOrder(env,pay,svc=null){
+ if(!env.KRAVE_SMM)return null;
+ let o=await getOrder(env,pay.code);
+ const now=new Date().toISOString();
+ if(!o)o={id:pay.code,createdAt:pay.createdAt||now};
+ Object.assign(o,{
+  username:pay.username||o.username||'Admin',accountName:pay.accountName||o.accountName||pay.username||'Admin',
+  service:pay.service,serviceName:pay.serviceName,network:pay.network||svc?.network||o.network||'',type:pay.type||svc?.type||o.type||'',
+  link:pay.link,quantity:pay.quantity,amountMXN:pay.amountMXN,paymentCode:pay.code,paymentStatus:pay.status,
+  providerOrder:pay.order||o.providerOrder||null,orderedAt:pay.orderedAt||o.orderedAt||null,
+  status:pay.order?(o.providerStatus||'sent'):pay.status==='rejected'?'rejected':pay.status==='receipt_uploaded'?'receipt_uploaded':'awaiting_payment'
+ });
+ if(pay.order&&!o.providerStatus)o.providerStatus='Pending';
+ return saveOrder(env,o);
+}
+async function refreshOrder(env,o){
+ if(!o?.providerOrder)return o;
+ try{
+  const d=await provider(env,'status',{order:String(o.providerOrder)});
+  o.providerStatus=String(d.status||o.providerStatus||'Pending');
+  o.status=o.providerStatus;
+  o.startCount=d.start_count==null?o.startCount??null:Number(d.start_count);
+  o.remains=d.remains==null?o.remains??null:Number(d.remains);
+  o.providerChargeUSD=d.charge==null?o.providerChargeUSD??null:Number(d.charge);
+  o.providerCurrency=d.currency||o.providerCurrency||'USD';
+  o.lastCheckedAt=new Date().toISOString();o.lastError=null;
+  Object.assign(o,orderProgress(o));
+ }catch(e){o.lastCheckedAt=new Date().toISOString();o.lastError=e.message||'No se pudo consultar el proveedor';}
+ return saveOrder(env,o);
+}
+async function listOrders(env){
+ const idx=await env.KRAVE_SMM.get('order-index','json').catch(()=>[])||[];
+ const map=new Map();
+ for(const id of idx.slice(0,200)){const o=await getOrder(env,id);if(o)map.set(o.id,o);}
+ const pidx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];
+ for(const code of pidx.slice(0,200)){
+  const pay=await getPayment(env,code);if(!pay)continue;
+  if(!map.has(code))map.set(code,await syncPaymentOrder(env,pay));
+  else if(pay.order&&!map.get(code).providerOrder)map.set(code,await syncPaymentOrder(env,pay));
+ }
+ return[...map.values()].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+}
+
 /* Cuentas creadas por Admin: usuario + contraseña con PBKDF2 y sesión revocable.
    El cliente nunca ve costo proveedor ni funciones Admin. */
 const b64uBytes=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -335,23 +402,51 @@ export default {
         const p=await prices(env);applyPricing(services,await pricingConfig(env));const sale=effectivePrice(svc,p);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});if(sale.price<svc._minSafePrice)return json(env,req,409,{error:'Precio bajo costo seguro: no se cobra para no perder'}); // cargo = precio premium, jamás costo API
         const quantity=Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
         let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
-        const cfg=await paymentConfig(env);if(!cfg.clabe&&!cfg.account)return json(env,req,409,{error:'Admin aún no configuró la cuenta bancaria'});
+        const cfg=await paymentConfig(env);const bankConfigured=!!(cfg.clabe||cfg.account);
         let code=payCode();while(await getPayment(env,code))code=payCode();
-        const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:svc.name,link:u.toString(),quantity,amountMXN:+(sale.price*quantity/1000).toFixed(2),concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
-        await savePayment(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay),bank:cfg,instructions:`Transfiere exactamente $${pay.amountMXN.toFixed(2)} MXN y pon como concepto ${code}`});
+        const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:svc.name,network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN:+(sale.price*quantity/1000).toFixed(2),concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+        await savePayment(env,pay);const order=await syncPaymentOrder(env,pay,svc);return json(env,req,200,{ok:true,payment:publicPayment(pay),order:publicOrder(order,admin),bank:cfg,bankConfigured,instructions:bankConfigured?`Transfiere exactamente $${pay.amountMXN.toFixed(2)} MXN y pon como concepto ${code}`:'Pedido registrado. Admin aún debe configurar la cuenta bancaria para pagar.'});
       }
       if(action==='upload-receipt'){const code=String(input.code||'').toUpperCase(),pay=await getPayment(env,code);if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});
         const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
-        pay.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};pay.status='receipt_uploaded';await savePayment(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay)});}
+        pay.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};pay.status='receipt_uploaded';await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay),order:publicOrder(order,admin)});}
       if(action==='payment-status'){const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});return json(env,req,200,{payment:publicPayment(pay),bank:await paymentConfig(env)});}
       if(action==='payments'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];const list=[];for(const code of idx.slice(0,100)){const pay=await getPayment(env,code);if(pay)list.push(admin&&input.includeReceipt?pay:publicPayment(pay));}return json(env,req,200,{payments:list});}
       if(action==='confirm-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});
         if(pay.status!=='paid'&&input.createOrder!==false&&!pay.order){const services=await catalog(env);applyPricing(services,await pricingConfig(env));const svc=services.find(s=>s.id===pay.service);if(!svc)return json(env,req,409,{error:'Servicio ya no existe: no se ordenó'});const minTotal=svc._minSafePrice*pay.quantity/1000;if(pay.amountMXN<minTotal)return json(env,req,409,{error:'El costo subió y el pago ya no deja ganancia mínima: no se ordenó, revisar con Admin',minTotalMXN:+minTotal.toFixed(2)});}
-        if(pay.status!=='paid'){pay.status='paid';pay.paidAt=new Date().toISOString();pay.confirmedBy='Admin';
-          if(input.createOrder!==false&&!pay.order){const order=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity)});pay.order=order.order;pay.orderedAt=new Date().toISOString();}
+        if(pay.status!=='paid'){
+          if(input.createOrder!==false&&!pay.order){
+            try{const sent=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity)});
+              if(!sent.order)throw Object.assign(new Error('El proveedor no devolvió número de pedido'),{status:502});
+              pay.order=sent.order;pay.orderedAt=new Date().toISOString();
+            }catch(e){pay.lastError=e.message||'No se pudo enviar al proveedor';await savePayment(env,pay);const failed=await syncPaymentOrder(env,pay);failed.status='send_failed';failed.lastError=pay.lastError;await saveOrder(env,failed);throw e;}
+          }
+          pay.status='paid';pay.paidAt=new Date().toISOString();pay.confirmedBy='Admin';pay.lastError=null;
           await savePayment(env,pay);}
-        return json(env,req,200,{ok:true,payment:publicPayment(pay)});}
-      if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay)});}
+        let order=await syncPaymentOrder(env,pay);if(order?.providerOrder)order=await refreshOrder(env,order);
+        return json(env,req,200,{ok:true,payment:publicPayment(pay),order:order?publicOrder(order,true):null});}
+      if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay),order:publicOrder(order,admin)});}
+
+      if(action==='orders'||action==='order-status'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver tus pedidos'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Pedidos no configurados'});
+        let list=await listOrders(env);
+        if(!admin)list=list.filter(o=>o.username===account.username);
+        if(action==='order-status'){
+          const wanted=String(input.id||input.code||input.order||'');
+          let o=list.find(x=>x.id===wanted||String(x.providerOrder||'')===wanted||x.paymentCode===wanted);
+          if(!o)return json(env,req,404,{error:'Pedido no encontrado'});
+          if(o.providerOrder)o=await refreshOrder(env,o);
+          return json(env,req,200,{ok:true,order:publicOrder(o,admin),checkedAt:new Date().toISOString()});
+        }
+        if(input.refresh!==false){
+          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')).slice(0,30);
+          for(let i=0;i<active.length;i+=5)await Promise.all(active.slice(i,i+5).map(o=>refreshOrder(env,o)));
+          list=await listOrders(env);if(!admin)list=list.filter(o=>o.username===account.username);
+        }
+        return json(env,req,200,{ok:true,orders:list.slice(0,100).map(o=>publicOrder(o,admin)),checkedAt:new Date().toISOString(),admin});
+      }
       if (action === 'set-price') {
         if (!admin) return json(env, req, 401, { error:'Admin requerido' });
         if (!env.KRAVE_SMM) return json(env, req, 503, { error:'Falta KV KRAVE_SMM en Cloudflare' });
@@ -381,10 +476,23 @@ export default {
         const extra = { service:String(svc.id), link:u.toString(), quantity:String(quantity) };
         if (input.comments) extra.comments = String(input.comments).slice(0,2000);
         if (input.runs && svc.dripfeed) { extra.runs=String(Math.max(1,Number(input.runs))); extra.interval=String(Math.max(1,Number(input.interval||60))); }
-        const order = await provider(env,'add',extra);
-        return json(env, req, 200, { ok:true, order:order.order, service:svc.id, quantity, saleTotalMXN:+(sale.price*quantity/1000).toFixed(2) });
+        const requestId=String(input.requestId||'').slice(0,80);
+        if(requestId&&env.KRAVE_SMM){const existing=(await listOrders(env)).find(o=>o.requestId===requestId);if(existing)return json(env,req,200,{ok:true,order:existing.providerOrder,record:publicOrder(existing,true),duplicate:true});}
+        let record={id:orderId(),requestId:requestId||null,username:'Admin',accountName:'Admin',service:svc.id,serviceName:svc.name,network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN:+(sale.price*quantity/1000).toFixed(2),paymentStatus:'admin_direct',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+        if(env.KRAVE_SMM)record=await saveOrder(env,record);
+        try{
+          const sent = await provider(env,'add',extra);
+          if(!sent.order)throw Object.assign(new Error('El proveedor no devolvió número de pedido'),{status:502});
+          record.providerOrder=sent.order;record.orderedAt=new Date().toISOString();record.status='Pending';record.providerStatus='Pending';record.lastError=null;
+          if(env.KRAVE_SMM){record=await saveOrder(env,record);record=await refreshOrder(env,record);}
+          return json(env, req, 200, { ok:true, order:sent.order, record:publicOrder(record,true), service:svc.id, quantity, saleTotalMXN:record.amountMXN });
+        }catch(e){
+          record.status='send_failed';record.lastError=e.message||'No se pudo enviar al proveedor';
+          if(env.KRAVE_SMM)await saveOrder(env,record).catch(()=>{});
+          throw Object.assign(new Error('No se envió a SMM: '+(e.message||'error del proveedor')),{status:e.status||502,orderRecord:publicOrder(record,true)});
+        }
       }
-      if (action === 'status') { if (!admin) return json(env, req, 401, { error:'Admin requerido' }); return json(env, req, 200, await provider(env,'status',{order:String(input.order||'')})); }
+      if (action === 'status') { const account=admin?{username:'Admin'}:await sessionUser(env,req); if(!account)return json(env,req,401,{error:'Inicia sesión'}); const wanted=String(input.order||input.id||''); const known=env.KRAVE_SMM?(await listOrders(env)).find(o=>o.id===wanted||String(o.providerOrder||'')===wanted):null; if(known&&!admin&&known.username!==account.username)return json(env,req,404,{error:'Pedido no encontrado'}); if(known?.providerOrder){const refreshed=await refreshOrder(env,known);return json(env,req,200,{ok:true,order:publicOrder(refreshed,admin)});} if(!admin)return json(env,req,404,{error:'Pedido no encontrado'}); return json(env, req, 200, await provider(env,'status',{order:wanted})); }
       return json(env, req, 400, { error:'Acción no permitida' });
     } catch (e) { return json(env, req, e.status || 502, { error:e.message || 'Error del proveedor' }); }
   }
