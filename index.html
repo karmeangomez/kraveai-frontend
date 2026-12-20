@@ -206,9 +206,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261220-robot-vivo">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-robot-vivo">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261220-robot-vivo">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-pedidos">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-pedidos">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261220-pedidos">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -298,6 +298,14 @@
         </div>
       </section>
 
+      <!-- Pedidos -->
+      <section id="view-orders" class="view">
+        <div class="back" onclick="showView('home')">← Atrás</div>
+        <h1>Pedidos</h1>
+        <div class="sub">Seguimiento real de tus pedidos</div>
+        <div id="ordersResults"></div>
+      </section>
+
       <!-- Network -->
       <section id="view-network" class="view">
         <div class="back" onclick="showView('home')">← Atrás</div>
@@ -322,6 +330,7 @@
   <!-- NAV -->
   <nav class="nav">
     <div class="item" data-go="home">Inicio</div>
+    <div class="item" data-go="orders">Pedidos</div>
     <div class="item" data-go="clients">Clientes</div>
     <div class="item" data-go="farm">Farm</div>
     <div class="item" data-go="accounts">Cuentas</div>
@@ -503,7 +512,7 @@ themeToggle.onclick=(e)=>{
 };
 
 /* ====== NAV ====== */
-const views={home:document.getElementById('view-home'),clients:document.getElementById('view-clients'),farm:document.getElementById('view-farm'),accounts:document.getElementById('view-accounts'),network:document.getElementById('view-network')};
+const views={home:document.getElementById('view-home'),orders:document.getElementById('view-orders'),clients:document.getElementById('view-clients'),farm:document.getElementById('view-farm'),accounts:document.getElementById('view-accounts'),network:document.getElementById('view-network')};
 function showView(key){
   Object.entries(views).forEach(([k,v])=>{if(k===key){v.style.display='block';v.offsetHeight;v.classList.add('active')}else{v.classList.remove('active');v.style.display='none'}});
   document.querySelectorAll('.nav .item').forEach(i=>i.classList.toggle('active',i.getAttribute('data-go')===key));
@@ -1417,8 +1426,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* SMM catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-robot-vivo" defer></script>
-<script src="/krave-dashboard.js?v=20261220-robot-vivo" defer></script>
-<script src="/krave-mascota.js?v=20261220-robot-vivo" defer></script>
+<script src="/smm-catalog.js?v=20261220-pedidos" defer></script>
+<script src="/krave-dashboard.js?v=20261220-pedidos" defer></script>
+<script src="/krave-mascota.js?v=20261220-pedidos" defer></script>
 </body>
 </html>

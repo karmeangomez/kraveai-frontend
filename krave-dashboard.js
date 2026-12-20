@@ -54,6 +54,7 @@ document.body.insertAdjacentHTML('beforeend',`
  <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
  <small>Ejemplos / 1,000: IG Seguidores $200 · TikTok Seguidores $73 · YouTube Vistas $41 · IG Me gusta $14</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
+ <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
  <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
  <div class="pricing-config krave-accounts"><b>👤 Cuentas de usuario</b><small>Crea la cuenta y dale usuario y contraseña. Entra en “Mi cuenta”; no ve costos ni ajustes Admin.</small>
@@ -82,6 +83,7 @@ document.body.insertAdjacentHTML('beforeend',`
   </div>
   <div class="krave-settings-list">
     <button type="button" data-profile="mascot"><span>🐾</span><b>Tu mascota</b><small>Especie, ropa y accesorio</small><i>›</i></button>
+    <button type="button" data-profile="orders"><span>📦</span><b>Pedidos</b><small>Seguimiento real SMM</small><i>›</i></button>
     <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
     <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
     <button type="button" data-profile="clients" data-admin-only><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
@@ -144,6 +146,7 @@ $$('[data-profile]').forEach(b=>b.addEventListener('click',()=>{
   if(k==='mascot'&&window.kraveMascota)window.kraveMascota.abrirSelector();
   if(k==='aa')openSheet('aaSheet');
   if(k==='admin')window.kraveOpenAdmin();
+  if(k==='orders'&&window.openOrders)window.openOrders(true);
   if(k==='clients'&&typeof showView==='function')showView('clients');
   if(k==='sync')$('#adminSync')?.click();
 }));
@@ -267,7 +270,7 @@ fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:J
  .catch(()=>{const el=$('#metricServices');if(el)el.textContent='—';});
 /* Nav original: Inicio · Clientes · Farm · Cuentas (sin Admin abajo) */
 const navItems=$$('.nav .item');
-const labels=[['⌂','Inicio'],['👥','Clientes'],['▦','Farm'],['👤','Cuentas']];
+const labels=[['⌂','Inicio'],['📦','Pedidos'],['👥','Clientes'],['▦','Farm'],['👤','Cuentas']];
 navItems.forEach((el,i)=>{if(labels[i])el.innerHTML='<span class="nav-ic">'+labels[i][0]+'</span><span>'+labels[i][1]+'</span>';});
 /* Precios: usa la misma sesión Admin de la entrada, sin pedir otra clave */
 async function adminApi(action,token,body={}){
@@ -291,6 +294,7 @@ function refreshAdminUI(){
 }
 $('#adminPrices').addEventListener('click',()=>{closeSheets();if(window.openSmmCatalog)window.openSmmCatalog(null,'');});
 $('#adminClients')?.addEventListener('click',()=>{closeSheets();if(typeof showView==='function')showView('clients');});
+$('#adminOrders')?.addEventListener('click',()=>{closeSheets();if(window.openOrders)window.openOrders(true);});
 $('#adminSync').addEventListener('click',async()=>{
   const token=sessionStorage.getItem('krave_admin')||'';
   try{await adminApi('catalog',token,{refresh:true,limit:1});if(typeof showToast==='function')showToast('🔄 Catálogo sincronizado');}

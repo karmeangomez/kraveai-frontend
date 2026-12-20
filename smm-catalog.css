@@ -119,3 +119,14 @@
 .smm-admin-details .smm-adminline{margin-top:.6rem}
 .smm-clean .smm-send{min-height:3rem;border-radius:.9rem;font-size:1rem}
 @media(max-width:380px){.smm-clean{padding:.7rem}.smm-row2{gap:.45rem}.smm-meta{font-size:.74rem}}
+
+
+/* Pedidos compactos, mismo cristal del diseño actual */
+.smm-orders{gap:.65rem}.smm-orders-head{display:flex;justify-content:space-between;align-items:center;gap:.6rem}.smm-orders-head div{display:grid;gap:.1rem}.smm-orders-head b{font-size:1.05rem}.smm-orders-head small{color:#64748f;font-weight:750}.smm-orders-head .btn{white-space:nowrap}
+.smm-order-card{display:grid;gap:.5rem;padding:.75rem;border:1px solid rgba(120,170,230,.35);border-radius:1rem;background:linear-gradient(145deg,#f8fcff,#fff);box-shadow:0 8px 22px rgba(70,130,200,.08)}
+.smm-order-top{display:flex;justify-content:space-between;align-items:center;gap:.5rem}.smm-order-top small{color:#64748f;font-weight:750}
+.smm-status{padding:.28rem .55rem;border-radius:999px;font-size:.78rem;font-weight:950;background:#eef6ff;color:#087cff}.smm-status.ok{background:#e8fff2;color:#07864b}.smm-status.wait{background:#fff7df;color:#9a6a00}.smm-status.bad{background:#fff0f0;color:#c62828}.smm-status.live{background:#eef6ff;color:#087cff}
+.smm-order-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem}.smm-order-grid span{display:grid;gap:.05rem;padding:.45rem;border-radius:.7rem;background:#f4faff;text-align:center;min-width:0}.smm-order-grid small{color:#64748f;font-size:.68rem;font-weight:850}.smm-order-grid b{font-size:.88rem;overflow:hidden;text-overflow:ellipsis}
+.smm-progress{height:.5rem;border-radius:999px;background:#e3f0fc;overflow:hidden}.smm-progress i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#087cff,#25c6ff);transition:width .35s}.smm-progress-label{color:#087cff;font-weight:900}
+.smm-order-info{margin:0;color:#40536d;font-size:.84rem;line-height:1.45;overflow-wrap:anywhere}.smm-order-info a{color:#087cff}.smm-order-error{color:#c62828;font-weight:850}.smm-sent{border-color:#9be7bf!important}.smm-error{border-color:#ffb4b4!important}
+@media(max-width:420px){.smm-order-grid{grid-template-columns:repeat(2,1fr)}}

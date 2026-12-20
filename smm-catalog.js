@@ -4,7 +4,7 @@ const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={'Me gusta':'likes',Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Vistas Shorts':'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares',Republicaciones:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Vistas en vivo':'live','Live Views':'live','Chat en vivo':'live',Chatters:'live','Oyentes mensuales':'views'};
 let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(action,body={}){const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Error '+r.status);return d;}
+async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Error '+r.status);return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);}}
 function money(v){return v==null?'Precio a consultar':'$'+Number(v).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})+' MXN / 1,000';}
 
 /* Todo lo del proveedor se muestra en español y resumido: nunca el nombre largo original. */
@@ -223,9 +223,9 @@ function render(){
      ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: $${s.autoPricePer1000} · Mínimo seguro: $${s.minSafePricePer1000} MXN${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
      <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · ancla IG Seguidores 100,000 = $20,000 MXN'}</small>
-     <div class="smm-adminlinks"><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
+     <div class="smm-adminlinks"><button type="button" id="smmOrders">📦 Pedidos</button><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
    </div></details>`:''}
-   <button class="btn primary smm-send" id="smmOrder" ${s.enabled?'':'disabled'}>${s.enabled?'Enviar':'Precio a consultar'}</button>
+   <button class="btn primary smm-send" id="smmOrder" ${s.enabled?'':'disabled'}>${s.enabled?(state.admin?'Enviar pedido ahora':'Enviar'):'Precio a consultar'}</button>
    <div class="smm-pay"></div>`
   :'<p class="muted">Prueba otra búsqueda.</p>'}
  </section>`;
@@ -260,19 +260,105 @@ function render(){
    state.expanded=false;render();
  });
  const autoBtn=document.getElementById('smmAuto');if(autoBtn)autoBtn.onclick=async()=>{try{await api('set-price',{service:s.id,price:''});showToast('💰 Precio automático premium');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
- const payments=document.getElementById('smmPayments');if(payments)payments.onclick=openPayments;
+ const payments=document.getElementById('smmPayments');if(payments)payments.onclick=openPayments;const ordersBtn=document.getElementById('smmOrders');if(ordersBtn)ordersBtn.onclick=()=>openOrders();
  const sync=document.getElementById('smmSync');if(sync)sync.onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');state.services=[];load();}catch(e){showToast('❌ '+e.message);}};
  if(!s)return;
  const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty');
- link.oninput=e=>state.link=e.target.value;
- qtyEl.oninput=e=>{state.quantity=Number(e.target.value);document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(state.quantity||0)/1000).toFixed(2)+' MXN';};
+ link.oninput=e=>{state.link=e.target.value;state.orderRequestId=null;};
+ qtyEl.oninput=e=>{state.quantity=Number(e.target.value);state.orderRequestId=null;document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=s.salePricePer1000==null?'Precio a consultar':'$'+(s.salePricePer1000*Number(state.quantity||0)/1000).toFixed(2)+' MXN';};
  const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,price:document.getElementById('smmSale').value});showToast('💰 Precio guardado');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
- document.getElementById('smmOrder').onclick=async e=>{e.target.disabled=true;e.target.textContent='Generando código…';try{const d=await api('create-payment',{service:s.id,link:link.value,quantity:Number(qtyEl.value)});localStorage.setItem('krave_payment_code',d.payment.code);
-  box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment"><b>🏦 Transferencia bancaria</b><p>${esc(d.instructions)}</p><p><b>Banco:</b> ${esc(d.bank.bank||'—')}<br><b>Titular:</b> ${esc(d.bank.holder||'—')}<br>${d.bank.clabe?`<b>CLABE:</b> ${esc(d.bank.clabe)} <button class="btn smm-copy" data-copy="${esc(d.bank.clabe)}">Copiar</button><br>`:''}${d.bank.account?`<b>Cuenta:</b> ${esc(d.bank.account)}<br>`:''}<b>Concepto/código:</b> ${esc(d.payment.code)} <button class="btn smm-copy" data-copy="${esc(d.payment.code)}">Copiar</button></p><label>Sube tu comprobante<input class="input smm-receipt" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn primary smm-upload">Enviar comprobante</button><div class="smm-pay-status">Estado: esperando pago</div></div>`;
-  box.querySelectorAll('.smm-copy').forEach(b=>b.onclick=()=>navigator.clipboard?.writeText(b.dataset.copy).then(()=>showToast('Copiado ✓')));
-  box.querySelector('.smm-upload').onclick=async()=>{const f=box.querySelector('.smm-receipt').files[0];if(!f)return showToast('Elige el comprobante');if(f.size>1300000)return showToast('Comprobante mayor a 1.3 MB');const dataUrl=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});try{await api('upload-receipt',{code:d.payment.code,name:f.name,dataUrl});box.querySelector('.smm-pay-status').textContent='Estado: comprobante recibido · esperando confirmación bancaria';showToast('🧾 Comprobante registrado');}catch(err){showToast('❌ '+err.message);}};
- }catch(err){showToast('❌ '+err.message);}e.target.disabled=false;e.target.textContent='Enviar';};
+ document.getElementById('smmOrder').onclick=async e=>{
+  const btn=e.target;if(btn.disabled)return;
+  if(!link.value.trim()){showToast('Pega el enlace o @usuario');link.focus();return;}
+  if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){showToast(`Cantidad entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}`);qtyEl.focus();return;}
+  const total=s.salePricePer1000*Number(qtyEl.value)/1000;
+  if(state.admin&&!confirm(`Enviar ahora a SMM?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nCargo premium: $${total.toFixed(2)} MXN\nSin código de pago.`))return;
+  btn.disabled=true;btn.textContent=state.admin?'Enviando a SMM…':'Generando código…';
+  try{
+   if(state.admin){
+    state.orderRequestId=state.orderRequestId||((crypto.randomUUID?crypto.randomUUID():'req-'+Date.now()+'-'+Math.random().toString(16).slice(2)));
+    const d=await api('add',{service:s.id,link:link.value.trim(),quantity:Number(qtyEl.value),requestId:state.orderRequestId},35000);
+    state.orderRequestId=null;
+    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-sent"><b>✅ Pedido enviado a SMM</b><p>Pedido proveedor <b>#${esc(d.order)}</b> · ${esc(shortName(s))} · ${Number(qtyEl.value).toLocaleString('es-MX')}<br>Ya quedó en seguimiento real.</p><button class="btn primary" type="button" id="smmViewOrders">Ver en Pedidos</button></div>`;
+    document.getElementById('smmViewOrders').onclick=()=>openOrders();
+    showToast('✅ Pedido #'+d.order+' enviado');
+   }else{
+    const d=await api('create-payment',{service:s.id,link:link.value.trim(),quantity:Number(qtyEl.value)},25000);localStorage.setItem('krave_payment_code',d.payment.code);
+    const bankConfigured=d.bankConfigured!==false&&(d.bank?.clabe||d.bank?.account);
+    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment"><b>${bankConfigured?'🏦 Transferencia bancaria':'📦 Pedido registrado'}</b><p>${esc(d.instructions)}</p>${bankConfigured?`<p><b>Banco:</b> ${esc(d.bank.bank||'—')}<br><b>Titular:</b> ${esc(d.bank.holder||'—')}<br>${d.bank.clabe?`<b>CLABE:</b> ${esc(d.bank.clabe)} <button class="btn smm-copy" data-copy="${esc(d.bank.clabe)}">Copiar</button><br>`:''}${d.bank.account?`<b>Cuenta:</b> ${esc(d.bank.account)}<br>`:''}<b>Concepto/código:</b> ${esc(d.payment.code)} <button class="btn smm-copy" data-copy="${esc(d.payment.code)}">Copiar</button></p><label>Sube tu comprobante<input class="input smm-receipt" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn primary smm-upload">Enviar comprobante</button>`:`<p><b>Código:</b> ${esc(d.payment.code)}</p><p>Admin debe configurar la cuenta bancaria. Tu pedido ya aparece en Pedidos como esperando pago.</p>`}<div class="smm-pay-status">Estado: esperando pago</div><button class="btn" type="button" id="smmViewOrders">Ver en Pedidos</button></div>`;
+    document.getElementById('smmViewOrders').onclick=()=>openOrders();
+    box.querySelectorAll('.smm-copy').forEach(b=>b.onclick=()=>navigator.clipboard?.writeText(b.dataset.copy).then(()=>showToast('Copiado ✓')));
+    const upload=box.querySelector('.smm-upload');
+    if(upload)upload.onclick=async()=>{const f=box.querySelector('.smm-receipt').files[0];if(!f)return showToast('Elige el comprobante');if(f.size>1300000)return showToast('Comprobante mayor a 1.3 MB');upload.disabled=true;upload.textContent='Subiendo…';const dataUrl=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(f);});try{await api('upload-receipt',{code:d.payment.code,name:f.name,dataUrl},30000);box.querySelector('.smm-pay-status').textContent='Estado: comprobante recibido · esperando confirmación bancaria';showToast('🧾 Comprobante registrado');}catch(err){showToast('❌ '+err.message);}upload.disabled=false;upload.textContent='Enviar comprobante';};
+   }
+  }catch(err){
+   box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-error"><b>❌ No se envió</b><p>${esc(err.message)}</p><button class="btn" type="button" id="smmViewOrders">Revisar Pedidos</button></div>`;
+   document.getElementById('smmViewOrders').onclick=()=>openOrders();
+   showToast('❌ '+err.message);
+  }finally{btn.disabled=false;btn.textContent=state.admin?'Enviar pedido ahora':'Enviar';}
+ };
 }
+
+const ORDER_STATUS={awaiting_payment:['⏳ Esperando pago','wait'],pending:['⏳ Esperando pago','wait'],receipt_uploaded:['🧾 Comprobante recibido','wait'],sending:['📤 Enviando a SMM','live'],sent:['📦 Enviado a SMM','live'],send_failed:['❌ No se envió','bad'],rejected:['❌ Pago rechazado','bad'],paid:['✅ Pagado','ok']};
+function orderStatus(o){
+ const raw=String(o.providerStatus||o.status||'').trim(),key=raw.toLowerCase();
+ if(ORDER_STATUS[key])return ORDER_STATUS[key];
+ if(/completed/.test(key))return['✅ Completado','ok'];
+ if(/partial/.test(key))return['◐ Parcial','wait'];
+ if(/in progress|processing|progress/.test(key))return['▶️ En proceso','live'];
+ if(/pending/.test(key))return[o.providerOrder?'⏳ Pendiente en SMM':'⏳ Esperando pago','wait'];
+ if(/cancel/.test(key))return['🚫 Cancelado','bad'];
+ if(/refund/.test(key))return['↩️ Reembolsado','bad'];
+ if(/error|fail/.test(key))return['❌ Error','bad'];
+ return['📦 '+(raw||'Registrado'),'live'];
+}
+function fmtDate(v){if(!v)return'—';const d=new Date(v);return isNaN(d)?String(v):d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'numeric',minute:'2-digit'});}
+let ordersTimer=null;
+async function openOrders(refresh=true){
+ state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
+ if(typeof showView==='function')showView('orders');
+ const box=document.getElementById('ordersResults');if(!box)return;
+ box.innerHTML='<section class="smm-easy smm-one"><div class="muted">Cargando pedidos y consultando SMM…</div></section>';
+ try{
+  const d=await api('orders',{refresh},30000);
+  const list=d.orders||[];
+  box.innerHTML=`<section class="smm-easy smm-one smm-orders">
+   <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>Seguimiento real SMM · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div>
+   ${list.length?list.map(o=>{const[st,cls]=orderStatus(o);const pct=o.percent;const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};
+    return `<article class="smm-order-card">
+     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
+     <b>${esc(o.serviceName?categoryLabel(o.serviceName):shortName(svc))}</b>
+     <div class="smm-order-grid">
+      <span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span>
+      <span><small>Entregado</small><b>${o.delivered==null?'—':Number(o.delivered).toLocaleString('es-MX')}</b></span>
+      <span><small>Faltan</small><b>${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</b></span>
+      <span><small>Inicio</small><b>${o.startCount==null?'—':Number(o.startCount).toLocaleString('es-MX')}</b></span>
+     </div>
+     ${pct!=null?`<div class="smm-progress" aria-label="Progreso ${pct}%"><i style="width:${pct}%"></i></div><small class="smm-progress-label">${pct}% entregado</small>`:''}
+     <p class="smm-order-info">
+      ${state.admin?`<b>Cuenta:</b> ${esc(o.accountName||o.username||'Admin')}${o.username?' (@'+esc(o.username)+')':''}<br>`:''}
+      <b>Enlace:</b> <a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link)}</a><br>
+      <b>Servicio:</b> #${esc(o.service)} · <b>Total:</b> $${Number(o.amountMXN||0).toFixed(2)} MXN<br>
+      ${o.providerOrder?`<b>Pedido SMM:</b> #${esc(o.providerOrder)} · <b>Estado proveedor:</b> ${esc(o.providerStatus||o.status||'—')}<br>`:'<b>Pedido SMM:</b> aún no enviado<br>'}
+      ${o.paymentCode?`<b>Código pago:</b> ${esc(o.paymentCode)} · ${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[o.paymentStatus]||o.paymentStatus||'')}<br>`:''}
+      ${state.admin&&o.providerChargeUSD!=null?`<b>Cargo proveedor:</b> $${Number(o.providerChargeUSD).toFixed(4)} ${esc(o.providerCurrency||'USD')}<br>`:''}
+      <b>Última consulta:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
+      ${o.lastError?`<br><span class="smm-order-error">⚠️ ${esc(o.lastError)}</span>`:''}
+     </p>
+     ${o.providerOrder?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}
+    </article>`;}).join(''):'<p class="muted">Aún no hay pedidos. Cuando envíes uno aparecerá aquí con su seguimiento.</p>'}
+  </section>`;
+  document.getElementById('ordersRefresh').onclick=()=>openOrders(true);
+  box.querySelectorAll('.smm-order-refresh').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando SMM…';try{await api('order-status',{id:b.dataset.order},30000);openOrders(false);}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar este pedido';}});
+ }catch(e){
+  box.innerHTML=`<section class="smm-easy smm-one"><b>📦 Pedidos</b><p>${esc(e.message)}</p><p class="muted">Si acabas de actualizar, el seguimiento se activa al desplegar el servidor nuevo.</p><button class="btn primary" id="ordersRetry" type="button">Reintentar</button></section>`;
+  document.getElementById('ordersRetry').onclick=()=>openOrders(true);
+ }
+ clearInterval(ordersTimer);
+ ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active'))openOrders(true);else clearInterval(ordersTimer);},45000);
+}
+window.openOrders=openOrders;
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-go="orders"]'))setTimeout(()=>openOrders(true),0);});
 
 async function openPayments(){const box=document.getElementById('smmResults');if(!state.admin){showToast('Entra como Admin');return;}
  const [cfg,d]=await Promise.all([api('payment-config'),api('payments',{includeReceipt:true})]);
