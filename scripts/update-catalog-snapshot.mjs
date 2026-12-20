@@ -40,7 +40,7 @@ W.refreshPriceBadges(services, {}, cfg);
 const sorted = [...services].sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||0)||(b._stats?.speedMax||0)-(a._stats?.speedMax||0));
 const categories = [...new Set(services.map(s => s.category))].sort();
 const syncedAt = new Date().toISOString();
-const pricing = { anchorMXN: cfg.anchorMXN, anchor: 'Instagram Seguidores 100,000 = $' + (cfg.anchorMXN*100).toLocaleString('es-MX') + ' MXN' };
+const pricing = { coinsPerMXN: 10, anchorCoins: cfg.anchorMXN*10, anchor: 'Instagram Seguidores 100,000 = ' + (cfg.anchorMXN*1000).toLocaleString('es-MX') + ' coins' };
 const anchor = services.find(s => s.network==='instagram' && s.type==='followers' && s._stats?.badges?.includes('recommended'))
   || services.find(s => s.network==='instagram' && s.type==='followers' && s._stats?.badges?.includes('best'));
 
@@ -61,4 +61,4 @@ const meta = { version: syncedAt, generatedAt: syncedAt, total: sorted.length, t
   anchorId: anchor?.id || null, anchorScore: anchor?._stats?.score || null };
 await writeFile(path.join(outDir, 'meta.json'), JSON.stringify(meta));
 const rec = anchor;
-console.log(`Snapshot: ${services.length} servicios · ${pages} páginas · IG Seguidores recomendado ${rec?.id} $${rec?._autoPrice}/1,000 · ${syncedAt}`);
+console.log(`Snapshot: ${services.length} servicios · ${pages} páginas · IG Seguidores recomendado ${rec?.id} ${rec?._autoPrice*10} coins/1,000 · ${syncedAt}`);
