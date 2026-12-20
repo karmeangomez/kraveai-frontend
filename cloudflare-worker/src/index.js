@@ -82,8 +82,10 @@ function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-
 function enrichStats(services){
  const groups=new Map();
  for(const s of services){
-  /* Mínimo Karmean: seguidores y Me gusta Instagram solo desde 10,000 por pedido. */
-  if(s.network==='instagram'&&(s.type==='followers'||s.type==='likes'))s.min=Math.max(Number(s.min||1),10000);
+  /* Mínimos Karmean: seguidores IG desde 10,000; Me gusta IG desde 5,000
+     por post/enlace en un solo pedido (no repartir entre publicaciones). */
+  if(s.network==='instagram'&&s.type==='followers')s.min=Math.max(Number(s.min||1),10000);
+  if(s.network==='instagram'&&s.type==='likes')s.min=Math.max(Number(s.min||1),5000);
   const h=statText(s),sp=parseSpeed(s,h),st=parseStart(s,h);
   s._search=norm(`${s.id} ${s.category} ${s.name}`);
   s._stats={speedMin:sp?.min||null,speedMax:sp?.max||null,speedLabel:sp?`${fmtSpeed(sp.min)}${sp.max!==sp.min?'–'+fmtSpeed(sp.max):''}/día`:'Velocidad no indicada',startHours:st?.hours??null,startLabel:st?.label||'Inicio según panel',lifetime:/lifetime|de por vida|life time/.test(h),nonDrop:/non ?drop|no drop|0% drop|%0 drop|sin caida/.test(h),real:/100% real|real users|usuarios reales/.test(h),bestClaim:/\bbest\b|top pick|recomendado/.test(h)};
@@ -182,7 +184,7 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
    if(sale>=s._minSafePrice&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&(x.score||0)>(recommended._stats?.score||0))))recommended=s;
   }
   /* Precios ejemplo Karmean para el recomendado IG (solo si deja ganancia segura):
-     Seguidores $300/1,000 (10k=$3,000 · 100k=$30,000), Me gusta $225/1,000 (mínimo 10,000=$2,250),
+     Seguidores $300/1,000 (10k=$3,000 · 100k=$30,000), Me gusta $225/1,000 (mínimo 5,000 por post=$1,125),
      Vistas $10/1,000 (10,000=$100). 1 coin = $1 MXN. */
   const igTarget=recommended&&recommended.network==='instagram'?{followers:cfg.anchorMXN,likes:225,views:10}[recommended.type]:null;
   if(recommended&&igTarget&&recommended._effSource==='auto'&&recommended._minSafePrice<=igTarget){recommended._autoPrice=igTarget;recommended._effPrice=igTarget;
