@@ -705,11 +705,18 @@ document.addEventListener('click',(e)=>{
 
 /* ====== API REAL ====== */
 async function fetchUser(username){
-  const url = apiUrl(`/buscar-usuario?username=${encodeURIComponent(username)}`);
-  const r = await fetchWithTimeout(url,{timeout:9000});
-  if(!r.ok) throw new Error('bad');
-  const j = await r.json();
-  return j && (j.usuario || j.user || j.data || j);
+  try{
+    const url = apiUrl(`/buscar-usuario?username=${encodeURIComponent(username)}`);
+    const r = await fetchWithTimeout(url,{timeout:9000});
+    if(!r.ok) throw new Error('bad');
+    const j = await r.json();
+    const info = j && (j.usuario || j.user || j.data || j);
+    if(info && (info.follower_count!=null || info.full_name)) return info;
+    throw new Error('empty');
+  }catch(e){
+    const d = await postRefresh([username]);
+    return d && d.usuarios && d.usuarios[String(username).toLowerCase()];
+  }
 }
 
 /* ====== HIDRATACIÓN MASIVA ROBUSTA - MEJORADA ====== */
@@ -721,13 +728,26 @@ const FALLBACK_CONC = 4;
 function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
 
 async function postRefresh(users){
-  const r = await fetchWithTimeout(apiUrl('/refresh-clients'),{
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({users})
-  });
-  if(!r.ok) throw new Error('refresh_fail');
-  return r.json();
+  try{
+    const r = await fetchWithTimeout(apiUrl('/refresh-clients'),{
+      method:'POST', timeout:9000,
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({users})
+    });
+    if(!r.ok) throw new Error('refresh_fail');
+    const d = await r.json();
+    if(d && d.usuarios && Object.keys(d.usuarios).length) return d;
+    throw new Error('refresh_empty');
+  }catch(e){
+    // Respaldo en vivo: Worker KraveAI lee el perfil público real de Instagram.
+    const r = await fetchWithTimeout('https://kraveai-smm.karmeang99.workers.dev',{
+      method:'POST', timeout:20000,
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'clients-refresh',users})
+    });
+    if(!r.ok) throw new Error('refresh_fail');
+    return r.json();
+  }
 }
 
 function updateProgress(done,total){

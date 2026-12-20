@@ -59,6 +59,43 @@ function publicService(s, p, admin) {
   if (admin) out.providerCostPer1000USD = s._rate;
   return out;
 }
+
+/* Clientes existentes: perfil público real de Instagram, con caché KV 15 min. Sin inventar: si IG limita, se devuelve vacío y el frontend conserva el último dato real guardado. */
+async function igProfile(env, username) {
+  const u = String(username || '').trim().replace(/^@/, '').toLowerCase();
+  if (!/^[a-z0-9._]{1,30}$/.test(u)) return null;
+  const cacheKey = 'ig-profile:' + u;
+  if (env.KRAVE_SMM) { const hit = await env.KRAVE_SMM.get(cacheKey, 'json').catch(() => null); if (hit) return hit; }
+  const r = await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username=' + encodeURIComponent(u), {
+    headers: { 'x-ig-app-id': '936619743392459', 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15', 'Accept': 'application/json' },
+    cf: { cacheTtl: 900, cacheEverything: true }
+  }).catch(() => null);
+  if (!r || !r.ok) return null;
+  const d = await r.json().catch(() => null);
+  const user = d && d.data && d.data.user;
+  if (!user) return null;
+  const out = {
+    username: user.username || u,
+    full_name: user.full_name || '',
+    follower_count: user.edge_followed_by ? user.edge_followed_by.count : null,
+    following_count: user.edge_follow ? user.edge_follow.count : null,
+    media_count: user.edge_owner_to_timeline_media ? user.edge_owner_to_timeline_media.count : null,
+    biography: user.biography || '',
+    is_verified: !!user.is_verified,
+    is_private: !!user.is_private,
+    profile_pic_url: user.profile_pic_url_hd || user.profile_pic_url || '',
+    updatedAt: new Date().toISOString(), source: 'instagram-public'
+  };
+  if (env.KRAVE_SMM) await env.KRAVE_SMM.put(cacheKey, JSON.stringify(out), { expirationTtl: 900 }).catch(() => {});
+  return out;
+}
+async function clientsRefresh(env, users) {
+  const list = [...new Set((Array.isArray(users) ? users : []).map(x => String(x || '').trim().replace(/^@/, '').toLowerCase()).filter(Boolean))].slice(0, 30);
+  const usuarios = {}; let i = 0;
+  async function worker() { while (i < list.length) { const u = list[i++]; const info = await igProfile(env, u); if (info) usuarios[u] = info; } }
+  await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+  return { usuarios, total: list.length, updated: Object.keys(usuarios).length, updatedAt: new Date().toISOString() };
+}
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -68,6 +105,7 @@ export default {
     const action = String(input.action || '');
     const admin = await timingSafe(req.headers.get('x-krave-admin'), env.KRAVE_ADMIN_TOKEN);
     try {
+      if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
       if (action === 'catalog') {
         const [services, p] = await Promise.all([catalog(env, !!input.refresh && admin), prices(env)]);
         let list = services;
