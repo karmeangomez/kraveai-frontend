@@ -1,7 +1,13 @@
 [build]
-publish = "./"
+  publish = "./"
+  functions = "netlify/functions"
 
 [[redirects]]
-from = "/*"
-to = "/index.html"
-status = 200
+  from = "/youtube-views"
+  to = "/youtube-views/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

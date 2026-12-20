@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>KraveAI · Vistas de YouTube</title>
+  <meta name="description" content="Módulo KraveAI para pedidos de vistas de YouTube.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="KraveAI">
+      <span class="brand-mark">K</span>
+      <span><strong>KraveAI</strong><small>Domina todas tus redes con IA</small></span>
+    </a>
+    <span class="mode-pill" id="modePill">Modo prueba</span>
+  </header>
+
+  <main class="shell">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">▶ YouTube · Servicios</p>
+        <h1>Vistas de YouTube</h1>
+        <p class="lead">Elige un paquete, pega el enlace del video y sigue tu pedido en tiempo real.</p>
+      </div>
+      <div class="hero-card" aria-label="Resumen">
+        <span>Entrega</span><strong>Gradual</strong>
+        <span>Estado</span><strong>En vivo</strong>
+        <span>Soporte</span><strong>KraveAI</strong>
+      </div>
+    </section>
+
+    <section aria-labelledby="packagesTitle">
+      <div class="section-head">
+        <div><p class="eyebrow">Paquetes</p><h2 id="packagesTitle">Selecciona tus vistas</h2></div>
+        <p>Precios en MXN</p>
+      </div>
+      <div class="packages" id="packages"></div>
+    </section>
+
+    <section class="grid">
+      <form class="panel order-panel" id="orderForm">
+        <div class="section-head compact">
+          <div><p class="eyebrow">Nuevo pedido</p><h2>Configura tu video</h2></div>
+          <span class="step">1 · 2 · 3</span>
+        </div>
+
+        <label class="field">
+          <span>Enlace del video de YouTube</span>
+          <input id="videoUrl" type="url" inputmode="url" autocomplete="url" placeholder="https://www.youtube.com/watch?v=..." required>
+          <small id="urlHelp">Acepta youtube.com, youtu.be y Shorts.</small>
+        </label>
+
+        <div class="video-preview" id="videoPreview" hidden>
+          <img id="videoThumb" alt="Miniatura del video">
+          <div><strong>Video detectado</strong><span id="videoIdText"></span></div>
+          <span class="check">✓</span>
+        </div>
+
+        <div class="two-cols">
+          <label class="field">
+            <span>Cantidad de vistas</span>
+            <input id="quantity" type="number" min="1000" max="1000000" step="1000" value="5000" required>
+          </label>
+          <label class="field">
+            <span>Velocidad</span>
+            <select id="speed"></select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Correo para seguimiento <em>(opcional)</em></span>
+          <input id="email" type="email" autocomplete="email" placeholder="tu@correo.com">
+        </label>
+
+        <div class="summary">
+          <div><span>Paquete</span><strong id="summaryViews">5,000 vistas</strong></div>
+          <div><span>Velocidad</span><strong id="summarySpeed">Natural</strong></div>
+          <div class="total"><span>Total</span><strong id="summaryPrice">$199 MXN</strong></div>
+        </div>
+
+        <button class="primary" id="submitBtn" type="submit">Crear pedido</button>
+        <p class="fineprint" id="providerNote">Modo prueba: el pedido se guarda en este dispositivo y no se envía a ningún proveedor.</p>
+      </form>
+
+      <section class="panel orders-panel" aria-labelledby="ordersTitle">
+        <div class="section-head compact">
+          <div><p class="eyebrow">Seguimiento</p><h2 id="ordersTitle">Mis pedidos</h2></div>
+          <button class="ghost" id="refreshBtn" type="button">Actualizar</button>
+        </div>
+        <label class="search">
+          <span aria-hidden="true">⌕</span>
+          <input id="orderSearch" type="search" placeholder="Buscar por ID o enlace">
+        </label>
+        <div class="orders" id="orders"></div>
+        <div class="empty" id="emptyOrders">
+          <div class="empty-icon">▶</div>
+          <strong>Aún no tienes pedidos</strong>
+          <p>Cuando crees uno, aquí verás su estado y progreso.</p>
+        </div>
+      </section>
+    </section>
+
+    <section class="notice">
+      <strong>Listo para conectar tu proveedor</strong>
+      <p>Activa el modo real en <code>config.js</code>, coloca el ID del servicio y guarda la URL y clave del proveedor como variables privadas de Netlify. Nunca pongas la clave en el navegador.</p>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
