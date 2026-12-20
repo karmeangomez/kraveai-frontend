@@ -541,7 +541,7 @@ const CLIENTS_SEED = [
   {user:'pesopluma',    name:'Peso Pluma',              followers:'0', posts:'0', following:'0', verified:true, tag:'music'},
 
   {user:'aaronmercury',name:'Aaron Mercurio',followers:'0',posts:'0',following:'0',verified:true},
-  {user:'televisadigital',name:'Televisa Digital',followers:'0',posts:'0',following:'0',verified:true},
+  {user:'televisa.presenta',name:'Televisa Presenta',followers:'0',posts:'0',following:'0',verified:true},
   {user:'joscanela',name:'Jos Canela',followers:'0',posts:'0',following:'0',verified:true, closeFriend:true, hasStory:true},
   {user:'jimenagallegotv',name:'Jimena Gállego',followers:'0',posts:'0',following:'0',verified:true},
   {user:'elmalilla_',name:'MALI EL MALILLAA!!🇲🇽',followers:'0',posts:'0',following:'0',verified:true, closeFriend:true, hasStory:true},
@@ -558,7 +558,7 @@ function loadClients(seed=CLIENTS_SEED){
   try{
     const raw=localStorage.getItem(LST_CLIENTS);
     if(!raw) return [...seed];
-    const arr=JSON.parse(raw);
+    const arr=JSON.parse(raw).map(c=>c.user==='televisadigital'?{...c,user:'televisa.presenta',name:'Televisa Presenta'}:c);
     const map=new Map(arr.map(c=>[c.user,c]));
     seed.forEach(c=>{ if(!map.has(c.user)) map.set(c.user,c); });
     return Array.from(map.values());

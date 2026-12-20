@@ -60,12 +60,40 @@ function publicService(s, p, admin) {
   return out;
 }
 
-/* Clientes existentes: perfil público real de Instagram, con caché KV 15 min. Sin inventar: si IG limita, se devuelve vacío y el frontend conserva el último dato real guardado. */
-async function igProfile(env, username) {
-  const u = String(username || '').trim().replace(/^@/, '').toLowerCase();
-  if (!/^[a-z0-9._]{1,30}$/.test(u)) return null;
-  const cacheKey = 'ig-profile:' + u;
-  if (env.KRAVE_SMM) { const hit = await env.KRAVE_SMM.get(cacheKey, 'json').catch(() => null); if (hit) return hit; }
+/* Clientes existentes: perfil público real de Instagram, caché KV 15 min.
+   Ruta 1: HTML público del perfil (conteos exactos embebidos + meta og).
+   Ruta 2: web_profile_info. Sin inventar: si IG limita, vacío y el frontend
+   conserva el último dato real guardado. */
+const IG_ALIAS = { televisadigital: 'televisa.presenta' }; // Televisa Digital -> Televisa Presenta (dic 2025)
+function igUnescape(v){ try{ return JSON.parse('"'+String(v).replace(/"/g,'\\"')+'"'); }catch{ return String(v||''); } }
+function igNum(html, key){ const m = html.match(new RegExp('"'+key+'":(\\d+)')); return m ? Number(m[1]) : null; }
+function igStr(html, key){ const m = html.match(new RegExp('"'+key+'":"((?:[^"\\\\]|\\\\.)*)"')); return m ? igUnescape(m[1]) : ''; }
+function igCompact(v){ if(!v) return null; const m=String(v).replace(/,/g,'').match(/^([\d.]+)([KM])?$/i); if(!m) return null; return Math.round(parseFloat(m[1])*(m[2]?(m[2].toUpperCase()==='M'?1e6:1e3):1)); }
+async function igFromHtml(u){
+  const r = await fetch('https://www.instagram.com/'+encodeURIComponent(u)+'/', {
+    headers: { 'User-Agent':'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Accept':'text/html', 'Accept-Language':'en-US,en;q=0.9' },
+    cf: { cacheTtl: 900, cacheEverything: true }
+  }).catch(()=>null);
+  if(!r || !r.ok) return null;
+  const html = await r.text().catch(()=> '');
+  const followers = igNum(html,'follower_count');
+  const meta = html.match(/content="([\d.,]+[KM]?)\s+(?:Followers|seguidores),\s+([\d.,]+[KM]?)\s+(?:Following|seguidos),\s+([\d.,]+[KM]?)\s+(?:Posts|publicaciones)/);
+  if(followers==null && !meta) return null;
+  const ogImg = html.match(/property="og:image" content="([^"]+)"/);
+  return {
+    username: u,
+    full_name: igStr(html,'full_name'),
+    follower_count: followers!=null ? followers : igCompact(meta[1]),
+    following_count: igNum(html,'following_count') ?? (meta ? igCompact(meta[2]) : null),
+    media_count: igNum(html,'media_count') ?? (meta ? igCompact(meta[3]) : null),
+    biography: igStr(html,'biography'),
+    is_verified: /"is_verified":true/.test(html),
+    is_private: /"is_private":true/.test(html),
+    profile_pic_url: igStr(html,'profile_pic_url') || (ogImg ? ogImg[1].replace(/&amp;/g,'&') : ''),
+    updatedAt: new Date().toISOString(), source: 'instagram-html'
+  };
+}
+async function igFromApi(u){
   const r = await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username=' + encodeURIComponent(u), {
     headers: { 'x-ig-app-id': '936619743392459', 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15', 'Accept': 'application/json' },
     cf: { cacheTtl: 900, cacheEverything: true }
@@ -74,7 +102,7 @@ async function igProfile(env, username) {
   const d = await r.json().catch(() => null);
   const user = d && d.data && d.data.user;
   if (!user) return null;
-  const out = {
+  return {
     username: user.username || u,
     full_name: user.full_name || '',
     follower_count: user.edge_followed_by ? user.edge_followed_by.count : null,
@@ -86,6 +114,15 @@ async function igProfile(env, username) {
     profile_pic_url: user.profile_pic_url_hd || user.profile_pic_url || '',
     updatedAt: new Date().toISOString(), source: 'instagram-public'
   };
+}
+async function igProfile(env, username) {
+  const raw = String(username || '').trim().replace(/^@/, '').toLowerCase();
+  const u = IG_ALIAS[raw] || raw;
+  if (!/^[a-z0-9._]{1,30}$/.test(u)) return null;
+  const cacheKey = 'ig-profile:' + u;
+  if (env.KRAVE_SMM) { const hit = await env.KRAVE_SMM.get(cacheKey, 'json').catch(() => null); if (hit) return hit; }
+  const out = await igFromHtml(u) || await igFromApi(u);
+  if (!out) return null;
   if (env.KRAVE_SMM) await env.KRAVE_SMM.put(cacheKey, JSON.stringify(out), { expirationTtl: 900 }).catch(() => {});
   return out;
 }
@@ -93,7 +130,7 @@ async function clientsRefresh(env, users) {
   const list = [...new Set((Array.isArray(users) ? users : []).map(x => String(x || '').trim().replace(/^@/, '').toLowerCase()).filter(Boolean))].slice(0, 30);
   const usuarios = {}; let i = 0;
   async function worker() { while (i < list.length) { const u = list[i++]; const info = await igProfile(env, u); if (info) usuarios[u] = info; } }
-  await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(3, list.length) }, worker));
   return { usuarios, total: list.length, updated: Object.keys(usuarios).length, updatedAt: new Date().toISOString() };
 }
 export default {
