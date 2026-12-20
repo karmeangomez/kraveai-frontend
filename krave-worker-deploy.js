@@ -558,12 +558,12 @@ async function refundOrderCoins(env,o,amountCents,note,ref){
 const b64uBytes=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const bytesB64u=s=>Uint8Array.from(atob(String(s).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
 const normUsername=v=>String(v||'').trim().toLowerCase().replace(/^@/,'');
-async function hashPassword(password,saltB64,iterations=120000){
+async function hashPassword(password,saltB64,iterations=100000){
  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(password)),'PBKDF2',false,['deriveBits']);
  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytesB64u(saltB64),iterations},key,256);
  return b64uBytes(bits);
 }
-async function makePassword(password){const salt=b64uBytes(crypto.getRandomValues(new Uint8Array(16)));return{salt,iterations:120000,hash:await hashPassword(password,salt,120000)};}
+async function makePassword(password){const salt=b64uBytes(crypto.getRandomValues(new Uint8Array(16)));return{salt,iterations:100000,hash:await hashPassword(password,salt,100000)};}
 function publicUser(u){return u?{username:u.username,name:u.name||u.username,active:u.active!==false,createdAt:u.createdAt,lastLoginAt:u.lastLoginAt||null}:null;}
 async function getUser(env,username){return env.KRAVE_SMM?await env.KRAVE_SMM.get('user:'+username,'json').catch(()=>null):null;}
 async function saveUser(env,u){await env.KRAVE_SMM.put('user:'+u.username,JSON.stringify(u));const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];if(!idx.includes(u.username)){idx.push(u.username);await env.KRAVE_SMM.put('users-index',JSON.stringify(idx.slice(0,500)));}}
@@ -602,7 +602,7 @@ export default {
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Cuentas no configuradas'});
         const username=normUsername(input.username),u=await getUser(env,username);
         if(!u||u.active===false||!u.password)return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
-        const hash=await hashPassword(String(input.password||''),u.password.salt,u.password.iterations||120000);
+        const hash=await hashPassword(String(input.password||''),u.password.salt,Math.min(u.password.iterations||100000,100000));
         if(!await timingSafe(hash,u.password.hash))return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
         u.lastLoginAt=new Date().toISOString();await saveUser(env,u);
         const session=await createUserSession(env,u);return json(env,req,200,{ok:true,user:publicUser(u),sessionToken:session.token,expiresAt:session.expiresAt});
