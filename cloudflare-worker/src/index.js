@@ -10,7 +10,7 @@ function cors(env, req) {
   return {
     'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0],
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, x-krave-admin',
+    'Access-Control-Allow-Headers': 'Content-Type, x-krave-admin, x-krave-user',
     'Vary': 'Origin'
   };
 }
@@ -84,7 +84,12 @@ function enrichStats(services){
   const fastest=[...list].filter(s=>s._stats.speedMax).sort((a,b)=>b._stats.speedMax-a._stats.speedMax||b._stats.score-a._stats.score)[0];
   const cheapest=[...list].filter(s=>s._rate>0).sort((a,b)=>a._rate-b._rate||b._stats.score-a._stats.score)[0];
   const value=[...list].filter(s=>s._rate>0&&s._stats.speedMax).sort((a,b)=>(b._stats.speedMax/b._rate)-(a._stats.speedMax/a._rate))[0];
-  for(const s of list)s._stats.badges=[...(s===best?['best']:[]),...(s===fastest?['fastest']:[]),...(s===cheapest?['cheapest']:[]),...(s===value?['value']:[])];
+  /* Recomendado automático para Karmean: costo bajo + velocidad + refill.
+     Se calcula con costo proveedor (oculto) para que el ancla IG sea el preseleccionado. */
+  const logNorm=(v,arr,inv=false)=>{if(!v||!arr.length)return .25;const lo=Math.log(Math.min(...arr)),hi=Math.log(Math.max(...arr));const x=hi>lo?(Math.log(v)-lo)/(hi-lo):1;return inv?1-x:x;};
+  for(const s of list){const x=s._stats;x.convenience=Math.round((35*logNorm(s._rate,rates,true)+30*logNorm(x.speedMax,speeds)+(x.lifetime?20:s.refill?16:0)+(x.nonDrop?7:0)+(x.startHours===0?5:x.startHours!=null?2:1)+(s.cancel?3:0))*10)/10;}
+  const recommended=[...list].filter(s=>s._rate>0).sort((a,b)=>(b._stats.convenience||0)-(a._stats.convenience||0)||b._stats.score-a._stats.score)[0];
+  for(const s of list)s._stats.badges=[...(s===recommended?['recommended']:[]),...(s===best?['best']:[]),...(s===fastest?['fastest']:[]),...(s===cheapest?['cheapest']:[]),...(s===value?['value']:[])];
  }
  return services;
 }
@@ -105,7 +110,7 @@ function mergePricing(saved){const c={...PRICING_DEFAULT,...(saved||{}),floors:{
 function roundPremium(v){if(!(v>0))return 0;const step=v<100?1:v<500?5:v<2000?10:50;return Math.ceil(v/step)*step;}
 function applyPricing(services,cfg){
  cfg=mergePricing(cfg);
- const anchor=services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('best')&&s._rate>0)
+ const anchor=services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('recommended')&&s._rate>0)||services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('best')&&s._rate>0)
   ||services.filter(s=>s.network==='instagram'&&s.type==='followers'&&s._rate>0).sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||0))[0];
  const anchorRate=anchor?._rate||4.224,anchorScore=anchor?._stats?.score||72;
  const qBase=.82+.36*(anchorScore/100);
@@ -118,6 +123,7 @@ function applyPricing(services,cfg){
   s._autoPrice=roundPremium(Math.max(raw,floor,safe));
   s._minSafePrice=Math.ceil(safe*100)/100;
  }
+ if(anchor&&anchor._minSafePrice<=cfg.anchorMXN)anchor._autoPrice=cfg.anchorMXN; /* IG Seguidores recomendado: $200/1,000 exacto */
  return cfg;
 }
 function effectivePrice(s,p){
@@ -132,7 +138,7 @@ function refreshPriceBadges(services,p){
   const priced=list.filter(s=>effectivePrice(s,p).enabled);
   const cheapest=[...priced].sort((a,b)=>effectivePrice(a,p).price-effectivePrice(b,p).price||(b._stats?.score||0)-(a._stats?.score||0))[0];
   const value=[...priced].filter(s=>s._stats?.speedMax).sort((a,b)=>(b._stats.speedMax/effectivePrice(b,p).price)-(a._stats.speedMax/effectivePrice(a,p).price))[0];
-  for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>x!=='cheapest'&&x!=='value'));
+  for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value'].includes(x)));
    if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
  }
 }
@@ -231,6 +237,24 @@ function payCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8A
 async function getPayment(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('payment:'+code,'json').catch(()=>null):null;}
 async function savePayment(env,pay){await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
 function publicPayment(pay){const{receipt,...rest}=pay;return{...rest,hasReceipt:!!receipt};}
+
+/* Cuentas creadas por Admin: usuario + contraseña con PBKDF2 y sesión revocable.
+   El cliente nunca ve costo proveedor ni funciones Admin. */
+const b64uBytes=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const bytesB64u=s=>Uint8Array.from(atob(String(s).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const normUsername=v=>String(v||'').trim().toLowerCase().replace(/^@/,'');
+async function hashPassword(password,saltB64,iterations=120000){
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(password)),'PBKDF2',false,['deriveBits']);
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytesB64u(saltB64),iterations},key,256);
+ return b64uBytes(bits);
+}
+async function makePassword(password){const salt=b64uBytes(crypto.getRandomValues(new Uint8Array(16)));return{salt,iterations:120000,hash:await hashPassword(password,salt,120000)};}
+function publicUser(u){return u?{username:u.username,name:u.name||u.username,active:u.active!==false,createdAt:u.createdAt,lastLoginAt:u.lastLoginAt||null}:null;}
+async function getUser(env,username){return env.KRAVE_SMM?await env.KRAVE_SMM.get('user:'+username,'json').catch(()=>null):null;}
+async function saveUser(env,u){await env.KRAVE_SMM.put('user:'+u.username,JSON.stringify(u));const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];if(!idx.includes(u.username)){idx.push(u.username);await env.KRAVE_SMM.put('users-index',JSON.stringify(idx.slice(0,500)));}}
+async function sessionHash(token){return b64uBytes(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(token||''))));}
+async function createUserSession(env,u){const token=b64uBytes(crypto.getRandomValues(new Uint8Array(32)));const expiresAt=new Date(Date.now()+30*86400000).toISOString();await env.KRAVE_SMM.put('session:'+await sessionHash(token),JSON.stringify({username:u.username,expiresAt}),{expirationTtl:30*86400});return{token,expiresAt};}
+async function sessionUser(env,req){const token=String(req.headers.get('x-krave-user')||'').trim();if(!token||!env.KRAVE_SMM)return null;const s=await env.KRAVE_SMM.get('session:'+await sessionHash(token),'json').catch(()=>null);if(!s||Date.parse(s.expiresAt)<Date.now())return null;const u=await getUser(env,s.username);return u&&u.active!==false?u:null;}
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -241,6 +265,35 @@ export default {
     const admin = await timingSafe(String(req.headers.get('x-krave-admin')||'').trim(), String(env.KRAVE_ADMIN_TOKEN||'').trim());
     try {
       if (action === 'auth') { if (!admin) return json(env, req, 401, { error:'Contraseña Admin incorrecta' }); return json(env, req, 200, { ok:true, admin:true }); }
+      if(action==='admin-create-user'||action==='admin-list-users'||action==='admin-update-user'){
+        if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'Falta KV KRAVE_SMM'});
+        if(action==='admin-list-users'){const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];const users=[];for(const name of idx){const u=await getUser(env,name);if(u)users.push(publicUser(u));}return json(env,req,200,{users});}
+        const username=normUsername(input.username);if(!/^[a-z0-9._-]{3,32}$/.test(username)||username==='admin')return json(env,req,400,{error:'Usuario inválido: 3 a 32 letras, números, punto, guión o _'});
+        let u=await getUser(env,username);
+        if(action==='admin-create-user'){
+          if(u)return json(env,req,409,{error:'Ese usuario ya existe'});
+          const password=String(input.password||'');if(password.length<6)return json(env,req,400,{error:'La contraseña debe tener mínimo 6 caracteres'});
+          u={username,name:String(input.name||username).trim().slice(0,80)||username,active:true,createdAt:new Date().toISOString(),password:await makePassword(password)};
+          await saveUser(env,u);return json(env,req,200,{ok:true,user:publicUser(u)});
+        }
+        if(!u)return json(env,req,404,{error:'Usuario no existe'});
+        if(input.delete){await env.KRAVE_SMM.delete('user:'+username);const idx=(await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[]).filter(x=>x!==username);await env.KRAVE_SMM.put('users-index',JSON.stringify(idx));return json(env,req,200,{ok:true,deleted:username});}
+        if(input.name!=null)u.name=String(input.name).trim().slice(0,80)||username;
+        if(input.active!=null)u.active=!!input.active;
+        if(input.password){const password=String(input.password);if(password.length<6)return json(env,req,400,{error:'La contraseña debe tener mínimo 6 caracteres'});u.password=await makePassword(password);}
+        u.updatedAt=new Date().toISOString();await saveUser(env,u);return json(env,req,200,{ok:true,user:publicUser(u)});
+      }
+      if(action==='user-login'){
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Cuentas no configuradas'});
+        const username=normUsername(input.username),u=await getUser(env,username);
+        if(!u||u.active===false||!u.password)return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
+        const hash=await hashPassword(String(input.password||''),u.password.salt,u.password.iterations||120000);
+        if(!await timingSafe(hash,u.password.hash))return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
+        u.lastLoginAt=new Date().toISOString();await saveUser(env,u);
+        const session=await createUserSession(env,u);return json(env,req,200,{ok:true,user:publicUser(u),sessionToken:session.token,expiresAt:session.expiresAt});
+      }
+      if(action==='user-me'){const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});return json(env,req,200,{ok:true,user:publicUser(u)});}
+      if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
       if (action === 'catalog') {
         const [services, p, pcfg] = await Promise.all([catalog(env, !!input.refresh && admin), prices(env), pricingConfig(env)]); applyPricing(services, pcfg); refreshPriceBadges(services, p);
@@ -259,13 +312,15 @@ export default {
       if(action==='payment-config'){return json(env,req,200,await paymentConfig(env));}
       if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const cfg={bank:String(input.bank||'').slice(0,80),holder:String(input.holder||'').slice(0,120),clabe:String(input.clabe||'').replace(/\D/g,'').slice(0,18),account:String(input.account||'').replace(/[^\d-]/g,'').slice(0,30)};if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));return json(env,req,200,{ok:true,...cfg});}
       if(action==='create-payment'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para pedir'});
         const services=await catalog(env),svc=services.find(s=>s.id===Number(input.service));if(!svc)return json(env,req,400,{error:'Servicio no existe'});
         const p=await prices(env);applyPricing(services,await pricingConfig(env));const sale=effectivePrice(svc,p);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});if(sale.price<svc._minSafePrice)return json(env,req,409,{error:'Precio bajo costo seguro: no se cobra para no perder'}); // cargo = precio premium, jamás costo API
         const quantity=Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
         let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
         const cfg=await paymentConfig(env);if(!cfg.clabe&&!cfg.account)return json(env,req,409,{error:'Admin aún no configuró la cuenta bancaria'});
         let code=payCode();while(await getPayment(env,code))code=payCode();
-        const pay={code,service:svc.id,serviceName:svc.name,link:u.toString(),quantity,amountMXN:+(sale.price*quantity/1000).toFixed(2),concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+        const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:svc.name,link:u.toString(),quantity,amountMXN:+(sale.price*quantity/1000).toFixed(2),concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
         await savePayment(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay),bank:cfg,instructions:`Transfiere exactamente $${pay.amountMXN.toFixed(2)} MXN y pon como concepto ${code}`});
       }
       if(action==='upload-receipt'){const code=String(input.code||'').toUpperCase(),pay=await getPayment(env,code);if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});

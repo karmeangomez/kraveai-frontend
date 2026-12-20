@@ -56,13 +56,19 @@ document.body.insertAdjacentHTML('beforeend',`
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
  <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
+ <div class="pricing-config krave-accounts"><b>👤 Cuentas de usuario</b><small>Crea la cuenta y dale usuario y contraseña. Entra en “Mi cuenta”; no ve costos ni ajustes Admin.</small>
+ <label>Nombre<input class="input" id="newUserName" placeholder="Nombre del cliente" autocomplete="off"></label>
+ <label>Usuario<input class="input" id="newUsername" placeholder="usuario" autocapitalize="none" autocomplete="off"></label>
+ <label>Contraseña<input class="input" id="newUserPassword" type="text" placeholder="Mínimo 6 caracteres" autocomplete="off"></label>
+ <button class="krave-primary" id="createUserBtn" type="button">Crear cuenta</button>
+ <div id="adminUsersList" class="krave-users-list"><small>Cargando cuentas…</small></div></div>
  </section></div>
 <div class="sheet-backdrop" id="profileSheet" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
  <section class="krave-sheet krave-profile-sheet">
-  <div class="sheet-head"><div><h2 id="profileTitle">Admin</h2><p>Tu perfil y ajustes de KraveAI.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
+  <div class="sheet-head"><div><h2 id="profileTitle">Admin</h2><p id="profileSubtitle">Tu perfil y ajustes de KraveAI.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
   <div class="krave-profile-hero">
     <div class="krave-profile-mascot" id="profileMascot" aria-hidden="true"></div>
-    <div><b>Admin</b><small id="profileMascotName">Tu mascota</small></div>
+    <div><b id="profileName">Admin</b><small id="profileMascotName">Tu mascota</small></div>
     <button type="button" class="krave-profile-change" data-profile="mascot">Cambiar</button>
   </div>
   <div class="krave-setting-block">
@@ -77,16 +83,26 @@ document.body.insertAdjacentHTML('beforeend',`
   <div class="krave-settings-list">
     <button type="button" data-profile="mascot"><span>🐾</span><b>Tu mascota</b><small>Especie, ropa y accesorio</small><i>›</i></button>
     <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
-    <button type="button" data-profile="admin"><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
-    <button type="button" data-profile="clients"><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
-    <button type="button" data-profile="sync"><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios SMM en vivo</small><i>›</i></button>
+    <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
+    <button type="button" data-profile="clients" data-admin-only><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
+    <button type="button" data-profile="sync" data-admin-only><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios SMM en vivo</small><i>›</i></button>
   </div>
   <button type="button" class="krave-logout" data-profile="logout">Cerrar sesión</button>
  </section></div>`);
 function openSheet(id){$('#'+id).classList.add('open');document.body.style.overflow='hidden';}
 function closeSheets(){$$('.sheet-backdrop').forEach(s=>s.classList.remove('open'));document.body.style.overflow='';}
-window.kraveOpenAdmin=()=>{refreshAdminUI();openSheet('adminSheet');};
+window.kraveOpenAdmin=()=>{if(!sessionStorage.getItem('krave_admin')){if(typeof showToast==='function')showToast('Solo Admin');return;}refreshAdminUI();openSheet('adminSheet');};
+function currentIdentity(){
+  const admin=!!sessionStorage.getItem('krave_admin');
+  let user=null;try{user=JSON.parse(localStorage.getItem('krave_user_profile')||'null');}catch(e){}
+  return{admin,user,name:admin?'Admin':(user?.name||user?.username||'Mi cuenta'),username:user?.username||''};
+}
 function refreshProfile(){
+  const id=currentIdentity();
+  $('#profileTitle').textContent=id.name;
+  $('#profileName').textContent=id.name;
+  $('#profileSubtitle').textContent=id.admin?'Tu perfil y ajustes de KraveAI.':('Cuenta @'+id.username+' creada por Admin.');
+  $$('[data-admin-only]').forEach(b=>b.hidden=!id.admin);
   const src=$('#kraveMascotaPerfil'),dst=$('#profileMascot');
   if(dst&&window.kraveMascota)dst.innerHTML=window.kraveMascota.figura(window.kraveMascota.cfg(),'saludando');
   else if(src&&dst)dst.innerHTML=src.innerHTML;
@@ -97,8 +113,13 @@ function refreshProfile(){
 }
 function openProfile(){refreshProfile();openSheet('profileSheet');}
 window.kraveOpenProfile=openProfile;
-function kraveLogout(){
-  if(!confirm('¿Cerrar sesión de Admin?'))return;
+window.kraveProfileChanged=function(){refreshProfile();refreshAdminUI();const id=currentIdentity();const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;};
+async function kraveLogout(){
+  const id=currentIdentity();
+  if(!confirm('¿Cerrar sesión de '+id.name+'?'))return;
+  const userSession=localStorage.getItem('krave_user_session')||'';
+  if(userSession)fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'user-logout'})}).catch(()=>{});
+  localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');
   sessionStorage.removeItem('krave_admin');
   if(window.kraveClearDirectSession)window.kraveClearDirectSession();
   closeSheets();
@@ -108,7 +129,8 @@ function kraveLogout(){
   if(error)error.style.display='none';
   document.body.classList.add('locked');
   const faceBtn=document.getElementById('faceLoginBtn'),passWrap=document.getElementById('passwordWrap'),usePass=document.getElementById('usePasswordBtn'),note=document.getElementById('faceNote');
-  if(faceBtn&&!faceBtn.hidden){if(passWrap)passWrap.hidden=true;if(usePass)usePass.hidden=false;if(note)note.textContent='Toca para entrar con tu rostro o huella.';}
+  if(window.kraveSetLoginMode)window.kraveSetLoginMode(id.admin?'admin':'user');
+  else if(faceBtn&&!faceBtn.hidden){if(passWrap)passWrap.hidden=true;if(usePass)usePass.hidden=false;if(note)note.textContent='Toca para entrar con tu rostro o huella.';}
   if(modal)modal.classList.add('show');
   refreshAdminUI();
   if(typeof showToast==='function')showToast('Sesión cerrada');
@@ -252,11 +274,20 @@ async function adminApi(action,token,body={}){
   const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action,...body})});
   const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||'Error '+r.status); return d;
 }
+async function refreshUsers(){
+  const token=sessionStorage.getItem('krave_admin')||'',box=$('#adminUsersList');if(!token||!box)return;
+  try{const d=await adminApi('admin-list-users',token);
+   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));box.innerHTML=d.users.length?d.users.map(u=>`<div class="krave-user-row"><span><b>${esc(u.name)}</b><small>@${esc(u.username)} · ${u.active?'Activa':'Desactivada'}</small></span><button type="button" data-user-toggle="${u.username}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-reset="${u.username}">Clave</button><button type="button" data-user-delete="${u.username}">Borrar</button></div>`).join(''):'<small>Aún no hay cuentas creadas.</small>';
+   box.querySelectorAll('[data-user-toggle]').forEach(b=>b.onclick=async()=>{await adminApi('admin-update-user',token,{username:b.dataset.userToggle,active:b.dataset.active==='1'});refreshUsers();});
+   box.querySelectorAll('[data-user-reset]').forEach(b=>b.onclick=async()=>{const password=prompt('Nueva contraseña para @'+b.dataset.userReset+' (mínimo 6)');if(!password)return;try{await adminApi('admin-update-user',token,{username:b.dataset.userReset,password});showToast('🔐 Contraseña actualizada');}catch(e){showToast('❌ '+e.message);}});
+   box.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Borrar la cuenta @'+b.dataset.userDelete+'?'))return;await adminApi('admin-update-user',token,{username:b.dataset.userDelete,delete:true});refreshUsers();});
+  }catch(e){box.innerHTML='<small>No se pudieron cargar las cuentas.</small>';}
+}
 function refreshAdminUI(){
   const token=sessionStorage.getItem('krave_admin')||'';
   const m=$('#metricAdmin'); if(m)m.textContent=token?'Activo ✓':'—';
   if(token){adminApi('pricing-config',token).then(c=>{if($('#priceAnchor'))$('#priceAnchor').value=c.anchorMXN;if($('#priceFx'))$('#priceFx').value=c.fxMXN;if($('#priceMargin'))$('#priceMargin').value=c.minMargin;}).catch(()=>{});adminApi('balance',token).then(d=>{$('#adminBalance').textContent='$'+Number(d.balance).toFixed(2)+' '+(d.currency||'USD');})
-    .catch(()=>{$('#adminBalance').textContent='Revisar conexión';});}
+    .catch(()=>{$('#adminBalance').textContent='Revisar conexión';});refreshUsers();}
 }
 $('#adminPrices').addEventListener('click',()=>{closeSheets();if(window.openSmmCatalog)window.openSmmCatalog(null,'');});
 $('#adminClients')?.addEventListener('click',()=>{closeSheets();if(typeof showView==='function')showView('clients');});
@@ -270,6 +301,12 @@ $('#priceCfgSave')?.addEventListener('click',async()=>{
   try{await adminApi('set-pricing-config',token,{anchorMXN:Number($('#priceAnchor').value),fxMXN:Number($('#priceFx').value),minMargin:Number($('#priceMargin').value)});
    if(typeof showToast==='function')showToast('💰 Precios automáticos guardados');}
   catch(e){if(typeof showToast==='function')showToast('❌ '+e.message);}
+});
+$('#createUserBtn')?.addEventListener('click',async()=>{
+  const token=sessionStorage.getItem('krave_admin')||'';
+  try{const d=await adminApi('admin-create-user',token,{name:$('#newUserName').value,username:$('#newUsername').value,password:$('#newUserPassword').value});
+   showToast('✅ Cuenta creada: @'+d.user.username);$('#newUserName').value='';$('#newUsername').value='';$('#newUserPassword').value='';refreshUsers();}
+  catch(e){showToast('❌ '+e.message);}
 });
 refreshAdminUI();
 })();

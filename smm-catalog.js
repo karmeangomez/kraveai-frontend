@@ -2,9 +2,9 @@
 (function(){
 const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={'Me gusta':'likes',Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Vistas Shorts':'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares',Republicaciones:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Vistas en vivo':'live','Live Views':'live','Chat en vivo':'live',Chatters:'live','Oyentes mensuales':'views'};
-let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:false,admin:sessionStorage.getItem('krave_admin')||''};
+let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(action,body={}){const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Error '+r.status);return d;}
+async function api(action,body={}){const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Error '+r.status);return d;}
 function money(v){return v==null?'Precio a consultar':'$'+Number(v).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})+' MXN / 1,000';}
 
 /* Todo lo del proveedor se muestra en español y resumido: nunca el nombre largo original. */
@@ -72,20 +72,24 @@ function fallbackStats(list){
  list.forEach(s=>{if(!s.stats)s.stats=parse(s);});
  const groups={};list.forEach(s=>{(groups[s.network+'|'+s.type]??=[]).push(s);});
  Object.values(groups).forEach(g=>{const best=[...g].sort((a,b)=>b.stats.score-a.stats.score)[0],fast=[...g].filter(s=>s.stats.speedMax).sort((a,b)=>b.stats.speedMax-a.stats.speedMax)[0],cheap=[...g].filter(s=>s.salePricePer1000!=null).sort((a,b)=>a.salePricePer1000-b.salePricePer1000)[0],value=[...g].filter(s=>s.salePricePer1000&&s.stats.speedMax).sort((a,b)=>(b.stats.speedMax/b.salePricePer1000)-(a.stats.speedMax/a.salePricePer1000))[0];
-  g.forEach(s=>{const b=new Set(s.stats.badges||[]);if(s===best)b.add('best');if(s===fast)b.add('fastest');if(s===cheap)b.add('cheapest');if(s===value)b.add('value');s.stats.badges=[...b];});});
+  const priced=g.filter(s=>s.salePricePer1000>0),prices=priced.map(s=>s.salePricePer1000),speeds=priced.map(s=>s.stats.speedMax).filter(Boolean);
+  const logNorm=(v,arr,inv=false)=>{if(!v||!arr.length)return .25;const lo=Math.log(Math.min(...arr)),hi=Math.log(Math.max(...arr));const x=hi>lo?(Math.log(v)-lo)/(hi-lo):1;return inv?1-x:x;};
+  priced.forEach(s=>{const x=s.stats;x.convenience=Math.round((35*logNorm(s.salePricePer1000,prices,true)+30*logNorm(x.speedMax,speeds)+(x.lifetime?20:s.refill?16:0)+(x.nonDrop?7:0)+(x.startHours===0?5:x.startHours!=null?2:1)+(s.cancel?3:0))*10)/10;});
+  const recommended=g.find(s=>s.stats.badges?.includes('recommended'))||[...priced].sort((a,b)=>(b.stats.convenience||0)-(a.stats.convenience||0)||b.stats.score-a.stats.score)[0];
+  g.forEach(s=>{const b=new Set((s.stats.badges||[]).filter(x=>x!=='recommended'));if(s===best)b.add('best');if(s===fast)b.add('fastest');if(s===cheap)b.add('cheapest');if(s===value)b.add('value');if(s===recommended)b.add('recommended');s.stats.badges=[...b];});});
  return list;
 }
 async function load(){
  const box=document.getElementById('smmResults'); if(box&&!state.services.length)box.innerHTML='<div class="smm-easy"><div class="muted">Cargando servicios…</div></div>';
  try{
-  if(state.services.length&&state.cachedAdmin===state.admin){
+  if(state.services.length&&state.cachedAdmin===state.admin&&state.cachedUser===state.user){
    const groups=serviceGroups();
    if(!groups.some(g=>g.key===state.group)){
     const preferred=state.network?groups.find(g=>g.network===state.network&&g.type==='followers')||groups.find(g=>g.network===state.network):groups.find(g=>g.key==='instagram|followers');
     state.group=(preferred||groups[0])?.key||'';
    }
    const opts=groupServices(state.group);
-   const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
+   const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
    if(!opts.some(x=>x.id===state.selected)){state.selected=best?.id??null;state.quantity=best?.min??null;}
    render();return;
   }
@@ -97,7 +101,7 @@ async function load(){
    total=d.total;categories=d.categories||categories;all=all.concat(d.services||[]);offset=all.length;
    if(!d.services?.length)break;
   }
-  state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all).map(remapNetwork);state.cachedAdmin=state.admin;
+  state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all).map(remapNetwork);state.cachedAdmin=state.admin;state.cachedUser=state.user;
   const groups=serviceGroups();
   if(state.q){
    const q=fold(state.q);
@@ -109,7 +113,7 @@ async function load(){
    state.group=(preferred||groups[0])?.key||'';
   }
   const opts=groupServices(state.group);
-  const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
+  const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
   if(!opts.some(x=>x.id===state.selected)){state.selected=best?.id??null;state.quantity=best?.min??null;}
   const sub=document.getElementById('networkSub');if(sub)sub.textContent='Una sola sección · elige y envía';
   render();
@@ -140,21 +144,22 @@ function matchesQ(s){
  const q=fold(state.q).trim();if(!q)return true;
  return fold(`${s.id} ${groupLabel(s.network,s.type)} ${shortName(s)} ${categoryLabel(s.category)}`).includes(q);
 }
-const PINNED_ORDER=['best','cheapest','fastest','value'];
+const PINNED_ORDER=['recommended','cheapest','fastest','value','best'];
 function pinnedRank(s){const b=s.stats?.badges||[];const ranks=PINNED_ORDER.map((x,i)=>b.includes(x)?i:99);return Math.min(...ranks);}
 function groupServices(key){
  return state.services.filter(s=>`${s.network}|${s.type}`===key&&matchesQ(s))
   .sort((a,b)=>(pinnedRank(a)-pinnedRank(b))||((b.stats?.score||0)-(a.stats?.score||0))||((b.stats?.speedMax||0)-(a.stats?.speedMax||0)));
 }
-function badgeHtml(s){const b=s.stats?.badges||[];return `${b.includes('best')?'<span class="smm-badge best">★ Mejor opción</span>':''}${b.includes('cheapest')?'<span class="smm-badge cheap">💲 Más barato</span>':''}${b.includes('fastest')?'<span class="smm-badge fast">⚡ Más rápido</span>':''}${b.includes('value')?'<span class="smm-badge value">⚖ Barato y veloz</span>':''}`;}
+function badgeHtml(s){const b=s.stats?.badges||[];return `${b.includes('recommended')?'<span class="smm-badge best">★ Recomendado</span>':''}${b.includes('best')?'<span class="smm-badge best">★ Mejor opción</span>':''}${b.includes('cheapest')?'<span class="smm-badge cheap">💲 Más barato</span>':''}${b.includes('fastest')?'<span class="smm-badge fast">⚡ Más rápido</span>':''}${b.includes('value')?'<span class="smm-badge value">⚖ Barato y veloz</span>':''}`;}
 function statsHtml(s){const x=s.stats||{};const st=stabilityOf(s);return `<div class="smm-stats"><span>⚡ ${esc(x.speedLabel&&!/según panel/.test(x.speedLabel)?x.speedLabel:'Velocidad no indicada')}</span><span>◷ ${esc(x.startLabel&&!/según panel/.test(x.startLabel)?x.startLabel:'Inicio no indicado')}</span><span>♻ ${esc(guaranteeOf(s))}</span>${st?`<span>✓ ${esc(st)}</span>`:''}${x.score?`<span class="smm-score">Índice Krave ${x.score}/100${x.rank?` · #${x.rank} de ${x.groupTotal}`:''}</span>`:''}</div>`;}
-function serviceLabel(s){const b=s.stats?.badges||[];const icons=(b.includes('best')?'★ ':'')+(b.includes('cheapest')?'💲 ':'')+(b.includes('fastest')?'⚡ ':'')+(b.includes('value')?'⚖ ':'');const sp=s.stats?.speedLabel&&!/no indicada|según panel/.test(s.stats.speedLabel)?' · '+s.stats.speedLabel:'';return `${icons}${s.id} · ${shortName(s)}${sp} · ${guaranteeOf(s)} · ${s.salePricePer1000==null?'Precio a consultar':'$'+Number(s.salePricePer1000).toFixed(2)+' MXN'}`;}
+function serviceLabel(s){const b=s.stats?.badges||[];const icons=(b.includes('recommended')||b.includes('best')?'★ ':'')+(b.includes('cheapest')?'💲 ':'')+(b.includes('fastest')?'⚡ ':'')+(b.includes('value')?'⚖ ':'');const sp=s.stats?.speedLabel&&!/no indicada|según panel/.test(s.stats.speedLabel)?' · '+s.stats.speedLabel:'';return `${icons}${s.id} · ${shortName(s)}${sp} · ${guaranteeOf(s)} · ${s.salePricePer1000==null?'Precio a consultar':'$'+Number(s.salePricePer1000).toFixed(2)+' MXN'}`;}
 function avgTime(s,qty){const x=s.stats||{};if(!x.speedMax)return x.startLabel&&!/según panel/.test(x.startLabel)?x.startLabel:'No indicado';const hours=(Number(qty||0)/x.speedMax)*24+(x.startHours||0);if(hours<1)return Math.max(1,Math.round(hours*60))+' minutos';if(hours<48)return (Math.round(hours*10)/10).toLocaleString('es-MX')+' horas';return (Math.round(hours/24*10)/10).toLocaleString('es-MX')+' días';}
 function categoryOptions(){const net=(state.network||'').toLowerCase();const syn={instagram:['instagram','ig'],tiktok:['tiktok','tk'],youtube:['youtube','yt'],facebook:['facebook','fb'],x:['twitter','x -','(x)'],threads:['threads'],telegram:['telegram','tg'],spotify:['spotify'],linkedin:['linkedin'],kick:['kick']}[net];
  let cats=state.categories||[];if(syn)cats=cats.filter(c=>syn.some(k=>c.toLowerCase().includes(k)));if(state.category&&!cats.includes(state.category))cats=[state.category,...cats];
  return `<option value="">Todas las categorías</option>`+cats.map(c=>`<option value="${esc(c)}" ${c===state.category?'selected':''} title="${esc(categoryLabel(c))}">${esc(categoryLabel(c))}</option>`).join('');}
 function optionTitle(s){
  const b=s.stats?.badges||[];
+ if(b.includes('recommended'))return s.refill||s.stats?.lifetime?'★ Recomendado · barato, rápido y con reposición':'★ Recomendado · el que más conviene';
  if(b.includes('best'))return '★ Mejor opción';
  if(b.includes('cheapest'))return '💲 Más barato';
  if(b.includes('fastest'))return '⚡ Más rápido';
@@ -174,7 +179,7 @@ function render(){
  const groups=serviceGroups().filter(g=>!state.q||groupServices(g.key).length);
  if(groups.length&&!groups.some(g=>g.key===state.group))state.group=groups[0].key;
  const options=groupServices(state.group);
- let s=options.find(x=>x.id===state.selected)||options.find(x=>x.stats?.badges?.includes('best'))||options[0];
+ let s=options.find(x=>x.id===state.selected)||options.find(x=>x.stats?.badges?.includes('recommended'))||options.find(x=>x.stats?.badges?.includes('best'))||options[0];
  if(s)state.selected=s.id;
  const qty=state.quantity??s?.min??'';
  const group=groups.find(g=>g.key===state.group);
@@ -183,7 +188,7 @@ function render(){
  box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="Nuevo pedido">
   ${inNetwork?`<div class="smm-context">
     <span class="smm-context-logo"><svg aria-hidden="true"><use href="${NET_ICON[group.network]||''}"></use></svg></span>
-    <span class="smm-context-main"><b>${esc(NET_ES[group.network]||group.network)}</b><small>${options.length.toLocaleString('es-MX')} opciones · mejor preseleccionado</small></span>
+    <span class="smm-context-main"><b>${esc(NET_ES[group.network]||group.network)}</b><small>${options.length.toLocaleString('es-MX')} opciones · recomendado preseleccionado</small></span>
     <button type="button" class="smm-change" id="smmChange">Redes</button>
   </div>
   <label class="smm-field"><span>Servicio</span>
@@ -202,7 +207,7 @@ function render(){
     <span class="smm-chevron">${state.expanded?'⌃':'⌄'}</span>
    </button>
    ${state.expanded?`<div class="smm-options" role="listbox" aria-label="Opciones de ${esc(group?.label||'servicio')}">
-    <div class="smm-options-head">Arriba: mejor · barato · rápido</div>
+    <div class="smm-options-head">Arriba: recomendado · barato · rápido</div>
     ${options.map(x=>`<button type="button" role="option" aria-selected="${x.id===s.id}" class="smm-option ${x.id===s.id?'active':''}" data-service="${x.id}">
       <span class="smm-option-main"><b>${esc(optionTitle(x))}</b><small>${esc(optionMeta(x))}</small></span>
       <span class="smm-check">${x.id===s.id?'✓':''}</span>
@@ -232,7 +237,7 @@ function render(){
    if(exact&&exact.key!==state.group){state.group=exact.key;state.selected=null;}
    else if(groups2.length&&!groups2.some(g=>g.key===state.group)){state.group=groups2[0].key;state.selected=null;}
    const opts=groupServices(state.group);
-   if(!opts.some(x=>x.id===state.selected)){const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];state.selected=best?.id??null;state.quantity=best?.min??null;}
+   if(!opts.some(x=>x.id===state.selected)){const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];state.selected=best?.id??null;state.quantity=best?.min??null;}
    state.expanded=false;render();
    const nq=document.getElementById('smmQ');if(nq){nq.focus();nq.setSelectionRange(nq.value.length,nq.value.length);}
  },300);};
@@ -241,7 +246,7 @@ function render(){
  if(groupEl)groupEl.onchange=e=>{
    state.group=e.target.value;state.q='';state.expanded=false;
    const opts=groupServices(state.group);
-   const best=opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
+   const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];
    state.selected=best?.id??null;state.quantity=best?.min??null;render();
  };
  const change=document.getElementById('smmChange');
@@ -273,26 +278,26 @@ async function openPayments(){const box=document.getElementById('smmResults');if
  const [cfg,d]=await Promise.all([api('payment-config'),api('payments',{includeReceipt:true})]);
  box.innerHTML=`<section class="smm-easy smm-one"><button class="btn" id="payBack">← Volver</button><div><b>🏦 Cuenta para transferencias</b><div class="muted">El cliente verá estos datos y un código único como concepto.</div></div>
  <div class="smm-payform"><label>Banco<input class="input" id="payBank" value="${esc(cfg.bank||'')}"></label><label>Titular<input class="input" id="payHolder" value="${esc(cfg.holder||'')}"></label><label>CLABE 18 dígitos<input class="input" id="payClabe" inputmode="numeric" value="${esc(cfg.clabe||'')}"></label><label>Cuenta (opcional)<input class="input" id="payAccount" value="${esc(cfg.account||'')}"></label><button class="btn primary" id="paySave">Guardar cuenta</button></div>
- <h3>Pagos recibidos</h3>${d.payments.length?d.payments.map(p=>`<div class="smm-payrow"><b>${esc(p.code)} · $${Number(p.amountMXN).toFixed(2)} MXN</b><p>${esc(categoryLabel(p.serviceName))} · ${p.quantity.toLocaleString()} · ${esc(p.link)}<br>Estado: <b>${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[p.status]||p.status)}</b>${p.order?` · Pedido #${p.order}`:''}</p>${p.receipt?`<a class="btn" target="_blank" href="${p.receipt.dataUrl}">Ver comprobante</a>`:''} ${p.status!=='paid'?`<button class="btn primary pay-confirm" data-code="${p.code}">Confirmar pago y crear pedido</button> <button class="btn pay-reject" data-code="${p.code}">Rechazar</button>`:''}</div>`).join(''):'<p class="muted">Aún no hay pagos.</p>'}</section>`;
+ <h3>Pagos recibidos</h3>${d.payments.length?d.payments.map(p=>`<div class="smm-payrow"><b>${esc(p.code)} · $${Number(p.amountMXN).toFixed(2)} MXN</b><p>${p.username?`<b>Cuenta:</b> ${esc(p.accountName||p.username)} (@${esc(p.username)})<br>`:''}${esc(categoryLabel(p.serviceName))} · ${p.quantity.toLocaleString()} · ${esc(p.link)}<br>Estado: <b>${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[p.status]||p.status)}</b>${p.order?` · Pedido #${p.order}`:''}</p>${p.receipt?`<a class="btn" target="_blank" href="${p.receipt.dataUrl}">Ver comprobante</a>`:''} ${p.status!=='paid'?`<button class="btn primary pay-confirm" data-code="${p.code}">Confirmar pago y crear pedido</button> <button class="btn pay-reject" data-code="${p.code}">Rechazar</button>`:''}</div>`).join(''):'<p class="muted">Aún no hay pagos.</p>'}</section>`;
  document.getElementById('payBack').onclick=()=>render();
  document.getElementById('paySave').onclick=async()=>{try{await api('set-payment-config',{bank:payBank.value,holder:payHolder.value,clabe:payClabe.value,account:payAccount.value});showToast('🏦 Cuenta guardada');}catch(e){showToast('❌ '+e.message);}};
  box.querySelectorAll('.pay-confirm').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('confirm-payment',{code:b.dataset.code,createOrder:true});showToast('✅ Pago registrado · Pedido #'+r.payment.order);openPayments();}catch(e){showToast('❌ '+e.message);b.disabled=false;}});
  box.querySelectorAll('.pay-reject').forEach(b=>b.onclick=async()=>{await api('reject-payment',{code:b.dataset.code});openPayments();});
 }
-window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';if(document.getElementById('smmResults'))load();};
+window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';if(document.getElementById('smmResults'))load();};
 window.kraveGroups=async function(){
  state.admin=sessionStorage.getItem('krave_admin')||'';
  if(!state.services.length||state.cachedAdmin!==state.admin)await load();
  return serviceGroups();
 };
 window.openSmmCatalog=function(network,q,group){
- state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:group||'',expanded:false,admin:sessionStorage.getItem('krave_admin')||''};
+ state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:group||'',expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
  netTitle.textContent='Nuevo pedido'+(network?' · '+(NET_ES[network]||network):'');netTitle.dataset.network=network||'';
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
 window.openNetwork=function(key){
  const net=networks.find(x=>x.key===key);if(!net)return;
- state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:false,admin:sessionStorage.getItem('krave_admin')||''};
+ state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
  netTitle.textContent='Nuevo pedido · '+net.name;netTitle.dataset.network=key;
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };

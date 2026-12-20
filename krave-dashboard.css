@@ -411,3 +411,6 @@ html[data-krave-theme="night"] .krave-sidebar .side-note{background:linear-gradi
 .brand .created-by{font-size:.56rem;line-height:1.15;font-weight:800;letter-spacing:.02em;white-space:nowrap;align-self:center;margin-left:.1rem;background:linear-gradient(100deg,#8a6a1f,#d4af37 35%,#fff3b0 50%,#d4af37 65%,#8a6a1f);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 1px 4px rgba(212,175,55,.45));animation:krave-created-shine 3.2s ease-in-out infinite}
 @keyframes krave-created-shine{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
 @media(max-width:380px){.brand .created-by{font-size:.5rem}}
+
+.krave-accounts{margin-top:1rem}.krave-users-list{display:grid;gap:.55rem;margin-top:.7rem}.krave-user-row{display:flex;align-items:center;gap:.45rem;padding:.65rem;border:1px solid var(--line2);border-radius:1rem;background:rgba(255,255,255,.72)}.krave-user-row span{flex:1;min-width:0}.krave-user-row b,.krave-user-row small{display:block}.krave-user-row button{border:0;border-radius:999px;padding:.45rem .6rem;background:#eaf4ff;color:#087cff;font-weight:900;cursor:pointer}
+html[data-krave-theme="night"] .krave-user-row{background:rgba(13,32,58,.78)}
