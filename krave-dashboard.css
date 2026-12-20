@@ -197,3 +197,34 @@ button{font-size:calc(14px * var(--font-scale))}
 #netSheet .net-type-main b{font-size:.98rem;line-height:1.15}
 #netSheet .net-type-main small{font-size:.76rem;color:var(--muted2);font-weight:750}
 #netSheet .net-type-arrow{grid-row:auto;font-size:1.45rem;line-height:1;color:#8aa6c4}
+
+/* Inicio redes3: equilibrado en una pantalla, sin vacío enorme.
+   La cuadrícula crece hasta el menú inferior; logos grandes y visibles. */
+.wrap{padding:.5rem .7rem calc(5.4rem + env(safe-area-inset-bottom))}
+#view-home.active{display:flex!important;flex-direction:column;min-height:calc(100dvh - 9.6rem)}
+.krave-home-head{gap:.45rem;margin:.1rem 0 .6rem}
+.krave-home-head>div{display:flex;align-items:baseline;justify-content:space-between;gap:.8rem}
+.krave-home-head h1{font-size:1.42rem;white-space:nowrap}
+.krave-home-head p{margin:0;font-size:.8rem;text-align:right}
+.krave-home-head .krave-search{height:2.8rem;padding:.22rem .25rem .22rem .85rem;border-radius:1rem;box-shadow:0 10px 26px rgba(70,130,200,.12)}
+.krave-home-head .krave-search input{padding:0;font-size:1rem}
+.krave-home-head .krave-search button{height:2.3rem;padding:0 1rem;border-radius:.8rem}
+#socialGrid.grid{flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(3,minmax(6.8rem,1fr));gap:.6rem!important}
+#socialGrid .card{min-height:0!important;height:100%;padding:.7rem .2rem!important;gap:.5rem;border-radius:1.3rem!important;background:linear-gradient(160deg,rgba(255,255,255,.94),rgba(232,244,255,.78))!important}
+#socialGrid .logo-wrap{width:3.55rem!important;height:3.55rem!important;border-radius:1.1rem;background:rgba(255,255,255,.92);border:1px solid rgba(120,170,230,.22)}
+#socialGrid .logo-wrap svg{width:44px;height:44px}
+#socialGrid .card .title{font-size:.84rem;font-weight:920;letter-spacing:-.01em}
+#socialGrid .card.mu{background:linear-gradient(160deg,#fff9e8,#ffeec0)!important}
+#socialGrid .card.mu .logo-wrap{font-size:2rem;background:rgba(255,255,255,.75)}
+#socialGrid .card.beast{background:linear-gradient(160deg,#2ea8ff,#0066ff)!important}
+#socialGrid .card.beast .logo-wrap{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.35)}
+#socialGrid .card.beast .title{color:#fff}
+@media(min-width:760px){
+ #view-home.active{min-height:calc(100dvh - 9rem)}
+ #socialGrid.grid{grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(2,minmax(9rem,1fr))}
+}
+@media(max-height:700px){
+ #socialGrid .logo-wrap{width:3rem!important;height:3rem!important}
+ #socialGrid .logo-wrap svg{width:37px;height:37px}
+ #socialGrid .card{gap:.35rem}
+}
