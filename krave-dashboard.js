@@ -195,7 +195,7 @@ if(home&&!$('.krave-approved-hero')){
      <span class="krave-robot-tag">✦ KraveAI</span>
      <i class="krave-spark s1">✦</i><i class="krave-spark s2">+</i><i class="krave-spark s3">✦</i>
    </section>
-   <div class="krave-network-head"><div><h2>Elige una red</h2><p>Toca una burbuja para conectar</p></div><button type="button" id="kraveSeeAll">Ver todas <span>›</span></button></div>`);
+   <div class="krave-network-head"><div><h2>Elige una red</h2><p>Toca una burbuja para conectar</p></div></div>`);
     grid.insertAdjacentHTML('afterend',`<div class="krave-secure"><span class="krave-secure-ic">🛡</span><div><b>Conexión segura</b><p>Tus cuentas siempre protegidas</p></div><span class="krave-secure-arrows">››</span></div>`);
     const order=['instagram','tiktok','youtube','facebook','x','whatsapp'];
     const cards=$$('#socialGrid .card');
@@ -204,14 +204,9 @@ if(home&&!$('.krave-approved-hero')){
       return (ai<0?99:ai)-(bi<0?99:bi);
     }).forEach((card,i)=>{
       grid.appendChild(card);
-      if(i>=6)card.classList.add('krave-extra-net');
       if(!card.querySelector('.krave-plus'))card.insertAdjacentHTML('beforeend','<span class="krave-plus">+</span><span class="krave-connect">Conectar</span>');
     });
     grid.classList.add('krave-main-nets');
-    $('#kraveSeeAll')?.addEventListener('click',e=>{
-      const open=grid.classList.toggle('show-all');
-      e.currentTarget.innerHTML=open?'Ver menos <span>‹</span>':'Ver todas <span>›</span>';
-    });
     $('.krave-connect-now')?.addEventListener('click',()=>grid.scrollIntoView({behavior:'smooth',block:'center'}));
   }
 }

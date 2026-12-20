@@ -302,12 +302,8 @@ body{background:linear-gradient(180deg,#f7fbff 0%,#eaf4ff 55%,#dcefff 100%)!impo
 .krave-network-head{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem;margin:1rem .15rem .65rem}
 .krave-network-head h2{margin:0;font-size:1.22rem;letter-spacing:-.03em;color:#0a1f44}
 .krave-network-head p{margin:.18rem 0 0;color:#647b9b;font-size:.82rem}
-#kraveSeeAll{border:0;background:transparent;color:#087cff;font-weight:800;padding:.35rem 0;white-space:nowrap}
-#kraveSeeAll span{font-size:1.15rem}
 #socialGrid.grid.krave-main-nets{flex:none;display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:auto;gap:.85rem .55rem!important}
 #socialGrid .card{position:relative;aspect-ratio:auto;height:auto;min-height:8.15rem!important;padding:.35rem .1rem .25rem!important;border-radius:1.2rem!important;background:transparent!important;border:0!important;box-shadow:none!important;backdrop-filter:none;-webkit-backdrop-filter:none;overflow:visible}
-#socialGrid .card.krave-extra-net{display:none!important}
-#socialGrid.show-all .card.krave-extra-net{display:flex!important}
 #socialGrid .logo-wrap{width:6.15rem!important;height:6.15rem!important;max-width:100%;aspect-ratio:1;border-radius:50%!important;background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.98),rgba(232,246,255,.62) 58%,rgba(190,225,255,.42))!important;border:1px solid rgba(170,215,250,.72)!important;box-shadow:0 14px 28px rgba(60,130,210,.16),inset 0 2px 4px #fff,inset 0 -14px 24px rgba(120,190,255,.20)!important}
 #socialGrid .logo-wrap svg{width:52px;height:52px}
 #socialGrid .card .title{display:block!important;margin-top:.48rem;font-size:.92rem!important;font-weight:900;color:#0a1f44}
@@ -329,7 +325,6 @@ body{background:linear-gradient(180deg,#f7fbff 0%,#eaf4ff 55%,#dcefff 100%)!impo
 }
 @media(min-width:760px){
  #socialGrid.grid.krave-main-nets{grid-template-columns:repeat(6,1fr)}
- #socialGrid .card.krave-extra-net{display:flex!important}
 }
 
 /* ===== Perfil Admin y ajustes, como Zapatería ===== */
