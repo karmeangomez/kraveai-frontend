@@ -225,7 +225,7 @@ function render(){
    ${state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
      ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: $${s.autoPricePer1000} · Mínimo seguro: $${s.minSafePricePer1000} MXN${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
-     <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · ancla IG Seguidores 100,000 = $30,000 MXN · mínimo 10,000'}</small>
+     <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · IG Seguidores 300/1,000 · Me gusta 200/1,000 · Vistas 10/1,000 · demás IG proporcional premium'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmOrders">📦 Pedidos</button><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
    </div></details>`:''}
    <button class="btn primary smm-send" id="smmOrder" ${s.enabled?'':'disabled'}>${s.enabled?(state.admin?'Enviar pedido ahora':'Pagar con coins y enviar'):'Precio a consultar'}</button>
@@ -375,10 +375,10 @@ async function openWallet(prefill=''){
   const txLabel={recharge:'Recarga aprobada',order:'Pedido',refund:'Reembolso',admin_adjust:'Ajuste Admin'};
   box.innerHTML=`<section class="smm-easy smm-one smm-wallet">
    <button class="btn" id="walletBack">← Volver</button>
-   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b><small>1 coin = $1 MXN · Ej. 2,000 likes = 450 coins</small></div></div>
+   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b><small>1 coin = $1 MXN · IG Me gusta 200/1,000 · mínimo 5,000 por post = 1,000 coins</small></div></div>
    <b>Recargar coins</b><p class="muted">Deposita a la cuenta de Karmean, sube tu comprobante y al aprobarse se acreditan tus coins.</p>
    <div class="smm-coin-presets">${[100,450,500,1000,5000].map(v=>`<button type="button" data-coins="${v}">${v.toLocaleString('es-MX')}</button>`).join('')}</div>
-   <label class="smm-field"><span>Monto a depositar (MXN = coins)</span><input class="input" id="rechargeAmount" type="number" min="10" step="1" inputmode="decimal" placeholder="Ej. 450" value="${esc(prefill)}"></label>
+   <label class="smm-field"><span>Monto a depositar (MXN = coins)</span><input class="input" id="rechargeAmount" type="number" min="10" step="1" inputmode="decimal" placeholder="Ej. 1000" value="${esc(prefill)}"></label>
    <button class="btn primary smm-send" id="rechargeCreate">Generar código de recarga</button>
    <div id="rechargeBox"></div>
    ${d.recharges?.length?`<b>Mis recargas</b>${d.recharges.map(r=>`<div class="smm-payrow"><b>${esc(r.code)} · ${coinsFmt(r.coins)} coins</b><p>Estado: <b>${esc({pending:'esperando depósito',receipt_uploaded:'comprobante recibido · esperando aprobación',approved:'aprobada · coins acreditados',rejected:'rechazada'}[r.status]||r.status)}</b> · ${esc(fmtDate(r.createdAt))}</p>${r.status!=='approved'&&r.status!=='rejected'?`<label>Comprobante<input class="input recharge-file" data-code="${esc(r.code)}" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn recharge-upload" data-code="${esc(r.code)}">Enviar comprobante</button>`:''}</div>`).join('')}`:''}

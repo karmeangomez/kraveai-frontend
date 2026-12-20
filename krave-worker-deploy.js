@@ -79,13 +79,18 @@ function parseStart(s,h){h=h??statText(s);if(/\binstant|instantaneo|immediate|in
  if(m){const f=/min/.test(m[3])?1/60:1,a=Number(m[1])*f,b=Number(m[2]||m[1])*f;return{hours:b,label:b<1?'Inicio en minutos':`Inicio ${m[1]}${m[2]?'-'+m[2]:''} h`};}
  return null;}
 function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-MX',{maximumFractionDigits:1})+'M';if(v>=1e3)return (v/1e3).toLocaleString('es-MX',{maximumFractionDigits:1})+'K';return String(Math.round(v));}
+/* Tabla Instagram Karmean (1 coin = $1 MXN):
+   Seguidores $300/1,000 desde 10,000; Me gusta $200/1,000 desde 5,000
+   por post/enlace en un solo pedido (2,000=$400 · 5,000=$1,000, no repartir);
+   Vistas $10/1,000 desde 10,000. Demás tipos IG: piso premium + fórmula
+   proporcional por costo/calidad y mínimos sensatos por tipo. */
+const IG_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500};
+const IG_FIXED_PRICES={likes:200,views:10}; /* seguidores usa cfg.anchorMXN ($300) */
+const IG_PREMIUM_FLOORS={comments:1000,shares:250,saves:200,live:500,other:250};
 function enrichStats(services){
  const groups=new Map();
  for(const s of services){
-  /* Mínimos Karmean: seguidores IG desde 10,000; Me gusta IG desde 5,000
-     por post/enlace en un solo pedido (no repartir entre publicaciones). */
-  if(s.network==='instagram'&&s.type==='followers')s.min=Math.max(Number(s.min||1),10000);
-  if(s.network==='instagram'&&s.type==='likes')s.min=Math.max(Number(s.min||1),5000);
+  if(s.network==='instagram')s.min=Math.max(Number(s.min||1),IG_MINIMUMS[s.type]||500);
   const h=statText(s),sp=parseSpeed(s,h),st=parseStart(s,h);
   s._search=norm(`${s.id} ${s.category} ${s.name}`);
   s._stats={speedMin:sp?.min||null,speedMax:sp?.max||null,speedLabel:sp?`${fmtSpeed(sp.min)}${sp.max!==sp.min?'–'+fmtSpeed(sp.max):''}/día`:'Velocidad no indicada',startHours:st?.hours??null,startLabel:st?.label||'Inicio según panel',lifetime:/lifetime|de por vida|life time/.test(h),nonDrop:/non ?drop|no drop|0% drop|%0 drop|sin caida/.test(h),real:/100% real|real users|usuarios reales/.test(h),bestClaim:/\bbest\b|top pick|recomendado/.test(h)};
@@ -135,22 +140,32 @@ function mergePricing(saved){const c={...PRICING_DEFAULT,...(saved||{}),floors:{
  for(const k of Object.keys(c.floors))c.floors[k]=Math.min(100000,Math.max(0,Number(c.floors[k])||0));
  return c;}
 function roundPremium(v){if(!(v>0))return 0;const step=v<100?1:v<500?5:v<2000?10:50;return Math.ceil(v/step)*step;}
+function autoPriceFor(s,cfg,anchorRate,anchorScore){
+ const score=s.score??s._stats?.score??50;
+ const qBase=.82+.36*((anchorScore||72)/100);
+ const quality=(.82+.36*(score/100))/qBase;
+ const rate=Math.max(Number(s.rate??s._rate)||0,0);
+ const raw=cfg.catalogBaseMXN*(rate/(anchorRate||4.224))*quality; /* proporcional costo + calidad */
+ const floor=(cfg.floors[s.type]??cfg.floors.other)*(.7+.6*(score/100));
+ const safe=rate*cfg.fxMXN*cfg.minMargin; /* anti-pérdida: costo x FX seguro x margen */
+ let price=roundPremium(Math.max(raw,floor,safe));
+ if(s.network==='instagram'){
+  const fixed=s.type==='followers'?cfg.anchorMXN:IG_FIXED_PRICES[s.type];
+  if(fixed&&fixed>=safe)price=fixed; /* tabla IG exacta; si el costo no deja ganancia, queda el precio seguro proporcional */
+  else if(IG_PREMIUM_FLOORS[s.type])price=Math.max(price,IG_PREMIUM_FLOORS[s.type]);
+ }
+ return{price,minSafe:Math.ceil(safe*100)/100};
+}
 function applyPricing(services,cfg){
  cfg=mergePricing(cfg);
  const anchor=services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('recommended')&&s._rate>0)||services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('best')&&s._rate>0)
   ||services.filter(s=>s.network==='instagram'&&s.type==='followers'&&s._rate>0).sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||0))[0];
  const anchorRate=anchor?._rate||4.224,anchorScore=anchor?._stats?.score||72;
- const qBase=.82+.36*(anchorScore/100);
  for(const s of services){
-  const score=s._stats?.score||50;
-  const quality=(.82+.36*(score/100))/qBase;
-  const raw=cfg.catalogBaseMXN*(Math.max(s._rate,0)/anchorRate)*quality; /* escala resto intacta */
-  const floor=(cfg.floors[s.type]??cfg.floors.other)*(.7+.6*(score/100));
-  const safe=Math.max(s._rate,0)*cfg.fxMXN*cfg.minMargin;
-  s._autoPrice=roundPremium(Math.max(raw,floor,safe));
-  s._minSafePrice=Math.ceil(safe*100)/100;
+  const auto=autoPriceFor(s,cfg,anchorRate,anchorScore);
+  s._autoPrice=auto.price;
+  s._minSafePrice=auto.minSafe;
  }
- if(anchor&&anchor._minSafePrice<=cfg.anchorMXN)anchor._autoPrice=cfg.anchorMXN; /* IG Seguidores recomendado: $300/1,000 exacto */
  return cfg;
 }
 function effectivePrice(s,p){
@@ -179,16 +194,10 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
    s._profitPer1000MXN=Math.round(profit*100)/100;
    s._marginRatio=Math.round(marginRatio*100)/100;
    x.convenience=Math.round((20*logRate(s._rate)+10*logSale(sale)+22*logSpeed(x.speedMax)+(x.lifetime?15:s.refill?12:0)+(x.nonDrop?10:0)+(x.startHours===0?4:x.startHours!=null?2:1)+(s.cancel?2:0)+10*Math.min(1,Math.log(Math.max(marginRatio,1))/Math.log(6))+8*logProfit(profit))*10)/10;
-   if(!cheapest||sale<cheapest._effPrice||(sale===cheapest._effPrice&&(x.score||0)>(cheapest._stats?.score||0)))cheapest=s;
-   if(x.speedMax&&(!value||x.speedMax/sale>value._stats.speedMax/value._effPrice))value=s;
-   if(sale>=s._minSafePrice&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&(x.score||0)>(recommended._stats?.score||0))))recommended=s;
+   if(s.min<=s.max&&(!cheapest||sale<cheapest._effPrice||(sale===cheapest._effPrice&&(x.score||0)>(cheapest._stats?.score||0))))cheapest=s;
+   if(s.min<=s.max&&x.speedMax&&(!value||x.speedMax/sale>value._stats.speedMax/value._effPrice))value=s;
+   if(s.min<=s.max&&sale>=s._minSafePrice&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&(x.score||0)>(recommended._stats?.score||0))))recommended=s;
   }
-  /* Precios ejemplo Karmean para el recomendado IG (solo si deja ganancia segura):
-     Seguidores $300/1,000 (10k=$3,000 · 100k=$30,000), Me gusta $225/1,000 (mínimo 5,000 por post=$1,125),
-     Vistas $10/1,000 (10,000=$100). 1 coin = $1 MXN. */
-  const igTarget=recommended&&recommended.network==='instagram'?{followers:cfg.anchorMXN,likes:225,views:10}[recommended.type]:null;
-  if(recommended&&igTarget&&recommended._effSource==='auto'&&recommended._minSafePrice<=igTarget){recommended._autoPrice=igTarget;recommended._effPrice=igTarget;
-   const costMXN=recommended._rate*cfg.fxMXN;recommended._profitPer1000MXN=Math.round(Math.max(0,igTarget-costMXN)*100)/100;recommended._marginRatio=costMXN>0?Math.round((igTarget/costMXN)*100)/100:0;}
   for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended'].includes(x)));
    if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
  }
@@ -272,20 +281,11 @@ async function buildPrivateChunk(env, pageIndex, meta, pageServices, cfg){
     const rates = await providerRates(env, wanted);
     if (!rates) return;
     const anchorRate = rates[meta.anchorId] || 4.224, anchorScore = meta.anchorScore || 72;
-    const qBase = .82 + .36 * (anchorScore / 100);
     const fields = {};
     for (const svc of pageServices) {
       const rate = rates[svc.id]; if (rate == null) continue;
-      const score = svc.stats?.score || 50;
-      const quality = (.82 + .36 * (score / 100)) / qBase;
-      const raw = cfg.catalogBaseMXN * (Math.max(rate,0) / anchorRate) * quality;
-      const floor = (cfg.floors[svc.type] ?? cfg.floors.other) * (.7 + .6 * (score / 100));
-      const safe = Math.max(rate,0) * cfg.fxMXN * cfg.minMargin;
-      let autoPrice = roundPremium(Math.max(raw, floor, safe));
-      const minSafe = Math.ceil(safe * 100) / 100;
-      const igTarget = svc.network === 'instagram' && svc.priceSource === 'auto' && (svc.stats?.badges||[]).includes('recommended') ? {followers:cfg.anchorMXN,likes:225,views:10}[svc.type] : null;
-      if ((svc.id === meta.anchorId || igTarget) && minSafe <= (igTarget || cfg.anchorMXN)) autoPrice = igTarget || cfg.anchorMXN;
-      fields[svc.id] = [rate, autoPrice, minSafe];
+      const auto = autoPriceFor({network:svc.network,type:svc.type,rate,score:svc.stats?.score||50},cfg,anchorRate,anchorScore);
+      fields[svc.id] = [rate, auto.price, auto.minSafe];
     }
     await env.KRAVE_SMM.put('catalog-private:' + pageIndex, JSON.stringify({ version: meta.version, fields }));
   } catch {}
