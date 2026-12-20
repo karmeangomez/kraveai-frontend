@@ -52,6 +52,22 @@
     display:flex;align-items:center;gap:12px;justify-content:space-between;width:100vw}
   .brand{display:flex;align-items:center;gap:10px;font-weight:800}
   .robot{width:28px;height:28px;display:block}
+
+  /* Robot con vida: cuerpo fijo, solo ojos/boca/brillo (sin deformar) */
+  .robot-live{cursor:pointer;-webkit-tap-highlight-color:transparent;animation:robotGlow 3.4s ease-in-out infinite}
+  @keyframes robotGlow{0%,100%{filter:drop-shadow(0 0 5px rgba(25,194,255,.45))}50%{filter:drop-shadow(0 0 13px rgba(25,194,255,.85))}}
+  .robot-live .eyes{animation:robotGaze 7s ease-in-out infinite}
+  @keyframes robotGaze{0%,18%,100%{transform:translate(0,0)}28%,42%{transform:translate(2.2px,.6px)}55%,68%{transform:translate(-2.2px,.6px)}80%,90%{transform:translate(0,1.4px)}}
+  .robot-live .eye{transform-box:fill-box;transform-origin:center;animation:robotBlink 4.8s ease-in-out infinite}
+  @keyframes robotBlink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.08)}98%{transform:scaleY(1)}}
+  .robot-live .mouth{transform-box:fill-box;transform-origin:center;transition:transform .18s ease}
+  .robot-live.talking .mouth{animation:robotTalk .16s ease-in-out infinite alternate}
+  @keyframes robotTalk{from{transform:scaleY(.7)}to{transform:scaleY(2.1)}}
+  .robot-live.happy .eye{animation:none;transform:scaleY(.45)}
+  .robot-live.look-down .eyes{animation:none;transform:translate(0,1.8px)}
+  .robot-bubble{position:absolute;left:54px;top:-8px;background:#fff;color:#0b1220;border:1px solid #d7e9f7;border-radius:14px;padding:6px 10px;font-size:12px;font-weight:700;box-shadow:0 8px 24px rgba(0,90,180,.16);opacity:0;transform:translateY(4px);transition:opacity .2s ease,transform .2s ease;pointer-events:none;white-space:nowrap;z-index:3}
+  .robot-bubble.show{opacity:1;transform:translateY(0)}
+  @media (prefers-reduced-motion:reduce){.robot-live,.robot-live .eyes,.robot-live .eye,.robot-live.talking .mouth{animation:none}}
   .right-head{display:flex;align-items:center;gap:12px}
   .pill{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center}
   .dot{width:8px;height:8px;border-radius:999px;background:#e0565b}
@@ -190,9 +206,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261220-cuentas">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-cuentas">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261220-cuentas">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-robot-vivo">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-robot-vivo">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261220-robot-vivo">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -200,7 +216,7 @@
   <!-- HEADER -->
   <header class="topbar">
     <div class="brand">
-      <svg class="robot" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#19c2ff"/><stop offset="1" stop-color="#0077ff"/></linearGradient></defs><rect x="2" y="10" width="60" height="44" rx="12" fill="url(#g)"/><rect x="8" y="16" width="48" height="32" rx="8" fill="#0b1220"/><circle cx="22" cy="32" r="6" fill="#19c2ff"/><circle cx="42" cy="32" r="6" fill="#19c2ff"/><rect x="28" y="40" width="8" height="4" rx="2" fill="#19c2ff"/></svg>
+      <svg class="robot robot-live" viewBox="0 0 64 64" role="img" aria-label="Robot KraveAI"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#19c2ff"/><stop offset="1" stop-color="#0077ff"/></linearGradient></defs><rect x="2" y="10" width="60" height="44" rx="12" fill="url(#g)"/><rect x="8" y="16" width="48" height="32" rx="8" fill="#0b1220"/><g class="eyes"><circle class="eye" cx="22" cy="32" r="6" fill="#19c2ff"/><circle class="eye" cx="42" cy="32" r="6" fill="#19c2ff"/></g><rect class="mouth" x="28" y="40" width="8" height="4" rx="2" fill="#19c2ff"/></svg>
       <span class="name">KraveAI</span>
       <span class="created-by">Created by<br>Karmean Gomez</span>
     </div>
@@ -338,14 +354,15 @@
   <!-- MODAL DE CONTRASEÑA -->
   <div class="modal" id="passwordModal" role="dialog" aria-modal="true" aria-label="Ingresar contraseña">
     <div class="sheet" style="max-width: 420px;">
-      <div class="lock-robot-wrap" style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
-        <svg class="lock-robot" viewBox="0 0 64 64" aria-hidden="true" style="width:44px;height:44px;filter:drop-shadow(0 0 8px rgba(25,194,255,.6))">
+      <div class="lock-robot-wrap" style="position:relative;display:flex;align-items:center;gap:10px;margin-bottom:12px">
+        <svg class="lock-robot robot-live" id="lockRobot" viewBox="0 0 64 64" role="img" aria-label="Robot KraveAI, tócame" style="width:44px;height:44px;flex:0 0 auto">
           <defs><linearGradient id="g2" x1="0" x2="1"><stop offset="0" stop-color="#19c2ff"/><stop offset="1" stop-color="#0077ff"/></linearGradient></defs>
           <rect x="2" y="10" width="60" height="44" rx="12" fill="url(#g2)"/>
           <rect x="8" y="16" width="48" height="32" rx="8" fill="#0b1220"/>
-          <circle cx="22" cy="32" r="6" fill="#19c2ff"/><circle cx="42" cy="32" r="6" fill="#19c2ff"/>
-          <rect x="28" y="40" width="8" height="4" rx="2" fill="#19c2ff"/>
+          <g class="eyes"><circle class="eye" cx="22" cy="32" r="6" fill="#19c2ff"/><circle class="eye" cx="42" cy="32" r="6" fill="#19c2ff"/></g>
+          <rect class="mouth" x="28" y="40" width="8" height="4" rx="2" fill="#19c2ff"/>
         </svg>
+        <span class="robot-bubble" id="robotBubble">¡Hola! 👋</span>
         <h3 id="loginTitle" style="margin:0;font-weight:800">Admin</h3>
       </div>
       <div style="display:flex;gap:8px;margin:0 0 12px" role="group" aria-label="Tipo de cuenta">
@@ -1241,6 +1258,28 @@ async function kraveDirectSession(){
   const passWrap=document.getElementById('passwordWrap'),usePass=document.getElementById('usePasswordBtn');
   btn.addEventListener('click',kraveFaceLogin);
   document.getElementById('loginModeAdmin').addEventListener('click',()=>kraveSetLoginMode('admin'));
+
+/* Robot con vida: reacciona al toque y al escribir, sin deformar el cuerpo */
+(function initRobotLife(){
+  const robots=document.querySelectorAll('.robot-live'), bubble=document.getElementById('robotBubble');
+  const phrases=['¡Hola! 👋','¿Listo para crecer? 🚀','Tócame otra vez ✨','¡Vamos! 💙'];
+  let i=0,timer=null;
+  function talk(robot,msg){
+    robots.forEach(r=>r.classList.add('talking','happy'));
+    if(bubble){bubble.textContent=msg;bubble.classList.add('show');}
+    clearTimeout(timer);
+    timer=setTimeout(()=>{robots.forEach(r=>r.classList.remove('talking','happy'));if(bubble)bubble.classList.remove('show');},1700);
+  }
+  robots.forEach(r=>r.addEventListener('click',()=>talk(r,phrases[i++%phrases.length])));
+  ['usernameInput','passwordInput'].forEach(id=>{
+    const el=document.getElementById(id); if(!el)return;
+    el.addEventListener('focus',()=>robots.forEach(r=>r.classList.add('look-down')));
+    el.addEventListener('blur',()=>robots.forEach(r=>r.classList.remove('look-down')));
+    el.addEventListener('input',()=>{robots.forEach(r=>r.classList.add('talking'));clearTimeout(timer);timer=setTimeout(()=>robots.forEach(r=>r.classList.remove('talking')),350);});
+  });
+  window.kraveRobotTalk=msg=>talk(null,msg||phrases[0]);
+})();
+
   document.getElementById('loginModeUser').addEventListener('click',()=>kraveSetLoginMode('user'));
   document.getElementById('usernameInput').addEventListener('keypress',e=>{if(e.key==='Enter')checkPassword();});
   usePass.addEventListener('click',()=>{passWrap.hidden=false;usePass.hidden=true;});
@@ -1378,8 +1417,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* SMM catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-cuentas" defer></script>
-<script src="/krave-dashboard.js?v=20261220-cuentas" defer></script>
-<script src="/krave-mascota.js?v=20261220-cuentas" defer></script>
+<script src="/smm-catalog.js?v=20261220-robot-vivo" defer></script>
+<script src="/krave-dashboard.js?v=20261220-robot-vivo" defer></script>
+<script src="/krave-mascota.js?v=20261220-robot-vivo" defer></script>
 </body>
 </html>
