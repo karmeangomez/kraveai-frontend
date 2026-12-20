@@ -136,12 +136,13 @@ async function clientsRefresh(env, users) {
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai-smm', providerConfigured:!!env.SMM_PROVIDER_API_KEY, pricesStore:!!env.KRAVE_SMM });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai-smm', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
-    const admin = await timingSafe(req.headers.get('x-krave-admin'), env.KRAVE_ADMIN_TOKEN);
+    const admin = await timingSafe(String(req.headers.get('x-krave-admin')||'').trim(), String(env.KRAVE_ADMIN_TOKEN||'').trim());
     try {
+      if (action === 'auth') { if (!admin) return json(env, req, 401, { error:'Contraseña Admin incorrecta' }); return json(env, req, 200, { ok:true, admin:true }); }
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
       if (action === 'catalog') {
         const [services, p] = await Promise.all([catalog(env, !!input.refresh && admin), prices(env)]);

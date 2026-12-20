@@ -1014,8 +1014,12 @@ window.addEventListener('appinstalled',()=>{showToast('App instalada'); installB
 const KRAVE_ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 document.body.classList.add('locked');
 async function kraveValidateAdmin(token){
-  const r=await fetch(KRAVE_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action:'balance'})});
-  const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||'Error '+r.status); return d;
+  token=String(token||'').trim();
+  const call=async(action)=>{const r=await fetch(KRAVE_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action})});const d=await r.json().catch(()=>({}));return{r,d};};
+  let {r,d}=await call('auth');
+  if(r.status===400&&/no permitida/i.test(d.error||''))({r,d}=await call('balance')); /* Worker anterior */
+  if(!r.ok){const e=new Error(r.status===401?'Contraseña incorrecta':'No se pudo verificar. Revisa tu conexión e inténtalo otra vez.');e.status=r.status;throw e;}
+  return d;
 }
 function kraveUnlock(token,fromFace){
   sessionStorage.setItem('krave_admin',token);
@@ -1032,7 +1036,7 @@ async function checkPassword(){
   if(!input){errorMessage.style.display='block';return;}
   errorMessage.style.display='none';
   try{await kraveValidateAdmin(input);kraveUnlock(input,false);}
-  catch(e){errorMessage.style.display='block';document.getElementById('passwordInput').value='';showToast('Contraseña incorrecta');}
+  catch(e){errorMessage.textContent=e.message||'Contraseña incorrecta';errorMessage.style.display='block';document.getElementById('passwordInput').value='';showToast(errorMessage.textContent);}
 }
 /* Rostro */
 const LS_FACE='krave_rostro_v1';
