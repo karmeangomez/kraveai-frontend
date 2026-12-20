@@ -36,11 +36,13 @@ async function prices(env) {
 }
 async function provider(env, action, extra = {}) {
   const base = env.SMM_PROVIDER_URL || 'https://smmprovider.co/api/v2';
-  const key = env.SMM_PROVIDER_API_KEY;
+  const key = String(env.SMM_PROVIDER_API_KEY || '').trim();
   if (!key) throw Object.assign(new Error('Proveedor no configurado en Cloudflare'), { status: 503 });
   const url = new URL(base);
-  url.searchParams.set('key', key); // verified placement for this account
-  const form = new URLSearchParams({ action, ...extra });
+  url.searchParams.set('key', key);
+  // SMMProvider: balance/services/add aceptan key en query, pero status la exige
+  // en el cuerpo POST (si no: "Invalid API key"). Se manda en ambos lugares.
+  const form = new URLSearchParams({ key, action, ...extra });
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
   const data = await r.json().catch(() => null);
   if (!data) throw Object.assign(new Error('Respuesta inválida del proveedor'), { status: 502 });
@@ -231,7 +233,7 @@ async function getSnapshotMeta(env){
 }
 async function providerRates(env, wanted){
   const base = env.SMM_PROVIDER_URL || 'https://smmprovider.co/api/v2';
-  const key = env.SMM_PROVIDER_API_KEY;
+  const key = String(env.SMM_PROVIDER_API_KEY || '').trim();
   if (!key) return null;
   const url = new URL(base); url.searchParams.set('key', key);
   const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams({action:'services'}).toString() }).catch(()=>null);
@@ -431,6 +433,8 @@ function orderProgress(o){
  return{delivered,percent};
 }
 function publicOrder(o,admin){
+ // Pedido ya enviado a SMM nunca es "esperando pago": Admin directo o pago confirmado.
+ if(o.providerOrder){o.status=o.providerStatus||o.status||'Pending';if(o.paymentStatus==='pending'||o.paymentStatus==='receipt_uploaded')o.paymentStatus=o.username==='Admin'&&!o.paymentCode?'admin_direct':'paid';}
  const{requestId,providerChargeUSD,providerCurrency,...rest}=o;
  const out={...rest,...orderProgress(o)};
  if(admin){out.providerChargeUSD=providerChargeUSD??null;out.providerCurrency=providerCurrency||'USD';}
@@ -444,7 +448,7 @@ async function syncPaymentOrder(env,pay,svc=null){
  Object.assign(o,{
   username:pay.username||o.username||'Admin',accountName:pay.accountName||o.accountName||pay.username||'Admin',
   service:pay.service,serviceName:pay.serviceName,network:pay.network||svc?.network||o.network||'',type:pay.type||svc?.type||o.type||'',
-  link:pay.link,quantity:pay.quantity,amountMXN:pay.amountMXN,paymentCode:pay.code,paymentStatus:pay.status,
+  link:pay.link,quantity:pay.quantity,amountMXN:pay.amountMXN,paymentCode:pay.code,paymentStatus:pay.order?'paid':pay.status,
   providerOrder:pay.order||o.providerOrder||null,orderedAt:pay.orderedAt||o.orderedAt||null,
   status:pay.order?(o.providerStatus||'sent'):pay.status==='rejected'?'rejected':pay.status==='receipt_uploaded'?'receipt_uploaded':'awaiting_payment'
  });

@@ -299,9 +299,11 @@ function render(){
  };
 }
 
-const ORDER_STATUS={awaiting_payment:['⏳ Esperando pago','wait'],pending:['⏳ Esperando pago','wait'],receipt_uploaded:['🧾 Comprobante recibido','wait'],sending:['📤 Enviando a SMM','live'],sent:['📦 Enviado a SMM','live'],send_failed:['❌ No se envió','bad'],rejected:['❌ Pago rechazado','bad'],paid:['✅ Pagado','ok']};
+const ORDER_STATUS={awaiting_payment:['⏳ Esperando pago','wait'],receipt_uploaded:['🧾 Comprobante recibido','wait'],sending:['📤 Enviando a SMM','live'],sent:['📦 Enviado a SMM','live'],send_failed:['❌ No se envió','bad'],rejected:['❌ Pago rechazado','bad'],paid:['✅ Pagado','ok']};
 function orderStatus(o){
  const raw=String(o.providerStatus||o.status||'').trim(),key=raw.toLowerCase();
+ // Con pedido SMM, "Pending" es pendiente del proveedor, jamás esperando pago.
+ if(o.providerOrder&&/pending/.test(key))return['⏳ Pendiente en SMM','wait'];
  if(ORDER_STATUS[key])return ORDER_STATUS[key];
  if(/completed/.test(key))return['✅ Completado','ok'];
  if(/partial/.test(key))return['◐ Parcial','wait'];
