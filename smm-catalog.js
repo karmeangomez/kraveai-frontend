@@ -1,6 +1,6 @@
 /* KraveAI full SMM catalog. Client sees Karmean premium sale price only. */
 (function(){
-const ENDPOINT='/.netlify/functions/smm-provider';
+const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Live Views':'live',Chatters:'live','Oyentes mensuales':'views'};
 let state={network:null,services:[],total:0,offset:0,q:'',type:'',admin:sessionStorage.getItem('krave_admin')||''};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

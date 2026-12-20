@@ -16,9 +16,9 @@ window.KRAVEAI_YOUTUBE_CONFIG = {
     { id: "rapida", label: "Rápida", detail: "Prioridad de entrega", multiplier: 1.25 }
   ],
   provider: {
-    // El navegador solo habla con tu función segura de Netlify.
+    // El navegador solo habla con tu Worker seguro de Cloudflare.
     // La URL y la clave del proveedor van en variables de entorno, nunca aquí.
-    endpoint: "/.netlify/functions/smm-provider",
+    endpoint: "https://kraveai-smm.karmeang99.workers.dev",
     serviceId: null, // ID del servicio de vistas YouTube en tu proveedor
     demoMode: true   // true = pedidos locales de prueba; false = proveedor real
   }
