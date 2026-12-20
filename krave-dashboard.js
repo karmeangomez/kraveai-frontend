@@ -102,8 +102,21 @@ function currentIdentity(){
   let user=null;try{user=JSON.parse(localStorage.getItem('krave_user_profile')||'null');}catch(e){}
   return{admin,user,name:admin?'Admin':(user?.name||user?.username||'Mi cuenta'),username:user?.username||''};
 }
-function refreshProfile(){
+function refreshAccessUI(){
   const id=currentIdentity();
+  document.body.classList.toggle('krave-admin',id.admin);
+  document.body.classList.toggle('krave-client',!id.admin);
+  $$('[data-admin-only]').forEach(el=>{el.hidden=!id.admin;});
+  $$('[data-client-only]').forEach(el=>{el.hidden=id.admin;});
+  if(!id.admin&&typeof showView==='function'){
+    const forbidden=['view-clients','view-farm','view-accounts'].some(viewId=>document.getElementById(viewId)?.classList.contains('active'));
+    if(forbidden)showView('home');
+  }
+  return id;
+}
+window.kraveRefreshAccessUI=refreshAccessUI;
+function refreshProfile(){
+  const id=refreshAccessUI();
   $('#profileTitle').textContent=id.name;
   $('#profileName').textContent=id.name;
   $('#profileSubtitle').textContent=id.admin?'Tu perfil y ajustes de KraveAI.':('Cuenta @'+id.username+' creada por Admin.');
@@ -136,7 +149,7 @@ async function kraveLogout(nextMode){
   sessionStorage.setItem('krave_login_mode',mode);
   if(window.kraveOpenLogin)window.kraveOpenLogin(mode);
   else{document.body.classList.add('locked');$('#passwordModal')?.classList.add('show');}
-  refreshAdminUI();refreshProfile();
+  refreshAdminUI();refreshProfile();refreshAccessUI();
   if(typeof showToast==='function')showToast(nextMode?'Elige la cuenta':'Sesión cerrada');
 }
 window.kraveLogout=kraveLogout;
@@ -230,17 +243,21 @@ document.addEventListener('click',e=>{
 if(!$('.krave-sidebar')){
   document.body.insertAdjacentHTML('beforeend',`<aside class="krave-sidebar" aria-label="Menú KraveAI">
    <button type="button" class="active" data-side="home">⌂ Inicio</button>
-   <button type="button" data-side="services">▦ Servicios</button>
-   <button type="button" data-side="clients">👥 Clientes</button>
-   <button type="button" data-side="admin">👑 Precios Premium</button>
+   <button type="button" data-side="orders" data-client-only hidden>📦 Pedidos</button>
+   <button type="button" data-side="coins" data-client-only hidden>🪙 Mis coins</button>
+   <button type="button" data-side="services" data-admin-only hidden>▦ Servicios</button>
+   <button type="button" data-side="clients" data-admin-only hidden>👥 Clientes</button>
+   <button type="button" data-side="admin" data-admin-only hidden>👑 Precios Premium</button>
    <button type="button" data-side="aa">Aa&nbsp; Tamaño de letra</button>
    <button type="button" data-side="profile">⚙️ Perfil y ajustes</button>
-   <div class="side-note"><b>✦ IA Activa</b><p>Servicios conectados en vivo.</p><button type="button" data-side="admin">Precios →</button></div></aside>`);
+   <div class="side-note" data-admin-only hidden><b>✦ IA Activa</b><p>Servicios conectados en vivo.</p><button type="button" data-side="admin">Precios →</button></div></aside>`);
   $$('.krave-sidebar [data-side]').forEach(b=>b.addEventListener('click',()=>{
     $$('.krave-sidebar [data-side]').forEach(x=>x.classList.toggle('active',x===b));
     const k=b.dataset.side;
     if(k==='home'&&typeof showView==='function')showView('home');
-    if(k==='clients'&&typeof showView==='function')showView('clients');
+    if(k==='orders'&&window.openOrders)window.openOrders(true);
+    if(k==='coins'&&window.openWallet)window.openWallet();
+    if(k==='clients'&&currentIdentity().admin&&typeof showView==='function')showView('clients');
     if(k==='services'&&window.openSmmCatalog)window.openSmmCatalog(null,'');
     if(k==='admin')window.kraveOpenAdmin();
     if(k==='aa')openSheet('aaSheet');
@@ -268,10 +285,12 @@ addEventListener('storage',updateLiveMetrics);
 fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalog',limit:1})})
  .then(r=>r.json()).then(d=>{const el=$('#metricServices');if(el&&d.totalCatalog)el.textContent=Number(d.totalCatalog).toLocaleString('es-MX');})
  .catch(()=>{const el=$('#metricServices');if(el)el.textContent='—';});
-/* Nav original: Inicio · Clientes · Farm · Cuentas (sin Admin abajo) */
-const navItems=$$('.nav .item');
-const labels=[['⌂','Inicio'],['📦','Pedidos'],['👥','Clientes'],['▦','Farm'],['👤','Cuentas']];
-navItems.forEach((el,i)=>{if(labels[i])el.innerHTML='<span class="nav-ic">'+labels[i][0]+'</span><span>'+labels[i][1]+'</span>';});
+/* Menú según cuenta:
+   Cliente: Inicio · Pedidos · Mis coins · Perfil.
+   Admin: Inicio · Pedidos · Clientes · Farm · Cuentas. */
+const navLabels={home:['⌂','Inicio'],orders:['📦','Pedidos'],coins:['🪙','Mis coins'],profile:['👤','Perfil'],clients:['👥','Clientes'],farm:['▦','Farm'],accounts:['👥','Cuentas']};
+$$('.nav .item').forEach(el=>{const label=navLabels[el.dataset.go];if(label)el.innerHTML='<span class="nav-ic">'+label[0]+'</span><span>'+label[1]+'</span>';});
+refreshAccessUI();
 /* Precios: usa la misma sesión Admin de la entrada, sin pedir otra clave */
 async function adminApi(action,token,body={}){
   const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action,...body})});
@@ -313,5 +332,5 @@ $('#createUserBtn')?.addEventListener('click',async()=>{
    showToast('✅ Cuenta creada: @'+d.user.username);$('#newUserName').value='';$('#newUsername').value='';$('#newUserPassword').value='';refreshUsers();}
   catch(e){showToast('❌ '+e.message);}
 });
-refreshAdminUI();
+refreshAdminUI();refreshAccessUI();
 })();

@@ -409,3 +409,8 @@ html[data-krave-theme="night"] .krave-sidebar .side-note{background:linear-gradi
 
 .krave-accounts{margin-top:1rem}.krave-users-list{display:grid;gap:.55rem;margin-top:.7rem}.krave-user-row{display:flex;align-items:center;gap:.45rem;padding:.65rem;border:1px solid var(--line2);border-radius:1rem;background:rgba(255,255,255,.72)}.krave-user-row span{flex:1;min-width:0}.krave-user-row b,.krave-user-row small{display:block}.krave-user-row button{border:0;border-radius:999px;padding:.45rem .6rem;background:#eaf4ff;color:#087cff;font-weight:900;cursor:pointer}
 html[data-krave-theme="night"] .krave-user-row{background:rgba(13,32,58,.78)}
+
+/* Cliente: nunca ve otros clientes ni secciones Admin */
+body.krave-client [data-admin-only],body.krave-client #view-clients,body.krave-client #view-farm,body.krave-client #view-accounts,body.krave-client #view-home #recentList,body.krave-client #view-home #summaryFollowers,body.krave-client #addFromHome{display:none!important}
+body.krave-admin [data-client-only]{display:none!important}
+.nav .item[hidden],.krave-sidebar [hidden]{display:none!important}

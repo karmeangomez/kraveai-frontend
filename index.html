@@ -206,9 +206,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261220-kraveai-pagos">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-kraveai-pagos">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261220-kraveai-pagos">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-cliente-menu">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-cliente-menu">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261220-cliente-menu">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -328,12 +328,14 @@
   <div class="credit">Created by Karmean Gomez</div>
 
   <!-- NAV -->
-  <nav class="nav">
+  <nav class="nav" aria-label="Menú principal">
     <div class="item" data-go="home">Inicio</div>
     <div class="item" data-go="orders">Pedidos</div>
-    <div class="item" data-go="clients">Clientes</div>
-    <div class="item" data-go="farm">Farm</div>
-    <div class="item" data-go="accounts">Cuentas</div>
+    <div class="item" data-go="coins" data-client-only hidden>Mis coins</div>
+    <div class="item" data-go="profile" data-client-only hidden>Perfil</div>
+    <div class="item" data-go="clients" data-admin-only hidden>Clientes</div>
+    <div class="item" data-go="farm" data-admin-only hidden>Farm</div>
+    <div class="item" data-go="accounts" data-admin-only hidden>Cuentas</div>
   </nav>
 
   <!-- MODAL FICHA -->
@@ -514,11 +516,17 @@ themeToggle.onclick=(e)=>{
 /* ====== NAV ====== */
 const views={home:document.getElementById('view-home'),orders:document.getElementById('view-orders'),clients:document.getElementById('view-clients'),farm:document.getElementById('view-farm'),accounts:document.getElementById('view-accounts'),network:document.getElementById('view-network')};
 function showView(key){
+  if(['clients','farm','accounts'].includes(key)&&!sessionStorage.getItem('krave_admin'))key='home';
   Object.entries(views).forEach(([k,v])=>{if(k===key){v.style.display='block';v.offsetHeight;v.classList.add('active')}else{v.classList.remove('active');v.style.display='none'}});
   document.querySelectorAll('.nav .item').forEach(i=>i.classList.toggle('active',i.getAttribute('data-go')===key));
   window.scrollTo({top:0,behavior:'smooth'});
 }
-document.querySelectorAll('.nav .item').forEach(el=>el.addEventListener('click',()=>showView(el.getAttribute('data-go'))));
+document.querySelectorAll('.nav .item').forEach(el=>el.addEventListener('click',()=>{
+  const key=el.getAttribute('data-go');
+  if(key==='coins'){if(window.openWallet)window.openWallet();return;}
+  if(key==='profile'){if(window.kraveOpenProfile)window.kraveOpenProfile();return;}
+  showView(key);
+}));
 showView('home');
 
 /* ====== Ajuste badge ====== */
@@ -1444,8 +1452,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-kraveai-pagos" defer></script>
-<script src="/krave-dashboard.js?v=20261220-kraveai-pagos" defer></script>
-<script src="/krave-mascota.js?v=20261220-kraveai-pagos" defer></script>
+<script src="/smm-catalog.js?v=20261220-cliente-menu" defer></script>
+<script src="/krave-dashboard.js?v=20261220-cliente-menu" defer></script>
+<script src="/krave-mascota.js?v=20261220-cliente-menu" defer></script>
 </body>
 </html>
