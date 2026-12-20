@@ -4,7 +4,7 @@ const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={'Me gusta':'likes',Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Vistas Shorts':'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares',Republicaciones:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Vistas en vivo':'live','Live Views':'live','Chat en vivo':'live',Chatters:'live','Oyentes mensuales':'views'};
 let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,group:'',expanded:false,wallet:null,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(d.error||'Error '+r.status);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);}}
+async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){let msg=d.error||'Error '+r.status;if(!state.admin&&/smm|provider|proveedor|api key/i.test(msg))msg='KraveAI no pudo completar la acción. Inténtalo de nuevo.';const e=new Error(msg);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);}}
 function money(v){return v==null?'Precio a consultar':'🪙 '+Number(v).toLocaleString('es-MX',{maximumFractionDigits:2})+' coins / 1,000';}
 const coinsFmt=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
 const defaultQty=s=>s?.defaultQuantity??s?.min??null;
@@ -156,9 +156,9 @@ function groupServices(key){
  return state.services.filter(s=>`${s.network}|${s.type}`===key&&matchesQ(s))
   .sort((a,b)=>(pinnedRank(a)-pinnedRank(b))||((b.stats?.score||0)-(a.stats?.score||0))||((b.stats?.speedMax||0)-(a.stats?.speedMax||0)));
 }
-function badgeHtml(s){const b=s.stats?.badges||[];return `${b.includes('recommended')?'<span class="smm-badge best">★ Recomendado</span>':''}${b.includes('best')?'<span class="smm-badge best">★ Mejor opción</span>':''}${b.includes('cheapest')?'<span class="smm-badge cheap">💲 Más barato</span>':''}${b.includes('fastest')?'<span class="smm-badge fast">⚡ Más rápido</span>':''}${b.includes('value')?'<span class="smm-badge value">⚖ Barato y veloz</span>':''}`;}
+function badgeHtml(s){const b=s.stats?.badges||[];return `${b.includes('recommended')?'<span class="smm-badge best">★ Recomendado</span>':''}${b.includes('best')?'<span class="smm-badge best">★ Mejor opción</span>':''}${b.includes('cheapest')?'<span class="smm-badge cheap">🪙 Más barato</span>':''}${b.includes('fastest')?'<span class="smm-badge fast">⚡ Más rápido</span>':''}${b.includes('value')?'<span class="smm-badge value">⚖ Barato y veloz</span>':''}`;}
 function statsHtml(s){const x=s.stats||{};const st=stabilityOf(s);return `<div class="smm-stats"><span>⚡ ${esc(x.speedLabel&&!/según panel/.test(x.speedLabel)?x.speedLabel:'Velocidad no indicada')}</span><span>◷ ${esc(x.startLabel&&!/según panel/.test(x.startLabel)?x.startLabel:'Inicio no indicado')}</span><span>♻ ${esc(guaranteeOf(s))}</span>${st?`<span>✓ ${esc(st)}</span>`:''}${x.score?`<span class="smm-score">Índice Krave ${x.score}/100${x.rank?` · #${x.rank} de ${x.groupTotal}`:''}</span>`:''}</div>`;}
-function serviceLabel(s){const b=s.stats?.badges||[];const icons=(b.includes('recommended')||b.includes('best')?'★ ':'')+(b.includes('cheapest')?'💲 ':'')+(b.includes('fastest')?'⚡ ':'')+(b.includes('value')?'⚖ ':'');const sp=s.stats?.speedLabel&&!/no indicada|según panel/.test(s.stats.speedLabel)?' · '+s.stats.speedLabel:'';return `${icons}${s.id} · ${shortName(s)}${sp} · ${guaranteeOf(s)} · ${s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(s.salePricePer1000)+' coins'}`;}
+function serviceLabel(s){const b=s.stats?.badges||[];const icons=(b.includes('recommended')||b.includes('best')?'★ ':'')+(b.includes('cheapest')?'🪙 ':'')+(b.includes('fastest')?'⚡ ':'')+(b.includes('value')?'⚖ ':'');const sp=s.stats?.speedLabel&&!/no indicada|según panel/.test(s.stats.speedLabel)?' · '+s.stats.speedLabel:'';return `${icons}${s.id} · ${shortName(s)}${sp} · ${guaranteeOf(s)} · ${s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(s.salePricePer1000)+' coins'}`;}
 function avgTime(s,qty){const x=s.stats||{};if(!x.speedMax)return x.startLabel&&!/según panel/.test(x.startLabel)?x.startLabel:'No indicado';const hours=(Number(qty||0)/x.speedMax)*24+(x.startHours||0);if(hours<1)return Math.max(1,Math.round(hours*60))+' minutos';if(hours<48)return (Math.round(hours*10)/10).toLocaleString('es-MX')+' horas';return (Math.round(hours/24*10)/10).toLocaleString('es-MX')+' días';}
 function categoryOptions(){const net=(state.network||'').toLowerCase();const syn={instagram:['instagram','ig'],tiktok:['tiktok','tk'],youtube:['youtube','yt'],facebook:['facebook','fb'],x:['twitter','x -','(x)'],threads:['threads'],telegram:['telegram','tg'],spotify:['spotify'],linkedin:['linkedin'],kick:['kick']}[net];
  let cats=state.categories||[];if(syn)cats=cats.filter(c=>syn.some(k=>c.toLowerCase().includes(k)));if(state.category&&!cats.includes(state.category))cats=[state.category,...cats];
@@ -167,7 +167,7 @@ function optionTitle(s){
  const b=s.stats?.badges||[];
  if(b.includes('recommended'))return s.refill||s.stats?.lifetime?'★ Recomendado · barato, rápido y con reposición':'★ Recomendado · el que más conviene';
  if(b.includes('best'))return '★ Mejor opción';
- if(b.includes('cheapest'))return '💲 Más barato';
+ if(b.includes('cheapest'))return '🪙 Más barato';
  if(b.includes('fastest'))return '⚡ Más rápido';
  if(b.includes('value'))return '⚖ Barato y veloz';
  const extra=shortName(s).split(' · ').slice(1).join(' · ');
@@ -225,7 +225,7 @@ function render(){
    <label class="smm-field"><span>Cargo en coins</span><input class="input smm-charge" id="smmCharge" readonly value="${chargeText(s,qty)}"></label>
    </div>
    <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>Mín. ${s.min.toLocaleString('es-MX')} · Máx. ${s.max.toLocaleString('es-MX')}${s.minChargeCoins?' · Cargo mínimo '+coinsFmt(s.minChargeCoins)+' coins/post':''}</span></div>
-   ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>$1 MXN = 10 coins</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
+   ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>Saldo para tus pedidos</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
    ${state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
      ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: 🪙 ${coinsFmt(s.autoPriceCoinsPer1000??Number(s.autoPricePer1000||0)*COINS_PER_MXN)} coins ($${s.autoPricePer1000} MXN) · Mínimo seguro: 🪙 ${coinsFmt(s.minSafeCoinsPer1000??Number(s.minSafePricePer1000||0)*COINS_PER_MXN)} coins ($${s.minSafePricePer1000} MXN)${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium en coins / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
@@ -288,29 +288,29 @@ function render(){
     if(d.record?.status==='send_failed'){state.orderRequestId=null;await loadWallet();throw new Error('No se envió. '+(d.record.coinsRefunded?`Se te regresaron ${coinsFmt(d.record.coinsRefunded)} coins.`:'Revisa Pedidos.'));}
     state.orderRequestId=null;
     if(d.wallet)state.wallet=d.wallet;
-    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-sent"><b>✅ Pedido enviado a SMM</b><p>Pedido proveedor <b>#${esc(d.order)}</b> · ${esc(shortName(s))} · ${Number(qtyEl.value).toLocaleString('es-MX')}<br>${state.admin?'Ya quedó en seguimiento real.':`Se descontaron <b>${coinsFmt(d.coinsCharged??total)} coins</b>. Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}</p><button class="btn primary" type="button" id="smmViewOrders">Ver en Pedidos</button></div>`;
+    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-sent"><b>✅ ${state.admin?'Pedido enviado a SMM':'Pedido enviado · KraveAI'}</b><p>${state.admin?'Pedido proveedor':'Pedido KraveAI'} <b>#${esc(d.order)}</b> · ${esc(shortName(s))} · ${Number(qtyEl.value).toLocaleString('es-MX')}<br>${state.admin?'Ya quedó en seguimiento real.':`Se descontaron <b>${coinsFmt(d.coinsCharged??total)} coins</b>. Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}</p><button class="btn primary" type="button" id="smmViewOrders">Ver en Pedidos</button></div>`;
     document.getElementById('smmViewOrders').onclick=()=>openOrders();
     showToast('✅ Pedido #'+d.order+' enviado');
   }catch(err){
    const missing=err.data?.missing;
    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-error"><b>❌ No se envió</b><p>${esc(err.message)}</p><button class="btn" type="button" id="smmViewOrders">${missing?'🪙 Recargar coins':'Revisar Pedidos'}</button></div>`;
-   document.getElementById('smmViewOrders').onclick=()=>missing?openWallet(Math.ceil(missing/COINS_PER_MXN)):openOrders();
+   document.getElementById('smmViewOrders').onclick=()=>missing?openWallet(Math.ceil(missing)):openOrders();
    if(err.data?.order?.status==='send_failed')state.orderRequestId=null;
    showToast('❌ '+err.message);
   }finally{btn.disabled=false;btn.textContent=state.admin?'Enviar pedido ahora':'Pagar con coins y enviar';}
  };
 }
 
-const ORDER_STATUS={awaiting_payment:['⏳ Esperando pago','wait'],receipt_uploaded:['🧾 Comprobante recibido','wait'],sending:['📤 Enviando a SMM','live'],sent:['📦 Enviado a SMM','live'],send_failed:['❌ No se envió','bad'],rejected:['❌ Pago rechazado','bad'],paid:['✅ Pagado','ok'],coins_paid:['🪙 Pagado con coins','ok'],refunded:['↩️ Coins regresados','bad'],partial_refund:['◐ Reembolso parcial','wait']};
+const ORDER_STATUS={awaiting_payment:['⏳ Esperando pago','wait'],receipt_uploaded:['🧾 Comprobante recibido','wait'],sending:['📤 Enviando','live'],sent:['📦 Enviado','live'],send_failed:['❌ No se envió','bad'],rejected:['❌ Pago rechazado','bad'],paid:['✅ Pagado','ok'],coins_paid:['🪙 Pagado con coins','ok'],refunded:['↩️ Coins regresados','bad'],partial_refund:['◐ Reembolso parcial','wait']};
 function orderStatus(o){
  const raw=String(o.providerStatus||o.status||'').trim(),key=raw.toLowerCase();
  // Con pedido SMM, "Pending" es pendiente del proveedor, jamás esperando pago.
- if(o.providerOrder&&/pending/.test(key))return['⏳ Pendiente en SMM','wait'];
+ if(o.providerOrder&&/pending/.test(key))return[state.admin?'⏳ Pendiente en SMM':'⏳ Pendiente · KraveAI','wait'];
  if(ORDER_STATUS[key])return ORDER_STATUS[key];
  if(/completed/.test(key))return['✅ Completado','ok'];
  if(/partial/.test(key))return['◐ Parcial','wait'];
  if(/in progress|processing|progress/.test(key))return['▶️ En proceso','live'];
- if(/pending/.test(key))return[o.providerOrder?'⏳ Pendiente en SMM':'⏳ Esperando pago','wait'];
+ if(/pending/.test(key))return[o.providerOrder?(state.admin?'⏳ Pendiente en SMM':'⏳ Pendiente · KraveAI'):'⏳ Esperando pago','wait'];
  if(/cancel/.test(key))return['🚫 Cancelado','bad'];
  if(/refund/.test(key))return['↩️ Reembolsado','bad'];
  if(/error|fail/.test(key))return['❌ Error','bad'];
@@ -322,12 +322,12 @@ async function openOrders(refresh=true){
  state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
  if(typeof showView==='function')showView('orders');
  const box=document.getElementById('ordersResults');if(!box)return;
- box.innerHTML='<section class="smm-easy smm-one"><div class="muted">Cargando pedidos y consultando SMM…</div></section>';
+ box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">${state.admin?'Cargando pedidos y consultando SMM…':'Cargando tu seguimiento KraveAI…'}</div></section>`;
  try{
   const d=await api('orders',{refresh},30000);
   const list=d.orders||[];
   box.innerHTML=`<section class="smm-easy smm-one smm-orders">
-   <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>Seguimiento real SMM · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div>
+   <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>${state.admin?'Seguimiento real SMM':'Seguimiento KraveAI'} · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div>
    ${list.length?list.map(o=>{const[st,cls]=orderStatus(o);const pct=o.percent;const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};
     return `<article class="smm-order-card">
      <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
@@ -343,17 +343,17 @@ async function openOrders(refresh=true){
       ${state.admin?`<b>Cuenta:</b> ${esc(o.accountName||o.username||'Admin')}${o.username?' (@'+esc(o.username)+')':''}<br>`:''}
       <b>Enlace:</b> <a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link)}</a><br>
       <b>Servicio:</b> #${esc(o.service)} · <b>Total:</b> 🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)} coins${state.admin&&o.amountMXN!=null?' · $'+Number(o.amountMXN).toFixed(2)+' MXN':''}${o.coinsRefunded?' · <b>Regresados:</b> '+coinsFmt(o.coinsRefunded)+' coins':''}<br>
-      ${o.providerOrder?`<b>Pedido SMM:</b> #${esc(o.providerOrder)} · <b>Estado proveedor:</b> ${esc(o.providerStatus||o.status||'—')}<br>`:'<b>Pedido SMM:</b> aún no enviado<br>'}
+      ${o.providerOrder?`<b>${state.admin?'Pedido SMM':'Pedido KraveAI'}:</b> #${esc(o.providerOrder)} · <b>${state.admin?'Estado proveedor':'Estado'}:</b> ${esc(state.admin?(o.providerStatus||o.status||'—'):st.replace(/^[^A-Za-zÁÉÍÓÚáéíóú]+/,''))}<br>`:`<b>${state.admin?'Pedido SMM':'Pedido KraveAI'}:</b> aún no enviado<br>`}
       ${o.paymentCode?`<b>Código pago:</b> ${esc(o.paymentCode)} · ${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[o.paymentStatus]||o.paymentStatus||'')}<br>`:o.paymentStatus?`<b>Pago:</b> ${esc({coins_paid:'coins descontados',refunded:'coins regresados',partial_refund:'reembolso parcial',admin_direct:'Admin directo'}[o.paymentStatus]||o.paymentStatus)}<br>`:''}
       ${state.admin&&o.providerChargeUSD!=null?`<b>Cargo proveedor:</b> $${Number(o.providerChargeUSD).toFixed(4)} ${esc(o.providerCurrency||'USD')}<br>`:''}
       <b>Última consulta:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
-      ${o.lastError?`<br><span class="smm-order-error">⚠️ ${esc(o.lastError)}</span>`:''}
+      ${o.lastError?`<br><span class="smm-order-error">⚠️ ${esc(state.admin?o.lastError:'KraveAI está revisando este pedido.')}</span>`:''}
      </p>
      ${o.providerOrder?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}
     </article>`;}).join(''):'<p class="muted">Aún no hay pedidos. Cuando envíes uno aparecerá aquí con su seguimiento.</p>'}
   </section>`;
   document.getElementById('ordersRefresh').onclick=()=>openOrders(true);
-  box.querySelectorAll('.smm-order-refresh').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando SMM…';try{await api('order-status',{id:b.dataset.order},30000);openOrders(false);}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar este pedido';}});
+  box.querySelectorAll('.smm-order-refresh').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent=state.admin?'Consultando SMM…':'Consultando KraveAI…';try{await api('order-status',{id:b.dataset.order},30000);openOrders(false);}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar este pedido';}});
  }catch(e){
   box.innerHTML=`<section class="smm-easy smm-one"><b>📦 Pedidos</b><p>${esc(e.message)}</p><p class="muted">Si acabas de actualizar, el seguimiento se activa al desplegar el servidor nuevo.</p><button class="btn primary" id="ordersRetry" type="button">Reintentar</button></section>`;
   document.getElementById('ordersRetry').onclick=()=>openOrders(true);
@@ -379,10 +379,10 @@ async function openWallet(prefill=''){
   const txLabel={recharge:'Recarga aprobada',order:'Pedido',refund:'Reembolso',admin_adjust:'Ajuste Admin'};
   box.innerHTML=`<section class="smm-easy smm-one smm-wallet">
    <button class="btn" id="walletBack">← Volver</button>
-   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b><small>$1 MXN = 10 coins · IG Me gusta 2,000 coins/1,000 · cargo mínimo 10,000 coins/post · 5,000 = 10,000 coins</small></div></div>
+   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b><small>IG Me gusta 2,000 coins/1,000 · cargo mínimo 10,000 coins/post · 5,000 = 10,000 coins</small></div></div>
    <b>Recargar coins</b><p class="muted">Deposita a la cuenta de Karmean, sube tu comprobante y al aprobarse se acreditan tus coins.</p>
-   <div class="smm-coin-presets">${[100,500,1000,3000,5000].map(v=>`<button type="button" data-amount="${v}">$${v.toLocaleString('es-MX')} → ${(v*COINS_PER_MXN).toLocaleString('es-MX')} coins</button>`).join('')}</div>
-   <label class="smm-field"><span>Monto a depositar en MXN · recibes x10 coins</span><input class="input" id="rechargeAmount" type="number" min="10" step="1" inputmode="decimal" placeholder="Ej. 1000" value="${esc(prefill)}"><small id="rechargeCoinsHint"></small></label>
+   <div class="smm-coin-presets">${[1000,5000,10000,30000,50000].map(v=>`<button type="button" data-amount="${v}">🪙 ${v.toLocaleString('es-MX')} coins</button>`).join('')}</div>
+   <label class="smm-field"><span>Coins que quieres recargar</span><input class="input" id="rechargeAmount" type="number" min="100" step="100" inputmode="numeric" placeholder="Ej. 10000" value="${esc(prefill)}"><small id="rechargeCoinsHint"></small></label>
    <button class="btn primary smm-send" id="rechargeCreate">Generar código de recarga</button>
    <div id="rechargeBox"></div>
    ${d.recharges?.length?`<b>Mis recargas</b>${d.recharges.map(r=>`<div class="smm-payrow"><b>${esc(r.code)} · ${coinsFmt(r.coins)} coins</b><p>Estado: <b>${esc({pending:'esperando depósito',receipt_uploaded:'comprobante recibido · esperando aprobación',approved:'aprobada · coins acreditados',rejected:'rechazada'}[r.status]||r.status)}</b> · ${esc(fmtDate(r.createdAt))}</p>${r.status!=='approved'&&r.status!=='rejected'?`<label>Comprobante<input class="input recharge-file" data-code="${esc(r.code)}" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn recharge-upload" data-code="${esc(r.code)}">Enviar comprobante</button>`:''}</div>`).join('')}`:''}
@@ -390,7 +390,7 @@ async function openWallet(prefill=''){
   </section>`;
   document.getElementById('walletBack').onclick=()=>render();
   const rechargeInput=document.getElementById('rechargeAmount'),rechargeHint=document.getElementById('rechargeCoinsHint');
-  const syncRechargeHint=()=>{const v=Number(rechargeInput.value||0);rechargeHint.textContent=v>0?`Recibirás 🪙 ${coinsFmt(v*COINS_PER_MXN)} coins al aprobarse.`:'';};
+  const syncRechargeHint=()=>{const v=Number(rechargeInput.value||0);rechargeHint.textContent=v>0?`Se acreditarán 🪙 ${coinsFmt(v)} coins al aprobarse tu comprobante.`:'';};
   rechargeInput.oninput=syncRechargeHint;syncRechargeHint();
   box.querySelectorAll('[data-amount]').forEach(b=>b.onclick=()=>{rechargeInput.value=b.dataset.amount;syncRechargeHint();});
   const bindUploads=()=>box.querySelectorAll('.recharge-upload').forEach(btn=>btn.onclick=async()=>{
@@ -404,11 +404,11 @@ async function openWallet(prefill=''){
   bindUploads();
   document.getElementById('rechargeCreate').onclick=async e=>{
    const amount=Number(document.getElementById('rechargeAmount').value);
-   if(!(amount>=10))return showToast('Recarga mínima $10 MXN');
+   if(!(amount>=100))return showToast('Recarga mínima 100 coins');
    e.target.disabled=true;e.target.textContent='Generando código…';
    try{
-    const r=await api('create-recharge',{amountMXN:amount},20000);const b=r.bank||bank,ok=r.bankConfigured;
-    document.getElementById('rechargeBox').innerHTML=`<div class="smm-payment"><b>${ok?'🏦 Deposita y sube tu comprobante':'📦 Recarga registrada'}</b><p>${esc(r.instructions)}</p>${ok?`<p><b>Banco:</b> ${esc(b.bank||'—')}<br><b>Titular:</b> ${esc(b.holder||'—')}<br>${b.clabe?`<b>CLABE:</b> ${esc(b.clabe)} <button class="btn smm-copy" data-copy="${esc(b.clabe)}">Copiar</button><br>`:''}${b.account?`<b>Cuenta:</b> ${esc(b.account)}<br>`:''}<b>Concepto/código:</b> ${esc(r.recharge.code)} <button class="btn smm-copy" data-copy="${esc(r.recharge.code)}">Copiar</button></p>`:`<p><b>Código:</b> ${esc(r.recharge.code)}</p><p>Admin debe configurar la cuenta bancaria.</p>`}<label>Comprobante<input class="input recharge-file" data-code="${esc(r.recharge.code)}" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn primary recharge-upload" data-code="${esc(r.recharge.code)}">Enviar comprobante</button></div>`;
+    const r=await api('create-recharge',{coins:amount},20000);const b=r.bank||bank,ok=r.bankConfigured;
+    document.getElementById('rechargeBox').innerHTML=`<div class="smm-payment"><b>${ok?'🏦 Deposita y sube tu comprobante':'📦 Recarga registrada'}</b><p>Deposita exactamente <b>${coinsFmt(amount/COINS_PER_MXN)}</b> y pon como concepto <b>${esc(r.recharge.code)}</b>. Al aprobarse recibes <b>🪙 ${coinsFmt(amount)} coins</b>.</p>${ok?`<p><b>Banco:</b> ${esc(b.bank||'—')}<br><b>Titular:</b> ${esc(b.holder||'—')}<br>${b.clabe?`<b>CLABE:</b> ${esc(b.clabe)} <button class="btn smm-copy" data-copy="${esc(b.clabe)}">Copiar</button><br>`:''}${b.account?`<b>Cuenta:</b> ${esc(b.account)}<br>`:''}<b>Concepto/código:</b> ${esc(r.recharge.code)} <button class="btn smm-copy" data-copy="${esc(r.recharge.code)}">Copiar</button></p>`:`<p><b>Código:</b> ${esc(r.recharge.code)}</p><p>Admin debe configurar la cuenta bancaria.</p>`}<label>Comprobante<input class="input recharge-file" data-code="${esc(r.recharge.code)}" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn primary recharge-upload" data-code="${esc(r.recharge.code)}">Enviar comprobante</button></div>`;
     box.querySelectorAll('.smm-copy').forEach(x=>x.onclick=()=>navigator.clipboard?.writeText(x.dataset.copy).then(()=>showToast('Copiado ✓')));
     bindUploads();
    }catch(err){showToast('❌ '+err.message);}

@@ -663,11 +663,11 @@ export default {
           if(admin)return json(env,req,400,{error:'Admin no recarga coins: entra como cliente'});
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para recargar'});
           const amountMXN=Math.round(Number(input.amountMXN!=null?input.amountMXN:coinsToMXN(input.coins||0))*100)/100;
-          if(!(amountMXN>=10)||amountMXN>100000)return json(env,req,400,{error:'Recarga mínima $10 MXN y máxima $100,000 MXN'});
+          if(!(amountMXN>=10)||amountMXN>100000)return json(env,req,400,{error:'Recarga mínima 100 coins y máxima 1,000,000 coins'});
           const bank=await paymentConfig(env);let code=rechargeCode();while(await getRecharge(env,code))code=rechargeCode();
           const r={code,username:account.username,accountName:account.name||account.username,amountMXN,coins:mxnToCoins(amountMXN),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
           await saveRecharge(env,r);
-          return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:!!(bank.clabe||bank.account),instructions:(bank.clabe||bank.account)?`Deposita exactamente $${amountMXN.toFixed(2)} MXN y pon como concepto ${code}. Al aprobarse recibes ${mxnToCoins(amountMXN).toLocaleString('es-MX')} coins.`:'Recarga registrada. Admin aún debe configurar la cuenta bancaria.'});
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:!!(bank.clabe||bank.account),instructions:(bank.clabe||bank.account)?`Deposita exactamente ${amountMXN.toFixed(2)} y pon como concepto ${code}. Al aprobarse recibes ${mxnToCoins(amountMXN).toLocaleString('es-MX')} coins.`:'Recarga registrada. Admin aún debe configurar la cuenta bancaria.'});
         }
         if(action==='upload-recharge-receipt'){
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
@@ -738,7 +738,7 @@ export default {
         const cfg=await paymentConfig(env);const bankConfigured=!!(cfg.clabe||cfg.account);
         let code=payCode();while(await getPayment(env,code))code=payCode();
         const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:svc.name,network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN:orderAmountMXN(svc,sale.price,quantity),amountCoins:mxnToCoins(orderAmountMXN(svc,sale.price,quantity)),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
-        await savePayment(env,pay);const order=await syncPaymentOrder(env,pay,svc);return json(env,req,200,{ok:true,payment:publicPayment(pay,admin),order:publicOrder(order,admin),bank:cfg,bankConfigured,instructions:bankConfigured?`Transfiere exactamente $${pay.amountMXN.toFixed(2)} MXN y pon como concepto ${code}`:'Pedido registrado. Admin aún debe configurar la cuenta bancaria para pagar.'});
+        await savePayment(env,pay);const order=await syncPaymentOrder(env,pay,svc);return json(env,req,200,{ok:true,payment:publicPayment(pay,admin),order:publicOrder(order,admin),bank:cfg,bankConfigured,instructions:bankConfigured?`Transfiere exactamente ${pay.amountMXN.toFixed(2)} y pon como concepto ${code}. Total: ${mxnToCoins(pay.amountMXN).toLocaleString('es-MX')} coins.`:'Pedido registrado. Admin aún debe configurar la cuenta bancaria para pagar.'});
       }
       if(action==='upload-receipt'){const code=String(input.code||'').toUpperCase(),pay=await getPayment(env,code);if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});
         const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});

@@ -83,8 +83,8 @@ document.body.insertAdjacentHTML('beforeend',`
   </div>
   <div class="krave-settings-list">
     <button type="button" data-profile="mascot"><span>🐾</span><b>Tu mascota</b><small>Especie, ropa y accesorio</small><i>›</i></button>
-    <button type="button" data-profile="orders"><span>📦</span><b>Pedidos</b><small>Seguimiento real SMM</small><i>›</i></button>
-    <button type="button" data-profile="wallet"><span>🪙</span><b>Mis coins</b><small>Saldo y recarga · $1 MXN = 10 coins</small><i>›</i></button>
+    <button type="button" data-profile="orders"><span>📦</span><b>Pedidos</b><small>Seguimiento KraveAI</small><i>›</i></button>
+    <button type="button" data-profile="wallet"><span>🪙</span><b>Mis coins</b><small>Saldo y recarga en coins</small><i>›</i></button>
     <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
     <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
     <button type="button" data-profile="clients" data-admin-only><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
