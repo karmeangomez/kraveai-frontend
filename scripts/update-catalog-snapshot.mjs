@@ -11,7 +11,7 @@
 
    El snapshot NO contiene costo del proveedor. Precios manuales de Admin
    se aplican encima en el Worker al servir. Si Admin cambia la config
-   premium (ancla/FX/margen), regenerar con KRAVE_PRICING_CFG='{"anchorMXN":200,"fxMXN":19,"minMargin":2.3}' */
+   premium (ancla/FX/margen), regenerar con KRAVE_PRICING_CFG='{"anchorMXN":300,"catalogBaseMXN":200,"pricingVersion":2,"fxMXN":19,"minMargin":2.3}' */
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';

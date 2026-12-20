@@ -225,7 +225,7 @@ function render(){
    ${state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
      ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: $${s.autoPricePer1000} · Mínimo seguro: $${s.minSafePricePer1000} MXN${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium MXN / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
-     <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · ancla IG Seguidores 100,000 = $20,000 MXN'}</small>
+     <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · ancla IG Seguidores 100,000 = $30,000 MXN · mínimo 10,000'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmOrders">📦 Pedidos</button><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
    </div></details>`:''}
    <button class="btn primary smm-send" id="smmOrder" ${s.enabled?'':'disabled'}>${s.enabled?(state.admin?'Enviar pedido ahora':'Pagar con coins y enviar'):'Precio a consultar'}</button>

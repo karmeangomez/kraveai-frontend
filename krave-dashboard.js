@@ -47,12 +47,12 @@ document.body.insertAdjacentHTML('beforeend',`
 <div class="sheet-backdrop" id="adminSheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
  <section class="krave-sheet"><div class="sheet-head"><div><h2 id="adminTitle">👑 Precios Premium</h2><p>Ya entraste como Admin. Aquí ves tu saldo y pones tu precio premium; el cliente nunca ve tu costo.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
  <div class="admin-balance"><span>Saldo SMMProvider</span><br><b id="adminBalance">—</b></div>
- <div class="pricing-config"><b>Precios automáticos premium</b><small>Ancla: Instagram Seguidores 100,000 = $20,000 MXN. Todo lo demás se adapta por costo y calidad, sin bajar del costo seguro. Puedes editar cualquier servicio.</small>
- <label>Ancla MXN / 1,000<input class="input" id="priceAnchor" type="number" min="1" step="1" value="200"></label>
+ <div class="pricing-config"><b>Precios automáticos premium</b><small>Ancla: Instagram Seguidores 100,000 = $30,000 MXN · mínimo 10,000. Todo lo demás conserva su precio y se adapta por costo y calidad, sin bajar del costo seguro. Puedes editar cualquier servicio.</small>
+ <label>Ancla MXN / 1,000<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
  <label>Dólar seguro MXN<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
  <label>Margen mínimo ×<input class="input" id="priceMargin" type="number" min="1.1" max="10" step="0.1" value="2.3"></label>
  <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
- <small>Coins: 1 coin = $1 MXN · IG Seguidores recomendado 200 coins/1,000 · IG Me gusta 225/1,000 · IG Vistas 10/1,000</small></div>
+ <small>Coins: 1 coin = $1 MXN · IG Seguidores recomendado 300 coins/1,000 · mínimo 10,000 · IG Me gusta 225/1,000 · IG Vistas 10/1,000</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>

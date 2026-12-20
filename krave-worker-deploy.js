@@ -81,7 +81,10 @@ function parseStart(s,h){h=h??statText(s);if(/\binstant|instantaneo|immediate|in
 function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-MX',{maximumFractionDigits:1})+'M';if(v>=1e3)return (v/1e3).toLocaleString('es-MX',{maximumFractionDigits:1})+'K';return String(Math.round(v));}
 function enrichStats(services){
  const groups=new Map();
- for(const s of services){const h=statText(s),sp=parseSpeed(s,h),st=parseStart(s,h);
+ for(const s of services){
+  /* Mínimo Karmean: seguidores Instagram solo desde 10,000 por pedido. */
+  if(s.network==='instagram'&&s.type==='followers')s.min=Math.max(Number(s.min||1),10000);
+  const h=statText(s),sp=parseSpeed(s,h),st=parseStart(s,h);
   s._search=norm(`${s.id} ${s.category} ${s.name}`);
   s._stats={speedMin:sp?.min||null,speedMax:sp?.max||null,speedLabel:sp?`${fmtSpeed(sp.min)}${sp.max!==sp.min?'–'+fmtSpeed(sp.max):''}/día`:'Velocidad no indicada',startHours:st?.hours??null,startLabel:st?.label||'Inicio según panel',lifetime:/lifetime|de por vida|life time/.test(h),nonDrop:/non ?drop|no drop|0% drop|%0 drop|sin caida/.test(h),real:/100% real|real users|usuarios reales/.test(h),bestClaim:/\bbest\b|top pick|recomendado/.test(h)};
   const k=`${s.network}|${s.type}`;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(s);}
@@ -111,14 +114,20 @@ function enrichStats(services){
  return services;
 }
 /* Precios premium KraveAI (ancla Karmean): mejor Instagram Seguidores =
-   $200 MXN/1,000 (100,000 = $20,000). El resto se adapta proporcional a
+   $300 MXN/1,000 (100,000 = $30,000), mínimo 10,000 por pedido. El resto
+   conserva su escala base de $200 para no subir los demás precios; se adapta proporcional a
    costo + calidad (Índice Krave), con piso por tipo y piso anti-pérdida
    costo USD x tipo de cambio seguro x margen mínimo. Admin puede editar
    cualquier servicio (override) o volver al automático; nunca bajo el
    costo seguro. El cliente solo ve el precio premium, nunca el costo. */
-const PRICING_DEFAULT={anchorMXN:200,fxMXN:19,minMargin:2.3,floors:{followers:35,likes:12,views:8,comments:80,shares:15,saves:15,live:60,other:25}};
+const PRICING_DEFAULT={anchorMXN:300,catalogBaseMXN:200,pricingVersion:2,fxMXN:19,minMargin:2.3,floors:{followers:35,likes:12,views:8,comments:80,shares:15,saves:15,live:60,other:25}};
 function mergePricing(saved){const c={...PRICING_DEFAULT,...(saved||{}),floors:{...PRICING_DEFAULT.floors,...((saved||{}).floors||{})}};
- c.anchorMXN=Math.min(100000,Math.max(1,Number(c.anchorMXN)||200));
+ /* Migración ancla 2026-12-20: config guardada anterior ($200) pasa a $300;
+    ediciones Admin posteriores se conservan porque ya traen pricingVersion 2. */
+ if(!saved||saved.pricingVersion!==2)c.anchorMXN=300;
+ c.pricingVersion=2;
+ c.anchorMXN=Math.min(100000,Math.max(1,Number(c.anchorMXN)||300));
+ c.catalogBaseMXN=Math.min(100000,Math.max(1,Number(c.catalogBaseMXN)||200));
  c.fxMXN=Math.min(40,Math.max(10,Number(c.fxMXN)||19));
  c.minMargin=Math.min(10,Math.max(1.1,Number(c.minMargin)||2.3));
  for(const k of Object.keys(c.floors))c.floors[k]=Math.min(100000,Math.max(0,Number(c.floors[k])||0));
@@ -133,13 +142,13 @@ function applyPricing(services,cfg){
  for(const s of services){
   const score=s._stats?.score||50;
   const quality=(.82+.36*(score/100))/qBase;
-  const raw=cfg.anchorMXN*(Math.max(s._rate,0)/anchorRate)*quality;
+  const raw=cfg.catalogBaseMXN*(Math.max(s._rate,0)/anchorRate)*quality; /* escala resto intacta */
   const floor=(cfg.floors[s.type]??cfg.floors.other)*(.7+.6*(score/100));
   const safe=Math.max(s._rate,0)*cfg.fxMXN*cfg.minMargin;
   s._autoPrice=roundPremium(Math.max(raw,floor,safe));
   s._minSafePrice=Math.ceil(safe*100)/100;
  }
- if(anchor&&anchor._minSafePrice<=cfg.anchorMXN)anchor._autoPrice=cfg.anchorMXN; /* IG Seguidores recomendado: $200/1,000 exacto */
+ if(anchor&&anchor._minSafePrice<=cfg.anchorMXN)anchor._autoPrice=cfg.anchorMXN; /* IG Seguidores recomendado: $300/1,000 exacto */
  return cfg;
 }
 function effectivePrice(s,p){
@@ -173,7 +182,7 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
    if(sale>=s._minSafePrice&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&(x.score||0)>(recommended._stats?.score||0))))recommended=s;
   }
   /* Precios ejemplo Karmean para el recomendado IG (solo si deja ganancia segura):
-     Seguidores $200/1,000 (100k=$20,000), Me gusta $225/1,000 (2,000=$450),
+     Seguidores $300/1,000 (10k=$3,000 · 100k=$30,000), Me gusta $225/1,000 (2,000=$450),
      Vistas $10/1,000 (10,000=$100). 1 coin = $1 MXN. */
   const igTarget=recommended&&recommended.network==='instagram'?{followers:cfg.anchorMXN,likes:225,views:10}[recommended.type]:null;
   if(recommended&&igTarget&&recommended._effSource==='auto'&&recommended._minSafePrice<=igTarget){recommended._autoPrice=igTarget;recommended._effPrice=igTarget;
@@ -267,7 +276,7 @@ async function buildPrivateChunk(env, pageIndex, meta, pageServices, cfg){
       const rate = rates[svc.id]; if (rate == null) continue;
       const score = svc.stats?.score || 50;
       const quality = (.82 + .36 * (score / 100)) / qBase;
-      const raw = cfg.anchorMXN * (Math.max(rate,0) / anchorRate) * quality;
+      const raw = cfg.catalogBaseMXN * (Math.max(rate,0) / anchorRate) * quality;
       const floor = (cfg.floors[svc.type] ?? cfg.floors.other) * (.7 + .6 * (score / 100));
       const safe = Math.max(rate,0) * cfg.fxMXN * cfg.minMargin;
       let autoPrice = roundPremium(Math.max(raw, floor, safe));
@@ -335,7 +344,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
 
 function publicService(s, p, admin) {
   const eff = effectivePrice(s, p);
-  const out = { id:s.id, name:s.name, category:s.category, network:s.network, type:s.type, min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price, currency:'MXN', enabled:eff.enabled, priceSource:eff.source, stats:s._stats||null };
+  const out = { id:s.id, name:s.name, category:s.category, network:s.network, type:s.type, min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price, currency:'MXN', enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, stats:s._stats||null };
   if (admin) { out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.minSafePricePer1000 = s._minSafePrice; out.profitPer1000MXN = s._profitPer1000MXN ?? null; out.marginRatio = s._marginRatio ?? null; }
   return out;
 }
