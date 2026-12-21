@@ -710,7 +710,13 @@ function igField(html,key){
 async function visionDescribe(env,bytes){
  if(!env||!env.AI||!bytes||!bytes.length)return '';
  const prompt='Describe en español, en una sola línea corta, qué se ve en esta foto: persona, ropa y colores, lugar y ambiente. Solo la descripción.';
- for(const model of ['@cf/meta/llama-3.2-11b-vision-instruct','@cf/llava-hf/llava-1.5-7b-hf']){
+ try{
+  let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
+  const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+btoa(bin)}}]}],max_tokens:120});
+  const text=decodeHtmlText(out?.response||out?.description||'');
+  if(text)return text;
+ }catch(e){}
+ for(const model of ['@cf/meta/llama-3.2-11b-vision-instruct','@cf/llava-hf/llava-1.5-7b-hf','@cf/unum/uform-gen2-qwen-500m']){
   try{const out=await env.AI.run(model,{image:[...bytes],prompt,max_tokens:120});
    const text=decodeHtmlText(out?.response||out?.description||'');
    if(text)return text;}catch(e){}
