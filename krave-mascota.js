@@ -397,7 +397,7 @@
   }
   function contenidoMascota(c, estadoFigura) {
     if (estadoMascota === "esfera" || estadoMascota === "laptop") {
-      return videoMascotaHtml("krave-masc-video krave-masc-video-hero") + `<span class="krave-masc-especie">${figura(c, estadoFigura)}</span>`;
+      return videoMascotaHtml("krave-masc-video krave-masc-video-hero");
     }
     return figura(c, estadoFigura);
   }
