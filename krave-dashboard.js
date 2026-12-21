@@ -483,10 +483,11 @@ async function refreshAccountsPanel(opts={}){
 
    <section class="krave-accounts-section krave-own-ig"><h2>📸 Mis cuentas de Instagram</h2>
     <p class="krave-section-note">Conecta una cuenta <b>tuya</b> y queda <b>esperando orden</b>: cuando un cliente pida un servicio sobre una foto o reel, tu cuenta <b>va y comenta sola exactamente en ese enlace</b> con un comentario natural según la foto. <b>Ritmo humano:</b> máximo 8 comentarios al día por cuenta, espera aleatoria de 12 a 25 min entre comentarios y pausa de noche (23:00–07:00).</p>
-    <div class="krave-create-client"><b>🆓 Gratis, sin proxy: navegador de Muse</b><div>
+    <div class="krave-create-client"><b>➕ Añadir cuenta · navegador de Muse</b><div>
       <input class="input" id="ownIgMuseUsername" placeholder="@usuario de tu cuenta" value="${escHtml((ownIgAccounts.find(a=>a.mode!=='muse'&&!a.hasSession)||{}).username||'')}" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
-      <button class="krave-yes-btn" id="ownIgMuseEnable" type="button">Activar modo navegador Muse</button>
-    </div><small class="krave-create-note">La cuenta inicia sesión <b>una vez en el navegador de Muse</b> y la sesión se mantiene activa ahí. KraveAI solo guarda la <b>cola de comentarios</b>: no guarda contraseña ni sessionid, no inicia sesión desde el servidor y no necesitas proxy de pago. Al confirmarse la sesión verás 🟢 <b>ACTIVA · esperando orden</b>.</small></div>
+      <button class="krave-yes-btn" id="ownIgMuseEnable" type="button">➕ Añadir cuenta y abrir Instagram</button>
+      <div id="ownIgMuseMsg"></div>
+    </div><small class="krave-create-note"><b>Como en Muse:</b> toca <b>Añadir cuenta</b> y se abre la página principal de Instagram. Inicia sesión normal ahí y resuelve código o verificación si lo pide. La <b>sesión y cookies quedan guardadas en el perfil del navegador de Muse</b> (no se exportan ni se muestran); KraveAI guarda la cuenta y su <b>cola de comentarios</b>, sin contraseña, sin sessionid y sin proxy. Para que la sesión quede en ese navegador, abre KraveAI <b>dentro de Muse</b>. Al confirmarse verás 🟢 <b>ACTIVA · esperando orden</b> y comentará sola cada pedido en el enlace exacto.</small></div>
     <div class="krave-create-client"><b>Conectar cuenta propia</b><div>
       <input class="input" id="ownIgUsername" placeholder="@usuario de tu cuenta" value="${escHtml(ownIgInputs.username||'')}" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
       <input class="input" id="ownIgPassword" type="password" placeholder="Contraseña (solo para iniciar sesión)" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
@@ -509,7 +510,7 @@ async function refreshAccountsPanel(opts={}){
       const st=a.mode==='muse'?(ownIgReady(a)?['🟢 Activa · esperando orden','🆓 Sesión activa en el navegador de Muse · gratis, sin proxy'+(a.museLastSeenAt?' · confirmado '+fmtDateTime(a.museLastSeenAt):'')]:a.sessionStatus==='vencida'?['❌ Sesión vencida','Hay que volver a iniciar sesión en el navegador de Muse']:['🟠 Esperando navegador Muse','Muse confirma la sesión y queda activa esperando orden']):!a.hasSession?['⚠️ Sin sesión','Inicia sesión arriba para que comente sola']:a.sessionStatus==='verified'?['✅ Activa · esperando orden','Sesión verificada '+(a.verifiedAt?fmtDateTime(a.verifiedAt):'')+' · se mantiene activa sola']:a.sessionStatus==='vencida'?['❌ Sesión vencida','Vuelve a iniciar sesión con esta cuenta']:['🟠 Sin verificar','Toca Verificar sesión'];
       return `<article class="krave-client-account"><div class="krave-client-head"><span><b>@${escHtml(a.username)}</b><small>${escHtml(a.label||'Cuenta propia')} · ${a.active?'Activa':'Pausada'} · ${Number(a.tasksDone||0)} comentario(s) publicados</small></span><span class="krave-client-balance"><small class="krave-ig-pill ${ownIgReady(a)?'ok':(a.hasSession||a.mode==='muse')?'warn':'bad'}">${st[0]}</small><b>${a.autoComment?'🤖 Comenta pedidos sola':'Comentarios automáticos apagados'}</b></span></div>
       <p class="krave-section-note">${escHtml(st[1])}${a.lastError?'<br>⚠️ '+escHtml(a.lastError):''}</p>
-      <div class="krave-client-actions">${a.mode==='muse'?`<button type="button" data-own-ig-disconnect="${escHtml(a.id)}">Desconectar</button>`:a.hasSession?`<button type="button" data-own-ig-verify="${escHtml(a.id)}">Verificar sesión</button><button type="button" data-own-ig-auto="${escHtml(a.id)}" data-auto="${a.autoComment?'0':'1'}">${a.autoComment?'Apagar automático':'Encender automático'}</button><button type="button" data-own-ig-disconnect="${escHtml(a.id)}">Desconectar</button>`:''}<button type="button" data-own-ig-toggle="${escHtml(a.id)}" data-active="${a.active?'0':'1'}">${a.active?'Pausar':'Activar'}</button><button type="button" data-own-ig-delete="${escHtml(a.id)}">Quitar</button></div></article>`;}).join(''):'<div class="krave-empty">🔴 Sin cuenta conectada en el panel todavía. Conéctala arriba; cuando quede activa verás aquí su tarjeta con 🟢 ACTIVA · esperando orden.</div>'}
+      <div class="krave-client-actions">${a.mode==='muse'?`<a class="krave-history-toggle" href="https://www.instagram.com/accounts/login/" target="_blank" rel="noopener">📸 Abrir Instagram</a><button type="button" data-own-ig-disconnect="${escHtml(a.id)}">Desconectar</button>`:a.hasSession?`<button type="button" data-own-ig-verify="${escHtml(a.id)}">Verificar sesión</button><button type="button" data-own-ig-auto="${escHtml(a.id)}" data-auto="${a.autoComment?'0':'1'}">${a.autoComment?'Apagar automático':'Encender automático'}</button><button type="button" data-own-ig-disconnect="${escHtml(a.id)}">Desconectar</button>`:''}<button type="button" data-own-ig-toggle="${escHtml(a.id)}" data-active="${a.active?'0':'1'}">${a.active?'Pausar':'Activar'}</button><button type="button" data-own-ig-delete="${escHtml(a.id)}">Quitar</button></div></article>`;}).join(''):'<div class="krave-empty">🔴 Sin cuenta conectada en el panel todavía. Conéctala arriba; cuando quede activa verás aquí su tarjeta con 🟢 ACTIVA · esperando orden.</div>'}
     <div class="krave-create-client"><b>Prueba real: comentar ahora</b><div>
       <select class="input" id="ownIgAccount">${ownIgAccounts.filter(a=>a.active&&(a.hasSession||a.mode==='muse')).map(a=>`<option value="${escHtml(a.id)}" ${ownIgInputs.account===a.id?'selected':''}>@${escHtml(a.username)}${a.mode==='muse'?' 🆓 navegador Muse':a.sessionStatus==='verified'?' ✅':''}</option>`).join('')||'<option value="">Primero conecta una cuenta</option>'}</select>
       <input class="input" id="ownIgLink" placeholder="Enlace de la foto o reel" value="${escHtml(ownIgInputs.link||'')}" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
@@ -555,11 +556,18 @@ async function refreshAccountsPanel(opts={}){
   const ownIgUsernameInput=$('#ownIgUsername');
   if(ownIgUsernameInput){ownIgUsernameInput.addEventListener('input',()=>{if(!ownIgApplyCooldown())ownIgMsg('');});ownIgApplyCooldown();}
   const ownIgMuseEnable=$('#ownIgMuseEnable');if(ownIgMuseEnable)ownIgMuseEnable.onclick=async()=>{
-   const username=$('#ownIgMuseUsername').value.trim();
-   if(!username){ownIgMsg('❌ Escribe el <b>@usuario</b> de la cuenta que vive en el navegador de Muse.');showToast('Escribe el @usuario');$('#ownIgMuseUsername').focus();return;}
-   ownIgBusy(ownIgMuseEnable,true,'Activando modo gratuito…');
-   try{const d=await adminApi('admin-ig-own-muse-enable',token,{username});showToast(d.message||'🆓 Modo navegador Muse activado');accountsSignature='';await refreshAccountsPanel({refreshOrders:false,focusOwnIg:true});}
-   catch(e){ownIgMsg('❌ '+escHtml(e.message));showToast('❌ '+e.message);ownIgBusy(ownIgMuseEnable,false,'Activar modo navegador Muse');}
+   const username=$('#ownIgMuseUsername').value.trim().replace(/^@/,'');
+   const museMsg=(html)=>{const m=$('#ownIgMuseMsg');if(m)m.innerHTML=html?('<p class="krave-section-note">'+html+'</p>'):'';};
+   if(!username){museMsg('❌ Escribe el <b>@usuario</b> de la cuenta que quieres añadir.');showToast('Escribe el @usuario');$('#ownIgMuseUsername').focus();return;}
+   /* Abrir Instagram en el mismo gesto del toque: si KraveAI está
+      dentro de Muse, la sesión queda en el perfil de ese navegador. */
+   const igWin=window.open('https://www.instagram.com/accounts/login/','_blank');
+   ownIgBusy(ownIgMuseEnable,true,'Añadiendo cuenta…');
+   museMsg('📸 Se abrió Instagram: inicia sesión normal con <b>@'+escHtml(username)+'</b> y resuelve código o verificación si lo pide. La sesión queda guardada en el navegador de Muse y la cuenta entra a la cola de KraveAI.');
+   try{const d=await adminApi('admin-ig-own-muse-enable',token,{username,loginRequested:true});
+    if(!igWin)museMsg('📸 Cuenta añadida a la cola. <a href="https://www.instagram.com/accounts/login/" target="_blank" rel="noopener"><b>Toca aquí para abrir Instagram</b></a>, inicia sesión normal y resuelve la verificación. Después vuelve a KraveAI: al confirmarse la sesión verás 🟢 ACTIVA.');
+    showToast(d.message||'📸 Cuenta añadida: inicia sesión en Instagram');accountsSignature='';await refreshAccountsPanel({refreshOrders:false,focusOwnIg:true});}
+   catch(e){museMsg('❌ '+escHtml(e.message));showToast('❌ '+e.message);ownIgBusy(ownIgMuseEnable,false,'➕ Añadir cuenta y abrir Instagram');}
   };
   const ownIgLogin=$('#ownIgLogin');if(ownIgLogin)ownIgLogin.onclick=async()=>{
    const username=$('#ownIgUsername').value.trim(),password=$('#ownIgPassword').value,label=$('#ownIgLabel').value.trim();
