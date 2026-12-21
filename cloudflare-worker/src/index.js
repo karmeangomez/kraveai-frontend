@@ -750,7 +750,7 @@ async function analyzeIgLink(env,link){
  /* Visión real de la imagen cuando el binding Workers AI (AI) existe. */
  if(env&&env.AI&&image){
   try{const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),9000);
-   const ir=await fetch(image,{signal:ctl.signal});clearTimeout(t);
+   const ir=await fetch(image,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'image/avif,image/webp,image/jpeg,image/png,*/*','referer':'https://www.instagram.com/'}});clearTimeout(t);
    const bytes=new Uint8Array(await ir.arrayBuffer());
    const vision=bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
    if(vision){const vf=commentDetailsFrom(vision);for(const d of vf.details)if(!found.details.includes(d))found.details.unshift(d);
