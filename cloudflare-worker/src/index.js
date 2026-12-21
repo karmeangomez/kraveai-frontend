@@ -217,6 +217,13 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
    if(s.min<=s.max&&x.speedMax&&(!value||x.speedMax/sale>value._stats.speedMax/value._effPrice))value=s;
    if(s.min<=s.max&&sale>=s._minSafePrice&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&(x.score||0)>(recommended._stats?.score||0))))recommended=s;
   }
+  /* Instagram Comentarios: recomendado = personalizado, mejor calidad
+     y sin caída (no emoji/aleatorio), aunque otro convenga por precio. */
+  if(list[0]?.network==='instagram'&&list[0]?.type==='comments'){
+    const quality=x=>{const h=String(x.name||'')+' '+String(x.category||'');return (/high quality|alta calidad|\bhq\b/i.test(h)?40:0)+(/\breal\b|cuentas reales/i.test(h)?25:0)+(/refill|reposici/i.test(h)?20:0)+(x._stats?.nonDrop||/non ?drop|no drop|sin caida/i.test(norm(h))?30:0)+(x._stats?.score||0)-Math.min(20,Number(x._effPrice||0)*10/500);};
+    const custom=priced.filter(x=>isCustomComments(x)&&(x._stats?.nonDrop||/non ?drop|no drop|sin caida/i.test(norm(String(x.name||'')+' '+String(x.category||''))))).sort((a,b)=>quality(b)-quality(a))[0];
+    if(custom)recommended=custom;
+  }
   for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended'].includes(x)));
    if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
  }

@@ -14,6 +14,7 @@ const COINS_PER_MXN=10;
 const MIN_RECHARGE_COINS=10000;
 const orderTotal=(s,qty)=>Math.round(Math.max(Number(s?.minChargeCoins||0),Number(s?.salePricePer1000||0)*Number(qty||0)/1000)*100)/100;
 const isCustomIgComments=s=>!!s&&(s.customComments===true||(s.network==='instagram'&&s.type==='comments'&&/custom|personaliz/i.test(String(s.name||'')+' '+String(s.category||''))));
+const customQualityScore=s=>{const h=String(s?.name||'')+' '+String(s?.category||'');return (/high quality|alta calidad|\bhq\b/i.test(h)?40:0)+(/\breal\b|cuentas reales/i.test(h)?25:0)+(/refill|reposici/i.test(h)?20:0)+(s?.stats?.nonDrop||/non ?drop|no drop|sin ca[ií]da/i.test(h)?30:0)+(s?.stats?.score||0)-Math.min(20,Number(s?.salePricePer1000||0)/500);};
 const customCommentLines=v=>String(v||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 const chargeText=(s,qty)=>s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins'+(state.admin?' · $'+(orderTotal(s,qty)/COINS_PER_MXN).toFixed(2)+' MXN':'');
 async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
@@ -86,7 +87,8 @@ function fallbackStats(list){
   const priced=g.filter(s=>s.salePricePer1000>0),prices=priced.map(s=>s.salePricePer1000),speeds=priced.map(s=>s.stats.speedMax).filter(Boolean);
   const logNorm=(v,arr,inv=false)=>{if(!v||!arr.length)return .25;const lo=Math.log(Math.min(...arr)),hi=Math.log(Math.max(...arr));const x=hi>lo?(Math.log(v)-lo)/(hi-lo):1;return inv?1-x:x;};
   priced.forEach(s=>{const x=s.stats;x.convenience=Math.round((30*logNorm(s.salePricePer1000,prices,true)+25*logNorm(x.speedMax,speeds)+(x.lifetime?15:s.refill?12:0)+(x.nonDrop?10:0)+(x.startHours===0?4:x.startHours!=null?2:1)+(s.cancel?2:0)+15*((x.score||50)/100))*10)/10;});
-  const recommended=g.find(s=>s.stats.badges?.includes('recommended'))||[...priced].sort((a,b)=>(b.stats.convenience||0)-(a.stats.convenience||0)||b.stats.score-a.stats.score)[0];
+  const igCustom=g[0]?.network==='instagram'&&g[0]?.type==='comments'?priced.filter(x=>isCustomIgComments(x)&&(x.stats.nonDrop||/non ?drop|no drop|sin ca[ií]da/i.test(String(x.name||'')+' '+String(x.category||'')))).sort((a,b)=>customQualityScore(b)-customQualityScore(a))[0]:null;
+  const recommended=igCustom||g.find(s=>s.stats.badges?.includes('recommended'))||[...priced].sort((a,b)=>(b.stats.convenience||0)-(a.stats.convenience||0)||b.stats.score-a.stats.score)[0];
   g.forEach(s=>{const b=new Set((s.stats.badges||[]).filter(x=>x!=='recommended'));if(s===best)b.add('best');if(s===fast)b.add('fastest');if(s===cheap)b.add('cheapest');if(s===value)b.add('value');if(s===recommended)b.add('recommended');s.stats.badges=[...b];});});
  return list;
 }
@@ -170,7 +172,7 @@ function categoryOptions(){const net=(state.network||'').toLowerCase();const syn
  return `<option value="">Todas las categorías</option>`+cats.map(c=>`<option value="${esc(c)}" ${c===state.category?'selected':''} title="${esc(categoryLabel(c))}">${esc(categoryLabel(c))}</option>`).join('');}
 function optionTitle(s){
  const b=s.stats?.badges||[];
- if(b.includes('recommended'))return s.refill||s.stats?.lifetime?'★ Recomendado · barato, rápido y con reposición':'★ Recomendado · el que más conviene';
+ if(b.includes('recommended'))return isCustomIgComments(s)?'★ Recomendado · personalizado, alta calidad y sin caída':s.refill||s.stats?.lifetime?'★ Recomendado · barato, rápido y con reposición':'★ Recomendado · el que más conviene';
  if(b.includes('best'))return '★ Mejor opción';
  if(b.includes('cheapest'))return '🪙 Más barato';
  if(b.includes('fastest'))return '⚡ Más rápido';
