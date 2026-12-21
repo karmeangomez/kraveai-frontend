@@ -494,8 +494,8 @@ async function refreshAccountsPanel(opts={}){
       <div class="krave-create-client"><div>
       <textarea class="input" id="ownIgSession" rows="3" placeholder="Pega aquí el sessionid, el JSON de cookies o todo el cookies.txt" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></textarea>
       <input class="input" id="ownIgSessionFile" type="file" accept=".txt,.json,text/plain,application/json">
-      <button class="krave-yes-btn" id="ownIgConnect" type="button">Conectar sesión y dejarla activa</button>
-      </div><small class="krave-create-note"><b>Sin contraseña y sin reintentar el login:</b> en una computadora entra a <b>instagram.com</b> con tu cuenta, instala la extensión <b>Cookie-Editor</b>, ábrela en Instagram, toca <b>Export → JSON</b> y pega eso aquí (o sube el archivo cookies.txt). KraveAI verifica quién es, la deja <b>activa</b> y comenta sola. Se guarda cifrado y nunca se muestra; no lo compartas con nadie más.</small></div>
+      <button class="krave-yes-btn" id="ownIgConnect" type="button">Conectar sesión y dejarla activa</button><button class="krave-history-toggle" id="ownIgCopyLink" type="button">📋 Copiar enlace para abrir en computadora</button>
+      </div><small class="krave-create-note"><b>Sin contraseña y sin reintentar el login:</b> en una computadora entra a <b>instagram.com</b> con tu cuenta, instala la extensión <b>Cookie-Editor</b>, ábrela en Instagram, toca <b>Export → JSON</b> y pega eso aquí (o sube el archivo cookies.txt). KraveAI verifica quién es, la deja <b>activa</b> y comenta sola. Puedes hacerlo desde la computadora abriendo <b>kraveai.netlify.app</b> como Admin → Cuentas, en la misma sección. Se guarda cifrado y nunca se muestra; no lo compartas con nadie más.</small></div>
     </details></div>
     ${ownIgAccounts.length?ownIgAccounts.map(a=>{
       const st=!a.hasSession?['⚠️ Sin sesión','Inicia sesión arriba para que comente sola']:a.sessionStatus==='verified'?['✅ Activa y verificada','Sesión verificada '+(a.verifiedAt?fmtDateTime(a.verifiedAt):'')]:a.sessionStatus==='vencida'?['❌ Sesión vencida','Vuelve a iniciar sesión con esta cuenta']:['🟠 Sin verificar','Toca Verificar sesión'];
@@ -553,6 +553,7 @@ async function refreshAccountsPanel(opts={}){
    catch(e){ownIgMsg('❌ '+escHtml(e.message));showToast('❌ '+e.message);ownIgBusy(ownIg2faBtn,false,'Confirmar código y conectar');}
   };
   const ownIgSessionFile=$('#ownIgSessionFile');if(ownIgSessionFile)ownIgSessionFile.onchange=async()=>{const f=ownIgSessionFile.files&&ownIgSessionFile.files[0];if(!f)return;try{$('#ownIgSession').value=await f.text();showToast('📄 Archivo cargado: toca Conectar sesión');}catch(_){showToast('❌ No se pudo leer el archivo');}};
+  const ownIgCopyLink=$('#ownIgCopyLink');if(ownIgCopyLink)ownIgCopyLink.onclick=async()=>{try{await navigator.clipboard.writeText('https://kraveai.netlify.app');showToast('📋 Enlace copiado: ábrelo en la computadora como Admin');}catch(_){showToast('Abre kraveai.netlify.app en la computadora');}};
   const ownIgConnect=$('#ownIgConnect');if(ownIgConnect)ownIgConnect.onclick=async()=>{
    const session=$('#ownIgSession').value.trim(),label=$('#ownIgLabel').value.trim();
    if(!session){showToast('Pega el sessionid de tu cuenta');return;}
