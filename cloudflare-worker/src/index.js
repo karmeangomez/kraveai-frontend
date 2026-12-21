@@ -1241,13 +1241,42 @@ export default {
           const password=String(input.password||'');
           if(!/^[a-z0-9._]{1,30}$/.test(username))return json(env,req,400,{error:'Escribe el usuario de Instagram de tu cuenta'});
           if(password.length<6)return json(env,req,400,{error:'Escribe la contraseña de esa cuenta (solo se usa para iniciar sesión, no se guarda)'});
-          let res;try{res=await igLogin(username,password);}catch(e){if(e.needSession)return json(env,req,429,{error:e.message,needSession:true,retryAfterMinutes:e.retryAfterMinutes||180});if(e.checkpointUrl)return json(env,req,422,{error:e.message,checkpointUrl:e.checkpointUrl});throw e;}
+          /* La cuenta se guarda visible aunque Instagram frene el login:
+             aparece abajo como sin sesión, nunca "no pasa nada". */
+          let pendingAccount=accounts.find(x=>x.username===username);
+          if(!pendingAccount){pendingAccount={id:crypto.randomUUID(),username,label:String(input.label||'').trim().slice(0,60),active:true,autoComment:true,sessionEnc:null,sessionStatus:'sin_sesion',createdAt:new Date().toISOString(),tasksDone:0};accounts.unshift(pendingAccount);}
+          if(input.label)pendingAccount.label=String(input.label).trim().slice(0,60);
+          await save();
+          /* Enfriamiento POR CUENTA en servidor: el freno de una cuenta
+             no bloquea iniciar sesión con otra. */
+          const cooldowns=(await env.KRAVE_SMM.get('own-ig-login-cooldowns','json').catch(()=>null))||{};
+          const cooldownLeft=Number(cooldowns[username]||0)-Date.now();
+          if(cooldownLeft>0){
+            pendingAccount.lastError='Instagram frenó el inicio con contraseña de @'+username+'. Solo esta cuenta está en enfriamiento; conecta su sesión ya iniciada o prueba otra cuenta.';
+            await save();
+            return json(env,req,429,{...pub(),error:pendingAccount.lastError,needSession:true,username,retryAfterMinutes:Math.max(1,Math.ceil(cooldownLeft/60000))});
+          }
+          let res;
+          try{res=await igLogin(username,password);}
+          catch(e){
+            pendingAccount.lastError=e.message;
+            if(!pendingAccount.sessionEnc)pendingAccount.sessionStatus='sin_sesion';
+            await save();
+            if(e.needSession){
+              cooldowns[username]=Date.now()+(e.retryAfterMinutes||180)*60000;
+              Object.keys(cooldowns).forEach(k=>{if(!(Number(cooldowns[k])>Date.now()))delete cooldowns[k];});
+              await env.KRAVE_SMM.put('own-ig-login-cooldowns',JSON.stringify(cooldowns));
+              return json(env,req,429,{...pub(),error:e.message,needSession:true,username,retryAfterMinutes:e.retryAfterMinutes||180});
+            }
+            return json(env,req,e.status||422,{...pub(),error:e.message,username,...(e.checkpointUrl?{checkpointUrl:e.checkpointUrl}:{})});
+          }
+          if(cooldowns[username]){delete cooldowns[username];await env.KRAVE_SMM.put('own-ig-login-cooldowns',JSON.stringify(cooldowns));}
           if(res.twoFactor){
             const pendingId=crypto.randomUUID();
             await env.KRAVE_SMM.put('own-ig-2fa:'+pendingId,JSON.stringify({username,identifier:res.twoFactor.identifier,cookieEnc:await ownIgEncrypt(env,res.twoFactor.cookie),label:String(input.label||'').slice(0,60)}),{expirationTtl:600});
             return json(env,req,200,{...pub(),twoFactor:true,pendingId,username,message:'📲 Instagram envió un código de verificación'+(res.twoFactor.methods?' ('+res.twoFactor.methods.trim()+')':'')+' para @'+username+'. Escríbelo abajo y toca Confirmar código.'});
           }
-          const a=await upsertConnected(res.cookie,input.label);
+          let a;try{a=await upsertConnected(res.cookie,input.label);}catch(e){pendingAccount.lastError=e.message;await save();return json(env,req,e.status||422,{...pub(),error:e.message,username});}
           return json(env,req,200,{...pub(),connected:a.username,message:'✅ @'+a.username+' inició sesión y quedó activa y verificada. Comentará sola los pedidos de foto/reel.'});
         }
         if(action==='admin-ig-own-login-2fa'){
