@@ -1282,19 +1282,27 @@ export default {
         return ownIgSerial(async()=>{
           const{accounts,tasks}=await loadOwnIg(env);
           const username=String(input.username||'').trim().replace(/^@/,'').toLowerCase();
-          const account=username?accounts.find(a=>a.mode==='muse'&&a.username===username):null;
+          let account=username?accounts.find(a=>a.username===username):null;
           const now=Date.now();
-          if(account){account.museLastSeenAt=new Date(now).toISOString();account.museStatus='activa';account.loginRequestedAt=null;account.lastError=null;}
+          if(action==='ig-muse-heartbeat'&&username){
+            /* El procesador solo manda heartbeat tras verificar esa cuenta
+               iniciada en el navegador real. Si Karmean inició sesión desde
+               KraveAI pero el registro quedó en modo sesión/sin registrar,
+               se corrige aquí: nunca 404 ni panel en "sin sesión". */
+            if(!/^[a-z0-9._]{1,30}$/.test(username)||username.startsWith('.')||username.endsWith('.')||username.includes('..'))return json(env,req,400,{error:'Usuario de Instagram inválido',username});
+            if(!account){account={id:crypto.randomUUID(),username,createdAt:new Date(now).toISOString(),tasksDone:0};accounts.unshift(account);}
+            account.mode='muse';account.active=true;account.autoComment=true;
+          }
+          if(account&&account.mode==='muse'){account.museLastSeenAt=new Date(now).toISOString();account.museStatus='activa';account.loginRequestedAt=null;account.lastError=null;}
           if(action==='ig-muse-heartbeat'){
-            if(username&&!account)return json(env,req,404,{error:'Cuenta no activada en modo navegador Muse',username});
             await saveOwnIg(env,accounts,tasks);
-            return json(env,req,200,{ok:true,username:username||null,waiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length});
+            return json(env,req,200,{ok:true,username:username||null,registered:!!account,ready:!!account,statusText:account?'Activa en navegador Muse · esperando orden':null,waiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length});
           }
           if(action==='ig-muse-peek'){
             const due=tasks.filter(t=>t.processor==='muse'&&t.status==='queued'&&(!t.nextAttemptAt||Date.parse(t.nextAttemptAt)<=now))
               .sort((x,y)=>String(x.nextAttemptAt||x.createdAt).localeCompare(String(y.nextAttemptAt||y.createdAt)))[0];
             const next=tasks.filter(t=>t.processor==='muse'&&t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null;
-            const pendingAccounts=accounts.filter(a=>a.mode==='muse'&&a.active!==false&&a.autoComment!==false&&['esperando_login','esperando_navegador','vencida'].includes(a.museStatus||'esperando_navegador')).map(a=>({username:a.username,museStatus:a.museStatus||'esperando_navegador',loginRequestedAt:a.loginRequestedAt||null}));
+            const pendingAccounts=accounts.filter(a=>a.active!==false&&a.autoComment!==false&&((a.mode==='muse'&&['esperando_login','esperando_navegador','vencida'].includes(a.museStatus||'esperando_navegador'))||(a.mode!=='muse'&&!a.sessionEnc))).map(a=>({username:a.username,museStatus:a.mode==='muse'?(a.museStatus||'esperando_navegador'):'esperando_login',loginRequestedAt:a.loginRequestedAt||null}));
             return json(env,req,200,{ok:true,task:due?{id:due.id,username:due.username,link:igCanonicalLink(due.link)||due.link,shortcode:due.shortcode||igShortcode(due.link),comment:due.comment,orderId:due.orderId||null}:null,nextAttemptAt:next,waiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length,pendingAccounts});
           }
           if(action==='ig-muse-claim'){
