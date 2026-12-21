@@ -514,3 +514,21 @@ html[data-krave-theme="night"] .krave-payment-code{background:rgba(8,47,92,.9);c
 .krave-receipt-view iframe{display:block;width:100%;height:72dvh;border:0;background:#fff}
 .krave-receipt-actions{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-top:.8rem;text-align:center;text-decoration:none}
 .krave-receipt-actions a{text-decoration:none}
+
+/* Estado visible cuenta IG propia */
+.krave-accounts-summary{grid-template-columns:repeat(5,1fr)}
+.krave-ig-ready-tile{border-color:rgba(18,184,134,.65)!important;background:linear-gradient(145deg,rgba(220,255,240,.95),rgba(255,255,255,.88))!important}
+.krave-ig-status-banner{border-radius:1.15rem;padding:.85rem .95rem;margin:.1rem 0 .8rem;border:2px solid}
+.krave-ig-status-banner b{display:block;font-size:1.02rem;line-height:1.3}
+.krave-ig-status-banner small{display:block;margin-top:.3rem;font-weight:800;line-height:1.45;opacity:.92}
+.krave-ig-status-banner.ok{background:linear-gradient(145deg,#dcfce7,#ecfdf5);border-color:#12b886;color:#065f46}
+.krave-ig-status-banner.warn{background:linear-gradient(145deg,#fef3c7,#fffbeb);border-color:#f59e0b;color:#92400e}
+.krave-ig-status-banner.bad{background:linear-gradient(145deg,#ffe4e6,#fff1f2);border-color:#f43f5e;color:#881337}
+.krave-ig-pill{display:inline-block!important;border-radius:999px;padding:.32rem .6rem;font-weight:950!important}
+.krave-ig-pill.ok{background:#12b886;color:#fff!important}
+.krave-ig-pill.warn{background:#f59e0b;color:#fff!important}
+.krave-ig-pill.bad{background:#e11d48;color:#fff!important}
+@media(max-width:560px){.krave-accounts-summary{grid-template-columns:repeat(2,1fr)}.krave-accounts-summary span:last-child{grid-column:span 2}}
+html[data-krave-theme="night"] .krave-ig-status-banner.ok{background:linear-gradient(145deg,rgba(6,78,59,.92),rgba(4,47,46,.92));color:#d1fae5}
+html[data-krave-theme="night"] .krave-ig-status-banner.warn{background:linear-gradient(145deg,rgba(120,53,15,.92),rgba(69,26,3,.92));color:#fef3c7}
+html[data-krave-theme="night"] .krave-ig-status-banner.bad{background:linear-gradient(145deg,rgba(136,19,55,.92),rgba(76,5,25,.92));color:#ffe4e6}

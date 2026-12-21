@@ -434,10 +434,13 @@ async function refreshAccountsPanel(opts={}){
    adminApi('admin-list-users',token),
    adminApi('recharges',token).catch(()=>({recharges:[]})),
    adminApi('orders',token,{refresh:refreshOrders}).catch(()=>({orders:[]})),
-   adminApi('admin-ig-own-list',token).catch(()=>({accounts:[],tasks:[]}))
+   adminApi('admin-ig-own-list',token).catch(e=>({accounts:[],tasks:[],ownIgError:e.message||'No se pudo leer el estado'}))
   ]);
-  const users=usersData.users||[],recharges=rechargeData.recharges||[],orders=ordersData.orders||[],ownIgAccounts=ownIgData.accounts||[],ownIgTasks=ownIgData.tasks||[],ownIgQueue=ownIgData.queue||{};
-  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
+  const users=usersData.users||[],recharges=rechargeData.recharges||[],orders=ordersData.orders||[],ownIgAccounts=ownIgData.accounts||[],ownIgTasks=ownIgData.tasks||[],ownIgQueue=ownIgData.queue||{},ownIgError=ownIgData.ownIgError||'';
+  const ownIgReady=a=>a.ready!=null?!!a.ready:!!(a.active&&a.autoComment&&a.hasSession&&a.sessionStatus==='verified');
+  const ownIgReadyAccounts=ownIgAccounts.filter(ownIgReady),ownIgConnected=ownIgAccounts.filter(a=>a.hasSession);
+  const ownIgBanner=ownIgError?['bad','🔴 No se pudo leer el estado de Instagram',ownIgError+' · Toca Actualizar arriba.']:ownIgReadyAccounts.length?['ok','🟢 '+ownIgReadyAccounts.map(a=>'@'+a.username).join(', ')+' · ACTIVA · esperando orden','Sesión verificada'+(ownIgReadyAccounts[0].verifiedAt?' '+fmtDateTime(ownIgReadyAccounts[0].verifiedAt):'')+' · Al entrar un pedido de foto/reel comentará sola en el enlace exacto.']:ownIgConnected.length?['warn','🟠 '+ownIgConnected.map(a=>'@'+a.username).join(', ')+' conectada, pero NO lista para comentar',ownIgConnected.map(a=>'@'+a.username+': '+(!a.active?'está pausada':a.sessionStatus==='vencida'?'sesión vencida, reconecta':a.sessionStatus!=='verified'?'falta verificar sesión':'automático apagado')).join(' · ')]:['bad','🔴 Ninguna cuenta de Instagram activa en el panel','Todavía no hay sesión conectada aquí. La sesión abierta en otro navegador no cuenta: conecta tu cuenta abajo y aquí verás 🟢 ACTIVA · esperando orden.'];
+  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,ownIgError,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
   const liveLabel=$('#accountsLiveAt');
   if(opts.silent&&signature===accountsSignature&&liveLabel){liveLabel.textContent='En vivo · actualizado '+fmtDateTime(new Date().toISOString());return;}
   accountsSignature=signature;
@@ -475,7 +478,8 @@ async function refreshAccountsPanel(opts={}){
   const adminOrders=ordersByUser.get('Admin')||[];
   box.innerHTML=`
    <div class="krave-live-bar"><span class="krave-live-dot"></span><b>En vivo</b><small id="accountsLiveAt">Actualizado ${escHtml(fmtDateTime(new Date().toISOString()))} · pedidos, coins y pagos se actualizan solos</small></div>
-   <div class="krave-accounts-summary"><span><small>Clientes</small><b>${users.length}</b></span><span><small>Pagos por decidir</small><b>${pending.length}</b></span><span><small>Coins por acreditar</small><b>🪙 ${fmtCoins(pendingCoins)}</b></span><span><small>Pedidos</small><b>${orders.length}</b></span></div>
+   <div class="krave-accounts-summary"><span><small>Clientes</small><b>${users.length}</b></span><span><small>Pagos por decidir</small><b>${pending.length}</b></span><span><small>Coins por acreditar</small><b>🪙 ${fmtCoins(pendingCoins)}</b></span><span><small>Pedidos</small><b>${orders.length}</b></span><span class="${ownIgReadyAccounts.length?'krave-ig-ready-tile':''}"><small>📸 IG activa</small><b>${ownIgReadyAccounts.length?'🟢 '+ownIgReadyAccounts.length:'🔴 0'}</b></span></div>
+   <div class="krave-ig-status-banner ${ownIgBanner[0]}" id="ownIgStatusBanner" role="status"><b>${escHtml(ownIgBanner[1])}</b><small>${escHtml(ownIgBanner[2])}</small></div>
 
    <section class="krave-accounts-section krave-own-ig"><h2>📸 Mis cuentas de Instagram</h2>
     <p class="krave-section-note">Conecta una cuenta <b>tuya</b>: inicia sesión una vez y queda <b>activa y verificada</b>. Queda <b>esperando orden</b>: cuando un cliente pida un servicio sobre una foto o reel, tu cuenta <b>va y comenta sola exactamente en ese enlace</b> con un comentario natural según la foto. La cola se procesa sola cada minuto, aunque no abras la app. La contraseña <b>no se guarda</b>: solo la sesión, cifrada en el servidor y nunca visible. Antes de cada comentario se verifica que la sesión siga activa; si venció, no comenta y te pide reconectar.</p>
@@ -499,9 +503,9 @@ async function refreshAccountsPanel(opts={}){
     </details></div>
     ${ownIgAccounts.length?ownIgAccounts.map(a=>{
       const st=!a.hasSession?['⚠️ Sin sesión','Inicia sesión arriba para que comente sola']:a.sessionStatus==='verified'?['✅ Activa · esperando orden','Sesión verificada '+(a.verifiedAt?fmtDateTime(a.verifiedAt):'')+' · se mantiene activa sola']:a.sessionStatus==='vencida'?['❌ Sesión vencida','Vuelve a iniciar sesión con esta cuenta']:['🟠 Sin verificar','Toca Verificar sesión'];
-      return `<article class="krave-client-account"><div class="krave-client-head"><span><b>@${escHtml(a.username)}</b><small>${escHtml(a.label||'Cuenta propia')} · ${a.active?'Activa':'Pausada'} · ${Number(a.tasksDone||0)} comentario(s) publicados</small></span><span class="krave-client-balance"><small>${st[0]}</small><b>${a.autoComment?'🤖 Comenta pedidos sola':'Comentarios automáticos apagados'}</b></span></div>
+      return `<article class="krave-client-account"><div class="krave-client-head"><span><b>@${escHtml(a.username)}</b><small>${escHtml(a.label||'Cuenta propia')} · ${a.active?'Activa':'Pausada'} · ${Number(a.tasksDone||0)} comentario(s) publicados</small></span><span class="krave-client-balance"><small class="krave-ig-pill ${ownIgReady(a)?'ok':a.hasSession?'warn':'bad'}">${st[0]}</small><b>${a.autoComment?'🤖 Comenta pedidos sola':'Comentarios automáticos apagados'}</b></span></div>
       <p class="krave-section-note">${escHtml(st[1])}${a.lastError?'<br>⚠️ '+escHtml(a.lastError):''}</p>
-      <div class="krave-client-actions">${a.hasSession?`<button type="button" data-own-ig-verify="${escHtml(a.id)}">Verificar sesión</button><button type="button" data-own-ig-auto="${escHtml(a.id)}" data-auto="${a.autoComment?'0':'1'}">${a.autoComment?'Apagar automático':'Encender automático'}</button><button type="button" data-own-ig-disconnect="${escHtml(a.id)}">Desconectar</button>`:''}<button type="button" data-own-ig-toggle="${escHtml(a.id)}" data-active="${a.active?'0':'1'}">${a.active?'Pausar':'Activar'}</button><button type="button" data-own-ig-delete="${escHtml(a.id)}">Quitar</button></div></article>`;}).join(''):'<div class="krave-empty">Todavía no conectas una cuenta. Inicia sesión arriba con tu cuenta propia.</div>'}
+      <div class="krave-client-actions">${a.hasSession?`<button type="button" data-own-ig-verify="${escHtml(a.id)}">Verificar sesión</button><button type="button" data-own-ig-auto="${escHtml(a.id)}" data-auto="${a.autoComment?'0':'1'}">${a.autoComment?'Apagar automático':'Encender automático'}</button><button type="button" data-own-ig-disconnect="${escHtml(a.id)}">Desconectar</button>`:''}<button type="button" data-own-ig-toggle="${escHtml(a.id)}" data-active="${a.active?'0':'1'}">${a.active?'Pausar':'Activar'}</button><button type="button" data-own-ig-delete="${escHtml(a.id)}">Quitar</button></div></article>`;}).join(''):'<div class="krave-empty">🔴 Sin cuenta conectada en el panel todavía. Conéctala arriba; cuando quede activa verás aquí su tarjeta con 🟢 ACTIVA · esperando orden.</div>'}
     <div class="krave-create-client"><b>Prueba real: comentar ahora</b><div>
       <select class="input" id="ownIgAccount">${ownIgAccounts.filter(a=>a.active&&a.hasSession).map(a=>`<option value="${escHtml(a.id)}" ${ownIgInputs.account===a.id?'selected':''}>@${escHtml(a.username)}${a.sessionStatus==='verified'?' ✅':''}</option>`).join('')||'<option value="">Primero conecta una cuenta con sesión</option>'}</select>
       <input class="input" id="ownIgLink" placeholder="Enlace de la foto o reel" value="${escHtml(ownIgInputs.link||'')}" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
@@ -522,6 +526,7 @@ async function refreshAccountsPanel(opts={}){
     ${adminOrders.length?userCard({username:'Admin',name:'Admin',active:true,coins:0},true):''}
    </section>`;
 
+  if(opts.focusOwnIg){const bnr=$('#ownIgStatusBanner');if(bnr)setTimeout(()=>bnr.scrollIntoView({behavior:'smooth',block:'center'}),60);}
   const ownIgById=new Map(ownIgTasks.map(t=>[t.id,t]));
   const ownIgBusy=(btn,on,text)=>{if(!btn)return;btn.disabled=on;if(text)btn.textContent=text;};
   let ownIgPendingId='';
@@ -534,7 +539,7 @@ async function refreshAccountsPanel(opts={}){
    ownIgBusy(ownIgLogin,true,'Iniciando sesión en Instagram…');ownIgMsg('⏳ Instagram está verificando la cuenta…');
    try{const d=await adminApi('admin-ig-own-login',token,{username,password,label});$('#ownIgPassword').value='';
     if(d.twoFactor){ownIgPendingId=d.pendingId;const f=$('#ownIg2fa');if(f)f.style.display='';ownIgMsg(escHtml(d.message||'📲 Escribe el código que te envió Instagram'));ownIgBusy(ownIgLogin,false,'Iniciar sesión y conectar');const c=$('#ownIgCode');if(c)c.focus();return;}
-    showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}
+    showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false,focusOwnIg:true});}
    catch(e){$('#ownIgPassword').value='';
     if(e.needSession){try{localStorage.setItem('krave_own_ig_login_cooldown',String(Date.now()+(e.retryAfterMinutes||180)*60000));}catch(_){}
      ownIgBusy(ownIgLogin,true,'⏸️ No reintentes la contraseña por ahora');
@@ -549,7 +554,7 @@ async function refreshAccountsPanel(opts={}){
    const code=$('#ownIgCode').value.trim();
    if(!ownIgPendingId||code.replace(/\D/g,'').length<6){showToast('Escribe el código de 6 dígitos');return;}
    ownIgBusy(ownIg2faBtn,true,'Confirmando código…');
-   try{const d=await adminApi('admin-ig-own-login-2fa',token,{pendingId:ownIgPendingId,code});showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}
+   try{const d=await adminApi('admin-ig-own-login-2fa',token,{pendingId:ownIgPendingId,code});showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false,focusOwnIg:true});}
    catch(e){ownIgMsg('❌ '+escHtml(e.message));showToast('❌ '+e.message);ownIgBusy(ownIg2faBtn,false,'Confirmar código y conectar');}
   };
   const ownIgSessionFile=$('#ownIgSessionFile');if(ownIgSessionFile)ownIgSessionFile.onchange=async()=>{const f=ownIgSessionFile.files&&ownIgSessionFile.files[0];if(!f)return;try{$('#ownIgSession').value=await f.text();showToast('📄 Archivo cargado: toca Conectar sesión');}catch(_){showToast('❌ No se pudo leer el archivo');}};
@@ -558,7 +563,7 @@ async function refreshAccountsPanel(opts={}){
    const session=$('#ownIgSession').value.trim(),label=$('#ownIgLabel').value.trim();
    if(!session){showToast('Pega el sessionid de tu cuenta');return;}
    ownIgBusy(ownIgConnect,true,'Verificando sesión…');
-   try{const d=await adminApi('admin-ig-own-connect',token,{session,label});$('#ownIgSession').value='';showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}
+   try{const d=await adminApi('admin-ig-own-connect',token,{session,label});$('#ownIgSession').value='';showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false,focusOwnIg:true});}
    catch(e){showToast('❌ '+e.message);ownIgBusy(ownIgConnect,false,'Conectar sesión y dejarla activa');}
   };
   box.querySelectorAll('[data-own-ig-verify]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Verificando…';try{const d=await adminApi('admin-ig-own-verify',token,{id:b.dataset.ownIgVerify});showToast(d.message||'✅ Sesión activa y verificada');}catch(e){showToast('❌ '+e.message);}accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
@@ -571,7 +576,7 @@ async function refreshAccountsPanel(opts={}){
    if(!accountId){showToast('Primero conecta una cuenta con sesión');return;}
    if(!link){showToast('Pega el enlace de la foto o reel');return;}
    ownIgBusy(ownIgTest,true,'Verificando sesión y comentando…');
-   try{const d=await adminApi('admin-ig-own-test',token,{accountId,link,comment});showToast(d.message||'✅ Comentario publicado');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}
+   try{const d=await adminApi('admin-ig-own-test',token,{accountId,link,comment});showToast(d.message||'✅ Comentario publicado');accountsSignature='';await refreshAccountsPanel({refreshOrders:false,focusOwnIg:true});}
    catch(e){showToast('❌ '+e.message);ownIgBusy(ownIgTest,false,'Comentar ahora con mi cuenta');accountsSignature='';refreshAccountsPanel({refreshOrders:false});}
   };
   const ownIgRunQueue=$('#ownIgRunQueue');if(ownIgRunQueue)ownIgRunQueue.onclick=async()=>{ownIgBusy(ownIgRunQueue,true,'Procesando cola…');try{const d=await adminApi('admin-ig-own-run-queue',token);showToast(d.processed?'✅ Cola procesada':'⏳ Aún en espera por límite seguro');}catch(e){showToast('❌ '+e.message);}accountsSignature='';refreshAccountsPanel({refreshOrders:false});};
