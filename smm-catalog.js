@@ -11,6 +11,7 @@ const coinsFmt=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,m
 const mxnFmt=v=>'$'+Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})+' MXN';
 const defaultQty=s=>s?.defaultQuantity??s?.min??null;
 const COINS_PER_MXN=10;
+const MIN_RECHARGE_COINS=10000;
 const orderTotal=(s,qty)=>Math.round(Math.max(Number(s?.minChargeCoins||0),Number(s?.salePricePer1000||0)*Number(qty||0)/1000)*100)/100;
 const chargeText=(s,qty)=>s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins'+(state.admin?' · $'+(orderTotal(s,qty)/COINS_PER_MXN).toFixed(2)+' MXN':'');
 async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
@@ -404,12 +405,12 @@ async function openWallet(prefill=''){
   const txLabel={recharge:'Recarga aprobada',order:'Pedido',refund:'Reembolso',admin_adjust:'Ajuste Admin'};
   box.innerHTML=`<section class="smm-easy smm-one smm-wallet">
    <button class="btn" id="walletBack">← Volver</button>
-   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b><small>IG Me gusta 2,000 coins/1,000 · cargo mínimo 10,000 coins/post · 5,000 = 10,000 coins</small></div></div>
+   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b></div></div>
    <b>Recargar coins</b><p class="muted">Elige método y coins, paga el monto exacto, sube tu comprobante y Admin aprueba tus coins.</p>
    <label class="smm-field"><span>Método de pago</span><select class="input" id="rechargeMethod">${configuredMethods.length?configuredMethods.map(([v,l])=>`<option value="${v}">${l}</option>`).join(''):'<option value="">Sin métodos disponibles</option>'}</select></label>
    <div class="smm-payment" id="rechargeDest"></div>
-   <div class="smm-coin-presets">${[1000,5000,10000,30000,50000].map(v=>`<button type="button" data-amount="${v}">🪙 ${v.toLocaleString('es-MX')} coins</button>`).join('')}</div>
-   <label class="smm-field"><span>Coins que quieres recargar</span><input class="input" id="rechargeAmount" type="number" min="100" step="100" inputmode="numeric" placeholder="Ej. 10000" value="${esc(prefill||1000)}"><small id="rechargeCoinsHint"></small></label>
+   <div class="smm-coin-presets">${[10000,30000,50000,100000].map(v=>`<button type="button" data-amount="${v}">🪙 ${v.toLocaleString('es-MX')} coins</button>`).join('')}</div>
+   <label class="smm-field"><span>Coins que quieres recargar</span><input class="input" id="rechargeAmount" type="number" min="10000" step="1000" inputmode="numeric" placeholder="Ej. 10000" value="${esc(Math.max(MIN_RECHARGE_COINS,Math.round(Number(prefill)||0)||MIN_RECHARGE_COINS))}"><small id="rechargeCoinsHint"></small></label>
    <button class="btn primary smm-send" id="rechargeCreate" ${configuredMethods.length?'':'disabled'}>Generar código de recarga</button>
    <div id="rechargeBox"></div>
    ${visibleRecharges.length?`<div id="myRecharges"><b>Mis recargas</b>${visibleRecharges.map(r=>`<div class="smm-payrow"><b>${esc(r.code)} · ${coinsFmt(r.coins)} coins</b><p><b>Método:</b> ${esc(r.methodLabel||methodLabel(r.method||'bank'))}</p>${r.status==='pending'?`<p>Paga exactamente <b>${r.amountDue!=null?esc(Number(r.amountDue).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:4}))+' '+esc(r.currencyDue||'MXN'):mxnFmt(Number(r.coins||0)/COINS_PER_MXN)}</b></p>${methodConfigured(bank,r.method||'bank')?methodDest(bank,r.method||'bank'):'<p>Comprobante recibido; Admin lo está revisando.</p>'}<p><b>Concepto/código único:</b> ${esc(r.code)} <button type="button" class="btn smm-copy" data-copy="${esc(r.code)}">Copiar</button></p>`:''}<p>Estado: <b>${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido · esperando aprobación Admin',approved:'aprobada · coins acreditados',rejected:'rechazada',cancelled:'cancelada'}[r.status]||r.status)}</b> · ${esc(fmtDate(r.createdAt))}</p>${r.status==='pending'?`<label>Comprobante<input class="input recharge-file" data-code="${esc(r.code)}" type="file" accept="image/png,image/jpeg,image/webp,application/pdf"></label><button class="btn recharge-upload" data-code="${esc(r.code)}">Enviar comprobante</button>`:''}</div>`).join('')}</div>`:''}
@@ -419,7 +420,7 @@ async function openWallet(prefill=''){
   box.querySelectorAll('.smm-copy').forEach(x=>x.onclick=()=>navigator.clipboard?.writeText(x.dataset.copy).then(()=>showToast('Copiado ✓')));
   const rechargeInput=document.getElementById('rechargeAmount'),rechargeHint=document.getElementById('rechargeCoinsHint'),rechargeMethod=document.getElementById('rechargeMethod'),rechargeDest=document.getElementById('rechargeDest');
   const bindCopy=()=>box.querySelectorAll('.smm-copy').forEach(x=>x.onclick=()=>navigator.clipboard?.writeText(x.dataset.copy).then(()=>showToast('Copiado ✓')));
-  const syncRechargeHint=()=>{const v=Math.max(0,Math.round(Number(rechargeInput.value||0))),m=rechargeMethod.value;box.querySelectorAll('[data-amount]').forEach(b=>{const on=Number(b.dataset.amount)===v;b.classList.toggle('active',on);b.setAttribute('aria-pressed',on?'true':'false');});if(!m){rechargeDest.innerHTML='<b>Sin métodos disponibles</b><p>Admin está configurando los métodos de recarga.</p>';rechargeHint.textContent='';return;}rechargeDest.innerHTML=`<b>${methodLabel(m)}</b>${v>0?`<p>Paga exactamente <b>${dueOf(bank,m,v).text}</b> · recibes <b>🪙 ${coinsFmt(v)} coins</b></p>`:''}${methodDest(bank,m)}<small>Tu código incluirá los coins: KRAVE-${v||3000}-XXXX.</small>`;bindCopy();rechargeHint.innerHTML=v>0?`🪙 <b>${coinsFmt(v)} coins</b> = paga exactamente <b>${dueOf(bank,m,v).text}</b> por ${methodLabel(m)}. Admin aprueba tu comprobante y se acreditan tus coins.`:'';};
+  const syncRechargeHint=()=>{const v=Math.max(0,Math.round(Number(rechargeInput.value||0))),m=rechargeMethod.value,valid=v>=MIN_RECHARGE_COINS,createBtn=document.getElementById('rechargeCreate');box.querySelectorAll('[data-amount]').forEach(b=>{const on=Number(b.dataset.amount)===v;b.classList.toggle('active',on);b.setAttribute('aria-pressed',on?'true':'false');});if(createBtn)createBtn.disabled=!m||!valid;if(!m){rechargeDest.innerHTML='<b>Sin métodos disponibles</b><p>Admin está configurando los métodos de recarga.</p>';rechargeHint.textContent='';return;}rechargeDest.innerHTML=`<b>${methodLabel(m)}</b>${valid?`<p>Paga exactamente <b>${dueOf(bank,m,v).text}</b> · recibes <b>🪙 ${coinsFmt(v)} coins</b></p>`:''}${methodDest(bank,m)}<small>Al generar se crea tu código real y único: KRAVE-${valid?v:MIN_RECHARGE_COINS}- seguido de 6 letras y números aleatorios.</small>`;bindCopy();rechargeHint.innerHTML=valid?`🪙 <b>${coinsFmt(v)} coins</b> = paga exactamente <b>${dueOf(bank,m,v).text}</b> por ${methodLabel(m)}. Admin aprueba tu comprobante y se acreditan tus coins.`:`Recarga mínima <b>${coinsFmt(MIN_RECHARGE_COINS)} coins</b>.`;};
   const clearStaleRecharge=()=>{const b=document.getElementById('rechargeBox');if(b)b.innerHTML='';};
   rechargeMethod.onchange=()=>{clearStaleRecharge();syncRechargeHint();};
   rechargeInput.oninput=()=>{clearStaleRecharge();syncRechargeHint();};rechargeInput.onchange=syncRechargeHint;syncRechargeHint();
@@ -435,7 +436,7 @@ async function openWallet(prefill=''){
   bindUploads();
   document.getElementById('rechargeCreate').onclick=async e=>{
    const amount=Math.round(Number(document.getElementById('rechargeAmount').value));document.getElementById('rechargeAmount').value=amount||'';syncRechargeHint();
-   if(!(amount>=100))return showToast('Recarga mínima 100 coins');
+   if(!(amount>=MIN_RECHARGE_COINS))return showToast('Recarga mínima 10,000 coins');
    if(!rechargeMethod.value||!methodConfigured(bank,rechargeMethod.value))return showToast('Ese método no está disponible');
    e.target.disabled=true;e.target.textContent='Generando código…';
    try{

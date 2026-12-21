@@ -667,7 +667,7 @@ export default {
           if(admin)return json(env,req,400,{error:'Admin no recarga coins: entra como cliente'});
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para recargar'});
           const coins=Math.round(Number(input.coins!=null?input.coins:mxnToCoins(input.amountMXN||0)));
-          if(!(coins>=100)||coins>1000000)return json(env,req,400,{error:'Recarga mínima 100 coins y máxima 1,000,000 coins'});
+          if(!(coins>=10000)||coins>1000000)return json(env,req,400,{error:'Recarga mínima 10,000 coins y máxima 1,000,000 coins'});
           const amountMXN=Math.round(coinsToMXN(coins)*100)/100;
           const method=RECHARGE_METHODS[input.method]?input.method:'';
           const bank=await paymentConfig(env),configured=!!method&&methodConfigured(bank,method);
