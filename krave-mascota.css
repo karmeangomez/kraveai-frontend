@@ -1567,3 +1567,7 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 .krave-masc-acc{border:2px solid rgba(150,200,245,.5);background:rgba(255,255,255,.85);border-radius:999px;
  padding:.45rem .75rem;cursor:pointer;font-weight:800;font-size:.82rem;color:#0a1f44}
 .krave-masc-sheet .krave-primary{width:100%;margin-top:1.1rem}
+
+/* Movimiento mascota: flota, respira, cabeza suave */
+.masc-flotante img,.krave-hero img{animation:kraveMascFloat 3.2s ease-in-out infinite;transform-origin:50% 85%}
+@keyframes kraveMascFloat{0%,100%{transform:translateY(0) rotate(-1deg) scale(1)}50%{transform:translateY(-7px) rotate(1deg) scale(1.02)}}
