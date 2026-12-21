@@ -192,6 +192,7 @@ function render(){
  if(s)state.selected=s.id;
  const qty=state.quantity??defaultQty(s)??'';
  const group=groups.find(g=>g.key===state.group);
+ const totalCoins=s?orderTotal(s,qty):0,balanceCoins=state.wallet?Number(state.wallet.coins||0):null,missingCoins=(!state.admin&&balanceCoins!=null)?Math.max(0,Math.round((totalCoins-balanceCoins)*100)/100):0;
  const networkGroups=state.network?groups.filter(g=>g.network===state.network):groups;
  const inNetwork=!!(state.network&&group&&group.network===state.network);
  box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="Nuevo pedido">
@@ -228,14 +229,14 @@ function render(){
    <label class="smm-field"><span>Cargo en coins</span><input class="input smm-charge" id="smmCharge" readonly value="${chargeText(s,qty)}"></label>
    </div>
    <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>Mín. ${s.min.toLocaleString('es-MX')} · Máx. ${s.max.toLocaleString('es-MX')}${s.minChargeCoins?' · Cargo mínimo '+coinsFmt(s.minChargeCoins)+' coins/post':''}</span></div>
-   ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>Saldo para tus pedidos</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
+   ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b id="smmWalletBalance">${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small id="smmWalletNote">${balanceCoins==null?'Verificando saldo…':missingCoins>0?'Te faltan '+coinsFmt(missingCoins)+' coins para este pedido':'Saldo después: '+coinsFmt(balanceCoins-totalCoins)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
    ${state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
      ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: 🪙 ${coinsFmt(s.autoPriceCoinsPer1000??Number(s.autoPricePer1000||0)*COINS_PER_MXN)} coins ($${s.autoPricePer1000} MXN) · Mínimo seguro: 🪙 ${coinsFmt(s.minSafeCoinsPer1000??Number(s.minSafePricePer1000||0)*COINS_PER_MXN)} coins ($${s.minSafePricePer1000} MXN)${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium en coins / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
      <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · $1 MXN = 10 coins · IG Seguidores 3,000 coins/1,000 · Me gusta 2,000 coins/1,000 · Vistas 100 coins/1,000 · demás IG proporcional premium'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmOrders">📦 Pedidos</button><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
    </div></details>`:''}
-   <button class="btn primary smm-send" id="smmOrder" ${s.enabled?'':'disabled'}>${s.enabled?(state.admin?'Enviar pedido ahora':'Pagar con coins y enviar'):'Precio a consultar'}</button>
+   <button class="btn primary smm-send" id="smmOrder" ${(!s.enabled||missingCoins>0)?'disabled':''}>${!s.enabled?'Precio a consultar':missingCoins>0?'Coins insuficientes · faltan '+coinsFmt(missingCoins):state.admin?'Enviar pedido ahora':'Pagar con coins y enviar'}</button>
    <div class="smm-pay"></div>`
   :'<p class="muted">Prueba otra búsqueda.</p>'}
  </section>`;
@@ -275,15 +276,26 @@ function render(){
  if(!s)return;
  const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty');
  link.oninput=e=>{state.link=e.target.value;state.orderRequestId=null;};
- qtyEl.oninput=e=>{state.quantity=Number(e.target.value);state.orderRequestId=null;document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=chargeText(s,state.quantity);};
+ const updateCoinGate=()=>{const total=orderTotal(s,qtyEl.value),bal=state.wallet?Number(state.wallet.coins||0):null,missing=bal==null?0:Math.max(0,Math.round((total-bal)*100)/100),btn=document.getElementById('smmOrder'),balEl=document.getElementById('smmWalletBalance'),note=document.getElementById('smmWalletNote');if(balEl)balEl.textContent=bal==null?'Mis coins':coinsFmt(bal)+' coins';if(note)note.textContent=bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para este pedido':'Saldo después: '+coinsFmt(bal-total)+' coins';if(btn&&s.enabled&&!state.admin){btn.disabled=missing>0;btn.textContent=missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):'Pagar con coins y enviar';}return{total,bal,missing};};
+ qtyEl.oninput=e=>{state.quantity=Number(e.target.value);state.orderRequestId=null;document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=chargeText(s,state.quantity);updateCoinGate();};
  const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,priceCoins:document.getElementById('smmSale').value});showToast('💰 Precio guardado');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
  document.getElementById('smmOrder').onclick=async e=>{
   const btn=e.target;if(btn.disabled)return;
   if(!link.value.trim()){showToast('Pega el enlace o @usuario');link.focus();return;}
   if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){showToast(`Cantidad entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}`);qtyEl.focus();return;}
-  const total=orderTotal(s,qtyEl.value);
+  let total=orderTotal(s,qtyEl.value);
   if(!state.admin&&!state.user){showToast('Inicia sesión con tu cuenta para pedir');return;}
-  if(!confirm(state.admin?`Enviar ahora con KraveAI?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nCargo premium: ${coinsFmt(total)} coins ($${(total/COINS_PER_MXN).toFixed(2)} MXN)\nSin código de pago.`:`Pagar ${coinsFmt(total)} coins y enviar?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nSaldo: ${state.wallet?coinsFmt(state.wallet.coins):'—'} coins`))return;
+  if(!state.admin){
+   btn.disabled=true;btn.textContent='Verificando saldo…';
+   const fresh=await loadWallet(),gate=updateCoinGate();total=gate.total;
+   if(!fresh||gate.bal==null){btn.disabled=false;btn.textContent='Pagar con coins y enviar';showToast('No se pudo verificar tu saldo. Inténtalo de nuevo.');return;}
+   if(gate.missing>0){
+    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-error"><b>🪙 Coins insuficientes</b><p>Tienes <b>${coinsFmt(gate.bal)} coins</b>, este pedido cuesta <b>${coinsFmt(total)} coins</b> y te faltan <b>${coinsFmt(gate.missing)} coins</b>. No se creó ningún pedido.</p><button class="btn primary" type="button" id="smmRechargeMissing">Recargar coins</button></div>`;
+    document.getElementById('smmRechargeMissing').onclick=()=>openWallet(Math.ceil(gate.missing));
+    showToast('Coins insuficientes: te faltan '+coinsFmt(gate.missing));return;
+   }
+  }
+  if(!confirm(state.admin?`Enviar ahora con KraveAI?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nCargo premium: ${coinsFmt(total)} coins ($${(total/COINS_PER_MXN).toFixed(2)} MXN)\nSin código de pago.`:`Pagar ${coinsFmt(total)} coins y enviar?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nSaldo: ${state.wallet?coinsFmt(state.wallet.coins):'—'} coins\nSaldo después: ${state.wallet?coinsFmt(Number(state.wallet.coins||0)-total):'—'} coins`))return;
   btn.disabled=true;btn.textContent=state.admin?'Enviando con KraveAI…':'Descontando coins y enviando…';
   try{
     state.orderRequestId=state.orderRequestId||((crypto.randomUUID?crypto.randomUUID():'req-'+Date.now()+'-'+Math.random().toString(16).slice(2)));
@@ -295,12 +307,12 @@ function render(){
     document.getElementById('smmViewOrders').onclick=()=>openOrders();
     showToast('✅ Pedido #'+d.order+' enviado');
   }catch(err){
-   const missing=err.data?.missing;
+   const missing=err.data?.missing;if(err.data?.coins!=null&&state.wallet)state.wallet={...state.wallet,coins:Number(err.data.coins)};
    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-error"><b>❌ No se envió</b><p>${esc(err.message)}</p><button class="btn" type="button" id="smmViewOrders">${missing?'🪙 Recargar coins':'Revisar Pedidos'}</button></div>`;
    document.getElementById('smmViewOrders').onclick=()=>missing?openWallet(Math.ceil(missing)):openOrders();
    if(err.data?.order?.status==='send_failed')state.orderRequestId=null;
    showToast('❌ '+err.message);
-  }finally{btn.disabled=false;btn.textContent=state.admin?'Enviar pedido ahora':'Pagar con coins y enviar';}
+  }finally{if(state.admin){btn.disabled=false;btn.textContent='Enviar pedido ahora';}else updateCoinGate();}
  };
 }
 
