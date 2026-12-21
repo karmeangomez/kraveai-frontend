@@ -841,6 +841,237 @@ function naturalComments(name,context,count,details=[],seed=1){
   finalSeen.add(commentCoreKey(out));return out;
  });
 }
+/* ===== Cuentas propias de Instagram (Admin) =====
+   La cuenta propia INICIA SESIÓN una vez (usuario+contraseña solo para
+   entrar; la contraseña NO se guarda) o se conecta pegando su sessionid.
+   La sesión queda CIFRADA (AES-GCM, llave derivada del token Admin) en KV
+   y nunca se devuelve al navegador. Antes de cada comentario se verifica
+   que la sesión siga activa; si venció o Instagram pide verificación, la
+   cuenta se marca para reconectar y NO comenta. Al entrar un pedido de
+   Instagram sobre foto/reel, una cuenta propia activa y verificada va y
+   comenta sola con un comentario natural según la foto. Límites seguros
+   por cuenta (diario + espera entre comentarios); lo que no cabe queda
+   en cola y se procesa solo. Nunca se comenta sin sesión verificada. */
+const OWN_IG_DAILY_DEFAULT=10,OWN_IG_COOLDOWN_MIN_DEFAULT=5;
+let ownIgChain=Promise.resolve();
+function ownIgSerial(fn){const run=ownIgChain.then(fn,fn);ownIgChain=run.catch(()=>{});return run;}
+const b64uDecode=s=>{s=String(s||'').replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
+async function ownIgKey(env){
+ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(env.KRAVE_ADMIN_TOKEN||'')),{name:'HKDF'},false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('kraveai-own-ig-v1'),info:new TextEncoder().encode('sesion-instagram-propia')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function ownIgEncrypt(env,plain){
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},await ownIgKey(env),new TextEncoder().encode(String(plain)));
+ return{iv:b64uBytes(iv),data:b64uBytes(data)};
+}
+async function ownIgDecrypt(env,enc){
+ if(!enc?.iv||!enc?.data)return '';
+ try{const out=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64uDecode(enc.iv)},await ownIgKey(env),b64uDecode(enc.data));return new TextDecoder().decode(out);}catch{return '';}
+}
+function igCookiePairs(raw){
+ const out={};
+ for(const part of String(raw||'').split(';')){const i=part.indexOf('=');if(i<1)continue;const k=part.slice(0,i).trim(),v=part.slice(i+1).trim();if(k&&v)out[k]=v;}
+ return out;
+}
+function igCookieString(pairs){
+ const keep=['sessionid','csrftoken','ds_user_id','mid','ig_did','rur','ig_nrcb'];
+ return keep.filter(k=>pairs[k]).map(k=>k+'='+pairs[k]).join('; ');
+}
+function igParseSessionInput(raw){
+ const text=String(raw||'').trim();
+ if(!text)return null;
+ let pairs=igCookiePairs(text);
+ if(!pairs.sessionid&&!/[\s;=]/.test(text)&&text.length>=10)pairs={sessionid:text};
+ if(!pairs.sessionid||pairs.sessionid.length<10)return null;
+ if(!pairs.csrftoken)pairs.csrftoken=b64uBytes(crypto.getRandomValues(new Uint8Array(24))).replace(/[^A-Za-z0-9]/g,'').slice(0,32);
+ return igCookieString(pairs);
+}
+function igSetCookies(r){
+ let list=[];
+ try{list=r.headers.getSetCookie?r.headers.getSetCookie():[];}catch{}
+ if(!list.length){const one=r.headers.get('set-cookie');if(one)list=[one];}
+ const pairs={};
+ for(const c of list){const first=String(c).split(';')[0];const i=first.indexOf('=');if(i>0)pairs[first.slice(0,i).trim()]=first.slice(i+1).trim();}
+ return pairs;
+}
+async function igFetch(cookie,url,opts={},ms=12000){
+ const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
+ const csrf=igCookiePairs(cookie).csrftoken||'';
+ try{
+  return await fetch(url,{...opts,signal:ctl.signal,redirect:'manual',headers:{
+   'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+   'Accept':'application/json,text/html;q=0.9','Accept-Language':'es-MX,es;q=0.9,en;q=0.5',
+   'x-ig-app-id':'936619743392459','x-requested-with':'XMLHttpRequest',
+   ...(csrf?{'x-csrftoken':csrf}:{}),...(cookie?{Cookie:cookie}:{}),...(opts.headers||{})}});
+ }finally{clearTimeout(t);}
+}
+async function igVerifySession(cookie){
+ /* Estado activa verificada: Instagram confirma quién es la sesión. */
+ try{
+  const r=await igFetch(cookie,'https://www.instagram.com/api/v1/accounts/current_user/?edit=true');
+  const d=await r.json().catch(()=>null);
+  const user=d?.user||d?.data?.user||null;
+  if(r.ok&&user?.username)return{ok:true,username:String(user.username).toLowerCase(),igUserId:String(user.pk||user.id||'')};
+  const msg=String(d?.message||d?.error||'');
+  if(r.status===401||r.status===403||/login_required|checkpoint/i.test(msg))return{ok:false,expired:true,error:'La sesión venció o Instagram pide verificación. Vuelve a iniciar sesión con la cuenta.'};
+  return{ok:false,error:'Instagram no confirmó la sesión (HTTP '+r.status+'). Inténtalo de nuevo en unos minutos.'};
+ }catch{return{ok:false,error:'No se pudo verificar la sesión con Instagram. Inténtalo de nuevo.'};}
+}
+async function igLogin(username,password){
+ /* Inicia sesión UNA vez para obtener la sesión; la contraseña se usa
+    solo en esta llamada y jamás se guarda ni se registra. */
+ const home=await igFetch('','https://www.instagram.com/accounts/login/');
+ const jar=igSetCookies(home);
+ if(!jar.csrftoken)jar.csrftoken=b64uBytes(crypto.getRandomValues(new Uint8Array(24))).replace(/[^A-Za-z0-9]/g,'').slice(0,32);
+ const preCookie=igCookieString(jar);
+ const form=new URLSearchParams({username,enc_password:'#PWD_INSTAGRAM_BROWSER:0:'+Math.floor(Date.now()/1000)+':'+password,queryParams:'{}',optIntoOneTap:'false',trustedDeviceRecords:'{}'});
+ const r=await igFetch(preCookie,'https://www.instagram.com/api/v1/web/accounts/login/ajax/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Referer':'https://www.instagram.com/accounts/login/'},body:form.toString()});
+ const d=await r.json().catch(()=>null);
+ const got={...jar,...igSetCookies(r)};
+ if(d?.two_factor_required)throw Object.assign(new Error('Instagram pide código de verificación en dos pasos para @'+username+'. Desactívalo un momento o conecta la cuenta pegando su sessionid.'),{status:422});
+ if(d?.checkpoint_url||/checkpoint/i.test(String(d?.message||'')))throw Object.assign(new Error('Instagram pidió verificación de seguridad para @'+username+'. Entra a Instagram con esa cuenta, confirma que fuiste tú y vuelve a intentarlo.'),{status:422});
+ if(!d?.authenticated||!got.sessionid)throw Object.assign(new Error(d?.message?('Instagram no dejó iniciar sesión: '+String(d.message).slice(0,160)):'Usuario o contraseña incorrectos, o Instagram bloqueó el inicio desde el servidor. Revisa los datos o conecta pegando el sessionid.'),{status:422});
+ if(!got.csrftoken)got.csrftoken=jar.csrftoken;
+ return igCookieString(got);
+}
+function igShortcode(link){
+ try{const u=new URL(String(link||''));const m=u.pathname.match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);return m?m[1]:'';}catch{return '';}
+}
+function igMediaIdFromShortcode(code){
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';let id=0n;
+ for(const ch of String(code||'')){const i=alphabet.indexOf(ch);if(i<0)return '';id=id*64n+BigInt(i);}
+ return id>0n?id.toString():'';
+}
+async function igResolveMediaId(cookie,link){
+ const code=igShortcode(link);if(!code)return '';
+ try{
+  const r=await igFetch(cookie,'https://www.instagram.com/api/v1/oembed/?url='+encodeURIComponent('https://www.instagram.com/p/'+code+'/'));
+  const d=await r.json().catch(()=>null);
+  if(d?.media_id)return String(d.media_id);
+ }catch{}
+ try{
+  const r=await igFetch(cookie,'https://www.instagram.com/p/'+code+'/',{headers:{Accept:'text/html'}});
+  const html=(await r.text().catch(()=>'')).slice(0,800000);
+  const m=html.match(/"media_id"\s*:\s*"(\d+(?:_\d+)?)"/)||html.match(/instagram:\/\/media\?id=(\d+)/);
+  if(m)return m[1];
+ }catch{}
+ return igMediaIdFromShortcode(code);
+}
+async function igPostComment(cookie,link,comment){
+ const mediaId=await igResolveMediaId(cookie,link);
+ if(!mediaId)throw Object.assign(new Error('No se encontró la publicación de ese enlace'),{status:422});
+ const form=new URLSearchParams({comment_text:comment,replied_to_comment_id:''});
+ const r=await igFetch(cookie,'https://www.instagram.com/api/v1/web/comments/'+encodeURIComponent(mediaId)+'/add/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Referer':String(link)},body:form.toString()});
+ const d=await r.json().catch(()=>null);
+ if(r.ok&&(d?.status==='ok'||d?.comment))return{commentId:String(d.comment?.pk||d.comment?.id||''),mediaId};
+ const msg=String(d?.message||d?.feedback_message||d?.error||'');
+ if(r.status===401||r.status===403||/login_required|checkpoint/i.test(msg))throw Object.assign(new Error('La sesión venció o Instagram pide verificación. Reconecta la cuenta.'),{status:401,expired:true});
+ if(/feedback_required|spam|rate|too many|action blocked/i.test(msg))throw Object.assign(new Error('Instagram frenó el comentario por actividad (límite temporal). La cuenta queda en pausa de comentarios unas horas.'),{status:429,blocked:true});
+ throw Object.assign(new Error(msg?('Instagram rechazó el comentario: '+msg.slice(0,180)):'Instagram rechazó el comentario (HTTP '+r.status+')'),{status:502});
+}
+async function loadOwnIg(env){
+ const load=async k=>(await env.KRAVE_SMM.get(k,'json').catch(()=>[]))||[];
+ return{accounts:await load('own-ig-accounts'),tasks:await load('own-ig-tasks')};
+}
+async function saveOwnIg(env,accounts,tasks){
+ await env.KRAVE_SMM.put('own-ig-accounts',JSON.stringify(accounts.slice(0,50)));
+ await env.KRAVE_SMM.put('own-ig-tasks',JSON.stringify(tasks.slice(0,300)));
+}
+function publicOwnIg(accounts,tasks){
+ return{ok:true,
+  accounts:accounts.map(a=>({id:a.id,username:a.username,label:a.label||'',active:a.active!==false,autoComment:a.autoComment!==false,hasSession:!!a.sessionEnc,sessionStatus:a.sessionEnc?(a.sessionStatus||'verified'):'sin_sesion',verifiedAt:a.verifiedAt||null,lastError:a.lastError||null,tasksDone:Number(a.tasksDone||0),dailyLimit:Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT),cooldownMinutes:Number(a.cooldownMinutes||OWN_IG_COOLDOWN_MIN_DEFAULT),lastCommentAt:a.lastCommentAt||null,createdAt:a.createdAt||null})),
+  tasks:tasks.slice(0,50).map(t=>({id:t.id,accountId:t.accountId,username:t.username,link:t.link,comment:t.comment,status:t.status,source:t.source||'manual',orderId:t.orderId||null,client:t.client||null,error:t.error||null,commentId:t.commentId||null,createdAt:t.createdAt,completedAt:t.completedAt||null,nextAttemptAt:t.nextAttemptAt||null})),
+  limits:{perAccountPerDay:OWN_IG_DAILY_DEFAULT,cooldownMinutes:OWN_IG_COOLDOWN_MIN_DEFAULT,mode:'automatico_sesion_cifrada'}};
+}
+function ownIgLimits(a){return{daily:Math.min(30,Math.max(1,Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT))),cooldownMs:Math.min(120,Math.max(1,Number(a.cooldownMinutes||OWN_IG_COOLDOWN_MIN_DEFAULT)))*60000};}
+function ownIgWaitMs(a,tasks,now=Date.now()){
+ const mine=tasks.filter(t=>t.accountId===a.id&&t.status==='done');
+ const day=new Date(now).toISOString().slice(0,10);
+ if(mine.filter(t=>String(t.completedAt||t.createdAt||'').slice(0,10)===day).length>=ownIgLimits(a).daily)return 6*3600000;
+ const last=mine.reduce((m,t)=>Math.max(m,Date.parse(t.completedAt||t.createdAt||0)||0),0);
+ return last?Math.max(0,last+ownIgLimits(a).cooldownMs-now):0;
+}
+async function ownIgPostWithAccount(env,accounts,tasks,a,task,{force=false}={}){
+ /* Verifica sesión activa ANTES de comentar; sin verificación no comenta. */
+ const cookie=await ownIgDecrypt(env,a.sessionEnc);
+ if(!cookie){a.sessionStatus='vencida';a.lastError='Sesión no legible: vuelve a iniciar sesión con la cuenta.';task.status='failed';task.error=a.lastError;await saveOwnIg(env,accounts,tasks);return task;}
+ const verified=await igVerifySession(cookie);
+ if(!verified.ok){
+  a.sessionStatus=verified.expired?'vencida':'sin_verificar';a.lastError=verified.error;
+  task.status=verified.expired?'failed':'queued';task.error=verified.error;
+  if(task.status==='queued')task.nextAttemptAt=new Date(Date.now()+15*60000).toISOString();
+  await saveOwnIg(env,accounts,tasks);return task;
+ }
+ a.username=verified.username;a.igUserId=verified.igUserId||a.igUserId||'';a.sessionStatus='verified';a.verifiedAt=new Date().toISOString();a.lastError=null;
+ task.username=a.username;task.status='posting';await saveOwnIg(env,accounts,tasks);
+ try{
+  const posted=await igPostComment(cookie,task.link,task.comment);
+  task.status='done';task.commentId=posted.commentId||null;task.completedAt=new Date().toISOString();task.error=null;task.nextAttemptAt=null;
+  a.tasksDone=Number(a.tasksDone||0)+1;a.lastCommentAt=task.completedAt;a.lastTaskAt=task.completedAt;
+ }catch(e){
+  task.error=e.message||'No se pudo comentar';
+  if(e.expired){a.sessionStatus='vencida';a.lastError=task.error;task.status='failed';}
+  else if(e.blocked){a.lastError=task.error;task.status='queued';task.nextAttemptAt=new Date(Date.now()+6*3600000).toISOString();}
+  else task.status='failed';
+ }
+ await saveOwnIg(env,accounts,tasks);return task;
+}
+async function processOwnIgQueue(env,{forceTaskId=null}={}){
+ if(!env.KRAVE_SMM)return null;
+ return ownIgSerial(async()=>{
+  const{accounts,tasks}=await loadOwnIg(env);
+  const now=Date.now();
+  const due=tasks.filter(t=>t.status==='queued'&&(forceTaskId?t.id===forceTaskId:(!t.nextAttemptAt||Date.parse(t.nextAttemptAt)<=now))).sort((x,y)=>String(x.createdAt).localeCompare(String(y.createdAt)));
+  let processed=0;
+  for(const task of due.slice(0,5)){
+   const a=accounts.find(x=>x.id===task.accountId);
+   if(!a||a.active===false||!a.sessionEnc){task.status='failed';task.error='Cuenta pausada o sin sesión conectada';continue;}
+   const wait=forceTaskId?0:ownIgWaitMs(a,tasks);
+   if(wait>0){task.nextAttemptAt=new Date(now+wait).toISOString();continue;}
+   await ownIgPostWithAccount(env,accounts,tasks,a,task,{force:!!forceTaskId});processed++;
+  }
+  await saveOwnIg(env,accounts,tasks);
+  return{accounts,tasks,processed};
+ });
+}
+async function ownIgAutoCommentForOrder(env,order){
+ /* Pedido Instagram foto/reel -> cuenta propia verificada comenta sola.
+    Nunca tumba el pedido: cualquier fallo queda registrado en la tarea. */
+ try{
+  if(!env.KRAVE_SMM||!order||order.network!=='instagram'||!igShortcode(order.link))return null;
+  return await ownIgSerial(async()=>{
+   const{accounts,tasks}=await loadOwnIg(env);
+   if(tasks.some(t=>t.orderId===order.id&&['done','posting','queued'].includes(t.status)))return null;
+   const candidates=accounts.filter(a=>a.active!==false&&a.autoComment!==false&&a.sessionEnc)
+    .sort((x,y)=>(Number(x.tasksDone||0)-Number(y.tasksDone||0))||String(x.lastCommentAt||'').localeCompare(String(y.lastCommentAt||'')));
+   if(!candidates.length)return null;
+   const analyzed=await analyzeIgLink(env,order.link).catch(()=>null);
+   const seed=[...String(order.id||'')].reduce((n,c)=>n+c.charCodeAt(0),7);
+   for(const a of candidates){
+    if(analyzed?.username&&analyzed.username.toLowerCase()===a.username)continue; /* no comentar su propia foto */
+    let comment='';
+    for(let s=seed;s<seed+6&&!comment;s++){
+     const c=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],s)[0]||'q bonita foto 😍';
+     if(!tasks.some(t=>t.accountId===a.id&&t.link===order.link&&commentCoreKey(t.comment)===commentCoreKey(c)))comment=c;
+    }
+    if(!comment)continue;
+    const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:order.link,comment,status:'queued',source:'pedido',orderId:order.id,client:order.username||null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:null,error:null};
+    tasks.unshift(task);
+    const wait=ownIgWaitMs(a,tasks);
+    if(wait>0){task.nextAttemptAt=new Date(Date.now()+wait).toISOString();task.error='En cola por límite seguro de @'+a.username;await saveOwnIg(env,accounts,tasks);return task;}
+    await ownIgPostWithAccount(env,accounts,tasks,a,task);
+    if(task.status==='done'||task.status==='queued')return task;
+    /* sesión vencida/fallo de esta cuenta: probar la siguiente */
+   }
+   await saveOwnIg(env,accounts,tasks);return null;
+  });
+ }catch{return null;}
+}
+function scheduleOwnIgAutoComment(env,ctx,order){
+ const job=ownIgAutoCommentForOrder(env,order).catch(()=>null);
+ if(ctx?.waitUntil)ctx.waitUntil(job);return job;
+}
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -872,50 +1103,113 @@ export default {
       if(action.startsWith('admin-ig-own-')){
         if(!admin)return json(env,req,401,{error:'Admin requerido'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
-        const load=async k=>(await env.KRAVE_SMM.get(k,'json').catch(()=>[]))||[];
-        let accounts=await load('own-ig-accounts'),tasks=await load('own-ig-tasks');
-        const save=async()=>{await env.KRAVE_SMM.put('own-ig-accounts',JSON.stringify(accounts.slice(0,50)));await env.KRAVE_SMM.put('own-ig-tasks',JSON.stringify(tasks.slice(0,200)));};
-        const pub=()=>({ok:true,accounts,tasks:tasks.slice(0,50),limits:{perAccountPerDay:5,cooldownMinutes:10,mode:'asistido_sin_contrasena'}});
-        if(action==='admin-ig-own-list')return json(env,req,200,pub());
+        if(action==='admin-ig-own-list'){
+          /* Al abrir Cuentas se procesa la cola vencida (comentarios en espera). */
+          const done=await processOwnIgQueue(env).catch(()=>null);
+          const state=done||await loadOwnIg(env);
+          return json(env,req,200,publicOwnIg(state.accounts,state.tasks));
+        }
+        if(action==='admin-ig-own-run-queue'){
+          const done=await processOwnIgQueue(env);
+          return json(env,req,200,{...publicOwnIg(done.accounts,done.tasks),processed:done.processed});
+        }
+        const{accounts,tasks}=await loadOwnIg(env);
+        const save=()=>saveOwnIg(env,accounts,tasks);
+        const pub=()=>publicOwnIg(accounts,tasks);
+        const upsertConnected=async(cookie,label)=>{
+          const verified=await igVerifySession(cookie);
+          if(!verified.ok)throw Object.assign(new Error(verified.error),{status:422});
+          let a=accounts.find(x=>x.username===verified.username);
+          if(!a){a={id:crypto.randomUUID(),username:verified.username,createdAt:new Date().toISOString(),tasksDone:0};accounts.unshift(a);}
+          a.label=String(label||a.label||'').trim().slice(0,60);
+          a.active=true;a.autoComment=a.autoComment!==false;
+          a.sessionEnc=await ownIgEncrypt(env,cookie);
+          a.sessionStatus='verified';a.verifiedAt=new Date().toISOString();a.igUserId=verified.igUserId||'';a.lastError=null;
+          await save();return a;
+        };
+        try{
+        if(action==='admin-ig-own-login'){
+          /* La cuenta inicia sesión; la contraseña no se guarda. */
+          const username=String(input.username||'').trim().replace(/^@/,'').toLowerCase();
+          const password=String(input.password||'');
+          if(!/^[a-z0-9._]{1,30}$/.test(username))return json(env,req,400,{error:'Escribe el usuario de Instagram de tu cuenta'});
+          if(password.length<6)return json(env,req,400,{error:'Escribe la contraseña de esa cuenta (solo se usa para iniciar sesión, no se guarda)'});
+          const cookie=await igLogin(username,password);
+          const a=await upsertConnected(cookie,input.label);
+          return json(env,req,200,{...pub(),connected:a.username,message:'✅ @'+a.username+' inició sesión y quedó activa y verificada. Comentará sola los pedidos de foto/reel.'});
+        }
+        if(action==='admin-ig-own-connect'){
+          const cookie=igParseSessionInput(input.session||input.sessionid||'');
+          if(!cookie)return json(env,req,400,{error:'Pega el sessionid completo de tu cuenta (o inicia sesión con usuario y contraseña arriba).'});
+          const a=await upsertConnected(cookie,input.label);
+          return json(env,req,200,{...pub(),connected:a.username,message:'✅ @'+a.username+' quedó activa y verificada. Comentará sola los pedidos de foto/reel.'});
+        }
         if(action==='admin-ig-own-add'){
-          if(input.password||input.session||input.cookie)return json(env,req,400,{error:'No guardes contraseña ni sesión de Instagram en KraveAI. Solo agrega el usuario.'});
           const username=String(input.username||'').trim().replace(/^@/,'').toLowerCase();
           if(!/^[a-z0-9._]{1,30}$/.test(username)||username.startsWith('.')||username.endsWith('.')||username.includes('..'))return json(env,req,400,{error:'Usuario de Instagram inválido'});
           if(accounts.some(a=>a.username===username))return json(env,req,409,{error:'Esa cuenta ya está agregada'});
-          accounts.unshift({id:crypto.randomUUID(),username,label:String(input.label||'').trim().slice(0,60),active:true,createdAt:new Date().toISOString(),lastTaskAt:null,tasksDone:0});
+          accounts.unshift({id:crypto.randomUUID(),username,label:String(input.label||'').trim().slice(0,60),active:true,autoComment:true,sessionEnc:null,sessionStatus:'sin_sesion',createdAt:new Date().toISOString(),lastTaskAt:null,tasksDone:0});
           await save();return json(env,req,200,pub());
         }
         if(action==='admin-ig-own-update'){
           const a=accounts.find(x=>x.id===input.id);if(!a)return json(env,req,404,{error:'Cuenta no encontrada'});
-          if(input.delete){accounts=accounts.filter(x=>x.id!==a.id);tasks=tasks.filter(t=>t.accountId!==a.id);}
-          else if(input.active!=null)a.active=!!input.active;
+          if(input.delete){const rest=accounts.filter(x=>x.id!==a.id);await saveOwnIg(env,rest,tasks.filter(t=>t.accountId!==a.id));return json(env,req,200,publicOwnIg(rest,tasks.filter(t=>t.accountId!==a.id)));}
+          if(input.disconnect){a.sessionEnc=null;a.sessionStatus='sin_sesion';a.verifiedAt=null;a.lastError=null;}
+          if(input.active!=null)a.active=!!input.active;
+          if(input.autoComment!=null)a.autoComment=!!input.autoComment;
+          if(input.dailyLimit!=null)a.dailyLimit=Math.min(30,Math.max(1,Math.round(Number(input.dailyLimit)||OWN_IG_DAILY_DEFAULT)));
+          if(input.cooldownMinutes!=null)a.cooldownMinutes=Math.min(120,Math.max(1,Math.round(Number(input.cooldownMinutes)||OWN_IG_COOLDOWN_MIN_DEFAULT)));
+          if(input.label!=null)a.label=String(input.label).trim().slice(0,60);
           await save();return json(env,req,200,pub());
         }
-        if(action==='admin-ig-own-task-create'){
-          const a=accounts.find(x=>x.id===input.accountId);if(!a)return json(env,req,404,{error:'Elige una cuenta propia'});
-          if(!a.active)return json(env,req,409,{error:'Esa cuenta está pausada'});
+        if(action==='admin-ig-own-verify'){
+          const a=accounts.find(x=>x.id===input.id);if(!a)return json(env,req,404,{error:'Cuenta no encontrada'});
+          if(!a.sessionEnc)return json(env,req,409,{error:'@'+a.username+' no tiene sesión conectada. Inicia sesión con la cuenta primero.'});
+          const cookie=await ownIgDecrypt(env,a.sessionEnc);
+          const verified=cookie?await igVerifySession(cookie):{ok:false,expired:true,error:'Sesión no legible: vuelve a iniciar sesión.'};
+          a.sessionStatus=verified.ok?'verified':(verified.expired?'vencida':'sin_verificar');
+          a.verifiedAt=verified.ok?new Date().toISOString():a.verifiedAt;
+          a.lastError=verified.ok?null:verified.error;
+          if(verified.ok)a.username=verified.username;
+          await save();
+          return json(env,req,verified.ok?200:422,{...pub(),verified:verified.ok,...(verified.ok?{message:'✅ @'+a.username+' está activa y verificada'}:{error:verified.error})});
+        }
+        if(action==='admin-ig-own-test'||action==='admin-ig-own-task-create'){
+          const a=accounts.find(x=>x.id===input.accountId)||accounts.find(x=>x.active!==false&&x.sessionEnc);
+          if(!a)return json(env,req,404,{error:'Primero conecta una cuenta propia e inicia sesión'});
+          if(a.active===false)return json(env,req,409,{error:'Esa cuenta está pausada'});
           let u;try{u=new URL(String(input.link||'').trim());}catch{return json(env,req,400,{error:'Pega un enlace válido de Instagram'});}
-          if(!/(^|\.)instagram\.com$/i.test(u.hostname)||!/\/(p|reel|tv)\//.test(u.pathname))return json(env,req,400,{error:'El enlace debe ser una foto o reel de Instagram'});
-          const comment=String(input.comment||'').trim().replace(/\s+/g,' ');
+          if(!/(^|\.)instagram\.com$/i.test(u.hostname)||!igShortcode(u.toString()))return json(env,req,400,{error:'El enlace debe ser una foto o reel de Instagram'});
+          let comment=String(input.comment||'').trim().replace(/\s+/g,' ');
+          if(!comment){
+            const analyzed=await analyzeIgLink(env,u.toString()).catch(()=>null);
+            comment=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],Date.now()%100000)[0]||'q bonita foto 😍';
+          }
           if(comment.length<2||comment.length>220)return json(env,req,400,{error:'Escribe un comentario de 2 a 220 caracteres'});
-          const now=Date.now(),day=new Date().toISOString().slice(0,10);
-          const mine=tasks.filter(t=>t.accountId===a.id);
-          if(mine.some(t=>t.status==='ready'))return json(env,req,409,{error:'Primero termina o salta la tarea pendiente de @'+a.username});
-          if(mine.filter(t=>String(t.createdAt||'').slice(0,10)===day).length>=5)return json(env,req,429,{error:'Límite seguro alcanzado: máximo 5 tareas hoy para @'+a.username});
-          const last=mine[0]?Date.parse(mine[0].createdAt||0):0;
-          if(last&&now-last<10*60*1000)return json(env,req,429,{error:'Espera unos minutos entre tareas de la misma cuenta para cuidar @'+a.username});
-          if(mine.some(t=>t.link===u.toString()&&t.comment.toLowerCase()===comment.toLowerCase()))return json(env,req,409,{error:'Ese comentario ya se preparó para esa publicación con @'+a.username});
-          tasks.unshift({id:crypto.randomUUID(),accountId:a.id,username:a.username,link:u.toString(),comment,status:'ready',createdAt:new Date().toISOString(),completedAt:null});
-          a.lastTaskAt=new Date().toISOString();await save();return json(env,req,200,pub());
+          const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:u.toString(),comment,status:a.sessionEnc?'queued':'ready',source:action==='admin-ig-own-test'?'prueba':'manual',orderId:null,client:null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:null,error:null};
+          tasks.unshift(task);await save();
+          if(!a.sessionEnc)return json(env,req,200,{...pub(),task:publicOwnIg(accounts,[task]).tasks[0],message:'🟠 @'+a.username+' no tiene sesión: tarea lista para copiar y pegar. Inicia sesión con la cuenta para que comente sola.'});
+          /* Prueba real: verifica sesión activa y comenta sola ahora mismo. */
+          const done=await ownIgSerial(async()=>{const st=await loadOwnIg(env);const acc=st.accounts.find(x=>x.id===a.id);const t=st.tasks.find(x=>x.id===task.id);await ownIgPostWithAccount(env,st.accounts,st.tasks,acc,t,{force:true});return st;});
+          const finalTask=done.tasks.find(x=>x.id===task.id);
+          return json(env,req,finalTask.status==='done'?200:422,{...publicOwnIg(done.accounts,done.tasks),task:publicOwnIg(done.accounts,[finalTask]).tasks[0],...(finalTask.status==='done'?{message:'✅ @'+a.username+' comentó sola: “'+comment+'”'}:{error:finalTask.error||'No se pudo comentar'})});
+        }
+        if(action==='admin-ig-own-task-retry'){
+          const t=tasks.find(x=>x.id===input.id);if(!t)return json(env,req,404,{error:'Tarea no encontrada'});
+          t.status='queued';t.nextAttemptAt=null;t.error=null;await save();
+          const done=await processOwnIgQueue(env,{forceTaskId:t.id});
+          const finalTask=done.tasks.find(x=>x.id===t.id);
+          return json(env,req,finalTask.status==='done'?200:422,{...publicOwnIg(done.accounts,done.tasks),task:publicOwnIg(done.accounts,[finalTask]).tasks[0],...(finalTask.status==='done'?{message:'✅ Comentario publicado'}:{error:finalTask.error||'Sigue en cola'})});
         }
         if(action==='admin-ig-own-task-complete'){
           const t=tasks.find(x=>x.id===input.id);if(!t)return json(env,req,404,{error:'Tarea no encontrada'});
-          if(t.status!=='ready')return json(env,req,200,pub());
+          if(t.status!=='ready'&&t.status!=='queued')return json(env,req,200,pub());
           t.status=input.result==='skipped'?'skipped':'done';t.completedAt=new Date().toISOString();
-          if(t.status==='done'){const a=accounts.find(x=>x.id===t.accountId);if(a)a.tasksDone=Number(a.tasksDone||0)+1;}
+          if(t.status==='done'){const a=accounts.find(x=>x.id===t.accountId);if(a){a.tasksDone=Number(a.tasksDone||0)+1;a.lastCommentAt=t.completedAt;}}
           await save();return json(env,req,200,pub());
         }
         return json(env,req,400,{error:'Acción no permitida'});
+        }catch(e){return json(env,req,e.status||502,{error:e.message||'No se pudo completar la acción de Instagram'});}
       }
       if(action==='user-login'){
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Cuentas no configuradas'});
@@ -1083,7 +1377,7 @@ export default {
           }
           pay.status='paid';pay.paidAt=new Date().toISOString();pay.confirmedBy='Admin';pay.lastError=null;
           await savePayment(env,pay);}
-        let order=await syncPaymentOrder(env,pay);if(order?.providerOrder)order=await refreshOrder(env,order);
+        let order=await syncPaymentOrder(env,pay);if(order?.providerOrder){order=await refreshOrder(env,order);scheduleOwnIgAutoComment(env,ctx,order);}
         return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:order?publicOrder(order,true):null});}
       if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:publicOrder(order,admin)});}
 
@@ -1101,6 +1395,7 @@ export default {
           if(o.providerOrder)o=await refreshOrder(env,o);
           return json(env,req,200,{ok:true,order:publicOrder(o,admin),checkedAt:new Date().toISOString()});
         }
+        if(admin&&ctx?.waitUntil)ctx.waitUntil(processOwnIgQueue(env).catch(()=>null));
         if(input.refresh!==false){
           const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>15000)).slice(0,30);
           for(let i=0;i<active.length;i+=5)await Promise.all(active.slice(i,i+5).map(o=>refreshOrder(env,o)));
@@ -1180,6 +1475,7 @@ export default {
         record.providerOrder=sent.order;record.orderedAt=new Date().toISOString();record.status='Pending';record.providerStatus='Pending';record.lastError=null;
         try{record=await saveOrder(env,record);record=await refreshOrder(env,record);}
         catch{await saveOrder(env,record).catch(()=>{});}
+        scheduleOwnIgAutoComment(env,ctx,record); /* cuenta propia comenta sola la foto del pedido */
         return json(env, req, 200, { ok:true, order:sent.order, record:publicOrder(record,admin), service:svc.id, quantity, saleTotalCoins:record.amountCoins, ...(admin?{saleTotalMXN:record.amountMXN}:{}), coinsCharged:record.coinsCharged||0, wallet:admin?null:publicWallet(await getWallet(env,account.username)) });
       }
       if (action === 'status') { const account=admin?{username:'Admin'}:await sessionUser(env,req); if(!account)return json(env,req,401,{error:'Inicia sesión'}); const wanted=String(input.order||input.id||''); const known=env.KRAVE_SMM?(await listOrders(env)).find(o=>o.id===wanted||String(o.providerOrder||'')===wanted):null; if(known&&!admin&&known.username!==account.username)return json(env,req,404,{error:'Pedido no encontrado'}); if(known?.providerOrder){const refreshed=await refreshOrder(env,known);return json(env,req,200,{ok:true,order:publicOrder(refreshed,admin)});} if(!admin)return json(env,req,404,{error:'Pedido no encontrado'}); return json(env, req, 200, await provider(env,'status',{order:wanted})); }
