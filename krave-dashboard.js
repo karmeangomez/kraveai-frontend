@@ -430,13 +430,14 @@ async function refreshAccountsPanel(opts={}){
  const coinInputs={},balanceInputs={},passwordInputs={};box.querySelectorAll('[data-coin-input]').forEach(i=>{if(i.value)coinInputs[i.dataset.coinInput]=i.value;});box.querySelectorAll('[data-balance-input]').forEach(i=>{if(i.value)balanceInputs[i.dataset.balanceInput]=i.value;});box.querySelectorAll('[data-password-input]').forEach(i=>{if(i.value)passwordInputs[i.dataset.passwordInput]=i.value;});
  try{
   const refreshOrders=opts.refreshOrders!=null?!!opts.refreshOrders:(accountsCycle%3===0);accountsCycle++;
-  const[usersData,rechargeData,ordersData]=await Promise.all([
+  const[usersData,rechargeData,ordersData,ownIgData]=await Promise.all([
    adminApi('admin-list-users',token),
    adminApi('recharges',token).catch(()=>({recharges:[]})),
-   adminApi('orders',token,{refresh:refreshOrders}).catch(()=>({orders:[]}))
+   adminApi('orders',token,{refresh:refreshOrders}).catch(()=>({orders:[]})),
+   adminApi('admin-ig-own-list',token).catch(()=>({accounts:[],tasks:[]}))
   ]);
-  const users=usersData.users||[],recharges=rechargeData.recharges||[],orders=ordersData.orders||[];
-  const signature=JSON.stringify({users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
+  const users=usersData.users||[],recharges=rechargeData.recharges||[],orders=ordersData.orders||[],ownIgAccounts=ownIgData.accounts||[],ownIgTasks=ownIgData.tasks||[];
+  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
   const liveLabel=$('#accountsLiveAt');
   if(opts.silent&&signature===accountsSignature&&liveLabel){liveLabel.textContent='En vivo · actualizado '+fmtDateTime(new Date().toISOString());return;}
   accountsSignature=signature;
@@ -475,6 +476,23 @@ async function refreshAccountsPanel(opts={}){
   box.innerHTML=`
    <div class="krave-live-bar"><span class="krave-live-dot"></span><b>En vivo</b><small id="accountsLiveAt">Actualizado ${escHtml(fmtDateTime(new Date().toISOString()))} · pedidos, coins y pagos se actualizan solos</small></div>
    <div class="krave-accounts-summary"><span><small>Clientes</small><b>${users.length}</b></span><span><small>Pagos por decidir</small><b>${pending.length}</b></span><span><small>Coins por acreditar</small><b>🪙 ${fmtCoins(pendingCoins)}</b></span><span><small>Pedidos</small><b>${orders.length}</b></span></div>
+
+   <section class="krave-accounts-section krave-own-ig"><h2>📸 Mis cuentas de Instagram</h2>
+    <p class="krave-section-note">Agrega solo el usuario de una cuenta tuya. <b>No pongas contraseña ni sesión.</b> KraveAI prepara 1 comentario de prueba con límites seguros; tú lo copias, abres Instagram y lo publicas con tu cuenta. Así no se guarda tu clave ni se fuerza la cuenta.</p>
+    <div class="krave-create-client"><b>Agregar cuenta propia</b><div>
+      <input class="input" id="ownIgUsername" placeholder="@usuario" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
+      <input class="input" id="ownIgLabel" placeholder="Nombre interno (opcional)" autocomplete="off">
+      <button class="krave-yes-btn" id="ownIgAdd" type="button">Agregar cuenta</button>
+    </div><small class="krave-create-note">Límites: 1 tarea pendiente por cuenta · espera 10 min entre tareas · máximo 5 al día por cuenta.</small></div>
+    ${ownIgAccounts.length?ownIgAccounts.map(a=>`<article class="krave-client-account"><div class="krave-client-head"><span><b>@${escHtml(a.username)}</b><small>${escHtml(a.label||'Cuenta propia')} · ${a.active?'Activa':'Pausada'} · ${Number(a.tasksDone||0)} comentario(s) hechos</small></span></div><div class="krave-client-actions"><button type="button" data-own-ig-toggle="${escHtml(a.id)}" data-active="${a.active?'0':'1'}">${a.active?'Pausar':'Activar'}</button><button type="button" data-own-ig-delete="${escHtml(a.id)}">Quitar</button></div></article>`).join(''):'<div class="krave-empty">Todavía no agregas una cuenta. Escribe tu @usuario arriba y toca Agregar cuenta.</div>'}
+    <div class="krave-create-client"><b>Prueba de comentario</b><div>
+      <select class="input" id="ownIgAccount">${ownIgAccounts.filter(a=>a.active).map(a=>`<option value="${escHtml(a.id)}">@${escHtml(a.username)}</option>`).join('')||'<option value="">Primero agrega una cuenta activa</option>'}</select>
+      <input class="input" id="ownIgLink" placeholder="Enlace de la foto o reel" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
+      <input class="input" id="ownIgComment" placeholder="Comentario a publicar" maxlength="220" autocomplete="off">
+      <button class="krave-yes-btn" id="ownIgTaskCreate" type="button">Preparar tarea</button>
+    </div></div>
+    ${ownIgTasks.length?ownIgTasks.slice(0,10).map(t=>`<article class="krave-client-account"><div class="krave-client-head"><span><b>${t.status==='ready'?'🟠 Lista para comentar':t.status==='done'?'✅ Hecha':'⏭️ Saltada'} · @${escHtml(t.username)}</b><small>${escHtml(fmtDateTime(t.createdAt))}</small></span></div><p><b>Comentario:</b> ${escHtml(t.comment)}<br><a href="${escHtml(t.link)}" target="_blank" rel="noopener">Abrir publicación en Instagram</a></p>${t.status==='ready'?`<div class="krave-client-actions"><button type="button" data-own-ig-copy="${escHtml(t.id)}">Copiar comentario</button><button type="button" data-own-ig-done="${escHtml(t.id)}">Ya comenté</button><button type="button" data-own-ig-skip="${escHtml(t.id)}">Saltar</button></div>`:''}</article>`).join(''):'<div class="krave-empty">Sin tareas todavía. Prepara la primera prueba arriba.</div>'}
+   </section>
    <section class="krave-accounts-section"><h2>🧾 Pagos por código</h2><p class="krave-section-note">Aquí aparece el cliente, el código y los coins que le corresponden. Nada se acredita hasta que confirmes Sí.</p>${pendingHtml}
    ${decided.length?`<details class="krave-decided"><summary>Ver pagos ya decididos (${decided.length})</summary>${decided.slice(0,10).map(r=>`<div class="krave-decided-row"><span><b>${escHtml(r.code)}</b><small>${escHtml(r.accountName||r.username)} · @${escHtml(r.username)}</small></span><b>${r.status==='approved'?'✅ 🪙 '+fmtCoins(r.coinsCredited||r.coins)+' coins':'❌ Rechazado'}</b></div>`).join('')}</details>`:''}</section>
    <section class="krave-accounts-section"><h2>👥 Clientes y sus pedidos</h2>
@@ -482,6 +500,15 @@ async function refreshAccountsPanel(opts={}){
     ${users.length?users.map(u=>userCard(u)).join(''):'<div class="krave-empty">Aún no hay clientes creados.</div>'}
     ${adminOrders.length?userCard({username:'Admin',name:'Admin',active:true,coins:0},true):''}
    </section>`;
+
+  const ownIgById=new Map(ownIgTasks.map(t=>[t.id,t]));
+  const ownIgAdd=$('#ownIgAdd');if(ownIgAdd)ownIgAdd.onclick=async()=>{const username=$('#ownIgUsername').value.trim(),label=$('#ownIgLabel').value.trim();if(!username){showToast('Escribe tu @usuario de Instagram');$('#ownIgUsername').focus();return;}ownIgAdd.disabled=true;try{await adminApi('admin-ig-own-add',token,{username,label});showToast('✅ Cuenta agregada: '+username);accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);ownIgAdd.disabled=false;}};
+  box.querySelectorAll('[data-own-ig-toggle]').forEach(b=>b.onclick=async()=>{try{await adminApi('admin-ig-own-update',token,{id:b.dataset.ownIgToggle,active:b.dataset.active==='1'});accountsSignature='';refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);}});
+  box.querySelectorAll('[data-own-ig-delete]').forEach(b=>b.onclick=async()=>{const ok=await kraveConfirmDecision({title:'¿Quitar esta cuenta?',body:'Se quitará de KraveAI y se borrarán sus tareas. Tu Instagram no se toca.',yes:'Sí, quitar',no:'No, volver',danger:true});if(!ok)return;try{await adminApi('admin-ig-own-update',token,{id:b.dataset.ownIgDelete,delete:true});accountsSignature='';refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);}});
+  const ownIgTaskCreate=$('#ownIgTaskCreate');if(ownIgTaskCreate)ownIgTaskCreate.onclick=async()=>{const accountId=$('#ownIgAccount').value,link=$('#ownIgLink').value.trim(),comment=$('#ownIgComment').value.trim();if(!accountId){showToast('Primero agrega una cuenta activa');return;}if(!link||!comment){showToast('Pega el enlace y escribe el comentario');return;}ownIgTaskCreate.disabled=true;try{await adminApi('admin-ig-own-task-create',token,{accountId,link,comment});showToast('🟠 Tarea lista: copia el comentario y abre Instagram');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);ownIgTaskCreate.disabled=false;}};
+  box.querySelectorAll('[data-own-ig-copy]').forEach(b=>b.onclick=async()=>{const t=ownIgById.get(b.dataset.ownIgCopy);if(!t)return;try{await navigator.clipboard.writeText(t.comment);showToast('📋 Comentario copiado. Abre Instagram y pégalo.');}catch{showToast('Copia este comentario: '+t.comment);}});
+  box.querySelectorAll('[data-own-ig-done]').forEach(b=>b.onclick=async()=>{try{await adminApi('admin-ig-own-task-complete',token,{id:b.dataset.ownIgDone,result:'done'});showToast('✅ Comentario registrado');accountsSignature='';refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);}});
+  box.querySelectorAll('[data-own-ig-skip]').forEach(b=>b.onclick=async()=>{try{await adminApi('admin-ig-own-task-complete',token,{id:b.dataset.ownIgSkip,result:'skipped'});accountsSignature='';refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);}});
   const rechargeByCode=new Map(pending.map(r=>[r.code,r]));
   box.querySelectorAll('[data-receipt-code]').forEach(b=>b.onclick=()=>{const r=rechargeByCode.get(b.dataset.receiptCode);if(r)kraveOpenReceipt(r.receipt,r.code);});
   box.querySelectorAll('[data-recharge-yes]').forEach(b=>b.onclick=async()=>{

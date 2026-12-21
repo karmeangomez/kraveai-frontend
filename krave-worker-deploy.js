@@ -869,6 +869,54 @@ export default {
         if(input.password){const password=String(input.password);if(password.length<6)return json(env,req,400,{error:'La contraseña debe tener mínimo 6 caracteres'});u.password=await makePassword(password);}
         u.updatedAt=new Date().toISOString();await saveUser(env,u);return json(env,req,200,{ok:true,user:publicUser(u)});
       }
+      if(action.startsWith('admin-ig-own-')){
+        if(!admin)return json(env,req,401,{error:'Admin requerido'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+        const load=async k=>(await env.KRAVE_SMM.get(k,'json').catch(()=>[]))||[];
+        let accounts=await load('own-ig-accounts'),tasks=await load('own-ig-tasks');
+        const save=async()=>{await env.KRAVE_SMM.put('own-ig-accounts',JSON.stringify(accounts.slice(0,50)));await env.KRAVE_SMM.put('own-ig-tasks',JSON.stringify(tasks.slice(0,200)));};
+        const pub=()=>({ok:true,accounts,tasks:tasks.slice(0,50),limits:{perAccountPerDay:5,cooldownMinutes:10,mode:'asistido_sin_contrasena'}});
+        if(action==='admin-ig-own-list')return json(env,req,200,pub());
+        if(action==='admin-ig-own-add'){
+          if(input.password||input.session||input.cookie)return json(env,req,400,{error:'No guardes contraseña ni sesión de Instagram en KraveAI. Solo agrega el usuario.'});
+          const username=String(input.username||'').trim().replace(/^@/,'').toLowerCase();
+          if(!/^[a-z0-9._]{1,30}$/.test(username)||username.startsWith('.')||username.endsWith('.')||username.includes('..'))return json(env,req,400,{error:'Usuario de Instagram inválido'});
+          if(accounts.some(a=>a.username===username))return json(env,req,409,{error:'Esa cuenta ya está agregada'});
+          accounts.unshift({id:crypto.randomUUID(),username,label:String(input.label||'').trim().slice(0,60),active:true,createdAt:new Date().toISOString(),lastTaskAt:null,tasksDone:0});
+          await save();return json(env,req,200,pub());
+        }
+        if(action==='admin-ig-own-update'){
+          const a=accounts.find(x=>x.id===input.id);if(!a)return json(env,req,404,{error:'Cuenta no encontrada'});
+          if(input.delete){accounts=accounts.filter(x=>x.id!==a.id);tasks=tasks.filter(t=>t.accountId!==a.id);}
+          else if(input.active!=null)a.active=!!input.active;
+          await save();return json(env,req,200,pub());
+        }
+        if(action==='admin-ig-own-task-create'){
+          const a=accounts.find(x=>x.id===input.accountId);if(!a)return json(env,req,404,{error:'Elige una cuenta propia'});
+          if(!a.active)return json(env,req,409,{error:'Esa cuenta está pausada'});
+          let u;try{u=new URL(String(input.link||'').trim());}catch{return json(env,req,400,{error:'Pega un enlace válido de Instagram'});}
+          if(!/(^|\.)instagram\.com$/i.test(u.hostname)||!/\/(p|reel|tv)\//.test(u.pathname))return json(env,req,400,{error:'El enlace debe ser una foto o reel de Instagram'});
+          const comment=String(input.comment||'').trim().replace(/\s+/g,' ');
+          if(comment.length<2||comment.length>220)return json(env,req,400,{error:'Escribe un comentario de 2 a 220 caracteres'});
+          const now=Date.now(),day=new Date().toISOString().slice(0,10);
+          const mine=tasks.filter(t=>t.accountId===a.id);
+          if(mine.some(t=>t.status==='ready'))return json(env,req,409,{error:'Primero termina o salta la tarea pendiente de @'+a.username});
+          if(mine.filter(t=>String(t.createdAt||'').slice(0,10)===day).length>=5)return json(env,req,429,{error:'Límite seguro alcanzado: máximo 5 tareas hoy para @'+a.username});
+          const last=mine[0]?Date.parse(mine[0].createdAt||0):0;
+          if(last&&now-last<10*60*1000)return json(env,req,429,{error:'Espera unos minutos entre tareas de la misma cuenta para cuidar @'+a.username});
+          if(mine.some(t=>t.link===u.toString()&&t.comment.toLowerCase()===comment.toLowerCase()))return json(env,req,409,{error:'Ese comentario ya se preparó para esa publicación con @'+a.username});
+          tasks.unshift({id:crypto.randomUUID(),accountId:a.id,username:a.username,link:u.toString(),comment,status:'ready',createdAt:new Date().toISOString(),completedAt:null});
+          a.lastTaskAt=new Date().toISOString();await save();return json(env,req,200,pub());
+        }
+        if(action==='admin-ig-own-task-complete'){
+          const t=tasks.find(x=>x.id===input.id);if(!t)return json(env,req,404,{error:'Tarea no encontrada'});
+          if(t.status!=='ready')return json(env,req,200,pub());
+          t.status=input.result==='skipped'?'skipped':'done';t.completedAt=new Date().toISOString();
+          if(t.status==='done'){const a=accounts.find(x=>x.id===t.accountId);if(a)a.tasksDone=Number(a.tasksDone||0)+1;}
+          await save();return json(env,req,200,pub());
+        }
+        return json(env,req,400,{error:'Acción no permitida'});
+      }
       if(action==='user-login'){
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Cuentas no configuradas'});
         const username=normUsername(input.username),u=await getUser(env,username);
