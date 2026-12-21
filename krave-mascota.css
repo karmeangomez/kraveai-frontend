@@ -1584,3 +1584,4 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 @media(prefers-reduced-motion:reduce){.masc-fig,.masc-flotante img,.krave-hero img,.krave-masc-flotante-video{animation:none}}
 #kraveMascotaCuadro{position:relative;overflow:hidden}
 .krave-masc-video-hero{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#kraveMascotaCuadro{margin-left:auto!important;margin-right:0!important;transform:translateX(18%)}
