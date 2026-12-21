@@ -91,7 +91,7 @@ function generateNaturalComments({name='',context='',count=100,details=[],seed=D
   finalSeen.add(commentCoreKey(out));return out;
  });
 }
-const chargeText=(s,qty)=>s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins'+(state.admin?' · $'+(orderTotal(s,qty)/COINS_PER_MXN).toFixed(2)+' MXN':'');
+const chargeText=(s,qty)=>s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins';
 async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
 
 /* Todo se muestra en español y resumido como KraveAI: nunca el nombre largo original. */
@@ -356,7 +356,7 @@ function render(){
     <label class="smm-field smm-custom-comments"><span>Comentarios (puedes editarlos)</span><textarea class="input" id="smmCustomComments" rows="8" maxlength="50000" placeholder="Aquí aparecen los comentarios, uno por línea" autocomplete="off">${esc(state.customComments)}</textarea><small class="smm-custom-hint" id="smmCustomHint"></small></label>`:''}
     ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b id="smmWalletBalance">${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small id="smmWalletNote">${balanceCoins==null?'Verificando saldo…':missingCoins>0?'Te faltan '+coinsFmt(missingCoins)+' coins para este pedido':'Saldo después: '+coinsFmt(balanceCoins-totalCoins)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
    ${state.admin&&ownService?`<div class="smm-own-admin-note">Admin · servicio propio: 🪙 ${coinsFmt(OWN_IG_PRICE_COINS)} coins por comentario · máximo ${OWN_IG_MAX_COMMENTS} por pedido · cola exacta con ritmo humano.</div>`:state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
-     ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: 🪙 ${coinsFmt(s.autoPriceCoinsPer1000??Number(s.autoPricePer1000||0)*COINS_PER_MXN)} coins ($${s.autoPricePer1000} MXN) · Mínimo seguro: 🪙 ${coinsFmt(s.minSafeCoinsPer1000??Number(s.minSafePricePer1000||0)*COINS_PER_MXN)} coins ($${s.minSafePricePer1000} MXN)${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
+     ${s.providerCostPer1000USD!=null?`<small>Automático: 🪙 ${coinsFmt(s.autoPriceCoinsPer1000??Number(s.autoPricePer1000||0)*COINS_PER_MXN)} coins · Mínimo seguro: 🪙 ${coinsFmt(s.minSafeCoinsPer1000??Number(s.minSafePricePer1000||0)*COINS_PER_MXN)} coins</small>`:''}</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium en coins / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
      <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · $1 MXN = 10 coins · IG Seguidores 3,000 coins/1,000 · Me gusta 2,000 coins/1,000 · Vistas 100 coins/1,000 · demás IG proporcional premium'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmOrders">📦 Pedidos</button><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
@@ -670,10 +670,9 @@ async function openOrders(refresh=true){
      <p class="smm-order-info">
       ${state.admin?`<b>Cuenta:</b> ${esc(o.accountName||o.username||'Admin')}${o.username?' (@'+esc(o.username)+')':''}<br>`:''}
       <b>Enlace:</b> <a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link)}</a><br>
-      <b>Servicio:</b> ${o.ownService?'📸 Cuentas propias':'#'+esc(o.service)} · <b>Total:</b> 🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)} coins${state.admin&&o.amountMXN!=null?' · $'+Number(o.amountMXN).toFixed(2)+' MXN':''}${o.coinsRefunded?' · <b>Regresados:</b> '+coinsFmt(o.coinsRefunded)+' coins':''}<br>
+      <b>Servicio:</b> ${o.ownService?'📸 Cuentas propias':'#'+esc(o.service)} · <b>Total:</b> 🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)} coins${o.coinsRefunded?' · <b>Regresados:</b> '+coinsFmt(o.coinsRefunded)+' coins':''}<br>
       ${o.ownService?`<b>Pedido KraveAI:</b> #${esc(o.id)} · <b>Cuentas:</b> ${esc((o.ownAccounts||[]).map(x=>'@'+x.username+': '+x.count).join(' · ')||(o.ownUsernames||[]).map(x=>'@'+x).join(' · '))}${o.ownTasks?.nextAttemptAt?`<br><b>Siguiente comentario aprox.:</b> ${esc(fmtDate(o.ownTasks.nextAttemptAt))}`:''}<br>`:o.providerOrder?`<b>${'Pedido KraveAI'}:</b> #${esc(o.providerOrder)} · <b>${'Estado'}:</b> ${esc(state.admin?(o.providerStatus||o.status||'—'):st.replace(/^[^A-Za-zÁÉÍÓÚáéíóú]+/,''))}<br>`:`<b>${'Pedido KraveAI'}:</b> aún no enviado<br>`}
       ${o.paymentCode?`<b>Código pago:</b> ${esc(o.paymentCode)} · ${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[o.paymentStatus]||o.paymentStatus||'')}<br>`:o.paymentStatus?`<b>Pago:</b> ${esc({coins_paid:'coins descontados',refunded:'coins regresados',partial_refund:'reembolso parcial',admin_direct:'Admin directo'}[o.paymentStatus]||o.paymentStatus)}<br>`:''}
-      ${state.admin&&o.providerChargeUSD!=null?`<b>Cargo interno:</b> $${Number(o.providerChargeUSD).toFixed(4)} ${esc(o.providerCurrency||'USD')}<br>`:''}
       <b>Última consulta:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
       ${o.lastError?`<br><span class="smm-order-error">⚠️ ${esc(brandText(o.lastError))}</span>`:''}
      </p>

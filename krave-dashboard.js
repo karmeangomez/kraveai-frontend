@@ -47,12 +47,12 @@ document.body.insertAdjacentHTML('beforeend',`
 <div class="sheet-backdrop" id="adminSheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
  <section class="krave-sheet"><div class="sheet-head"><div><h2 id="adminTitle">👑 Precios Premium</h2><p>Ya entraste como Admin. Aquí ves tu saldo y pones tu precio premium; el cliente nunca ve tu costo.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
  <div class="admin-balance"><span>Saldo KraveAI</span><br><b id="adminBalance">—</b></div>
- <div class="pricing-config"><b>Precios automáticos · 73.2% ganancia</b><small>Todo KraveAI usa la ganancia de Instagram Seguidores: venta 3,000 coins/1,000 contra costo aprox. $80.26 MXN/1,000. Cada servicio se adapta proporcional a su costo: costo mayor = más coins, misma ganancia % y nunca a pérdida.</small>
- <label>Ancla interna MXN / 1,000 (cliente x10 coins)<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
- <label>Dólar seguro MXN<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
+ <div class="pricing-config"><b>Precios automáticos · 73.2% ganancia</b><small>Todo KraveAI usa la ganancia de Instagram Seguidores: venta 3,000 coins/1,000. Cada servicio se adapta en coins, misma ganancia % y nunca a pérdida.</small>
+ <label>Ancla interna / 1,000 (cliente x10 coins)<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
+ <label>Tipo interno seguro<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
  <label>Multiplicador ganancia × (73.2%)<input class="input" id="priceMargin" type="number" min="3.738" max="10" step="0.001" value="3.738"></label>
  <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
- <small>Coins: $1 MXN = 10 coins · IG Seguidores recomendado 3,000 coins/1,000 (10k=30,000) · todos los demás servicios al mismo 73.2% según su costo</small></div>
+ <small>Coins para comprar: costo se muestra solo al recargar · IG Seguidores recomendado 3,000 coins/1,000 (10k=30,000) · todos los demás servicios al mismo 73.2% según su costo</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
