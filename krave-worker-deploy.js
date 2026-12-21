@@ -658,6 +658,44 @@ async function saveUser(env,u){await env.KRAVE_SMM.put('user:'+u.username,JSON.s
 async function sessionHash(token){return b64uBytes(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(token||''))));}
 async function createUserSession(env,u){const token=b64uBytes(crypto.getRandomValues(new Uint8Array(32)));const expiresAt=new Date(Date.now()+30*86400000).toISOString();await env.KRAVE_SMM.put('session:'+await sessionHash(token),JSON.stringify({username:u.username,expiresAt}),{expirationTtl:30*86400});return{token,expiresAt};}
 async function sessionUser(env,req){const token=String(req.headers.get('x-krave-user')||'').trim();if(!token||!env.KRAVE_SMM)return null;const s=await env.KRAVE_SMM.get('session:'+await sessionHash(token),'json').catch(()=>null);if(!s||Date.parse(s.expiresAt)<Date.now())return null;const u=await getUser(env,s.username);return u&&u.active!==false?u:null;}
+
+function decodeHtmlText(v){return String(v||'').replace(/&quot;/g,'"').replace(/&#39;|&apos;/g,"'").replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();}
+async function analyzeIgLink(link){
+ let name='',context='',detected='';
+ try{const u=new URL(String(link||'').startsWith('@')?'https://www.instagram.com/'+String(link).slice(1)+'/':link);
+  if(!/instagram\.com$/i.test(u.hostname))return{name,context,detected};
+  const r=await fetch(u.toString(),{headers:{'user-agent':'Mozilla/5.0','accept-language':'es-MX,es;q=0.9'}});
+  const html=(await r.text()).slice(0,500000);
+  const meta=(prop)=>{const m=html.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+prop+'["\'][^>]+content=["\']([^"\']+)','i'))||html.match(new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']'+prop+'["\']','i'));return decodeHtmlText(m?.[1]||'');};
+  const title=meta('og:title'),desc=meta('og:description');
+  const user=(title.match(/^([^(@]+?)\s*\(@([\w.]+)\)/)||desc.match(/@([\w.]+)/)||[]);
+  name=decodeHtmlText(user[1]||'').split(/\s+/)[0]||'';
+  const caption=desc.replace(/^.*?on Instagram:\s*/i,'').replace(/^.*?en Instagram:\s*/i,'').replace(/^["“]|["”]$/g,'');
+  const hay=(title+' '+caption).toLowerCase();
+  const themes=[[/vestido rojo|red dress/,'vestido rojo'],[/vestido|dress|outfit/,'ese look'],[/ducha|shower|baño/,'en la ducha'],[/playa|beach|mar|bikini/,'en la playa'],[/cumple|birthday/,'cumpleaños'],[/gimnasio|gym|workout/,'en el gimnasio'],[/viaje|travel|vacaciones/,'de viaje'],[/concierto|concert|música|music/,'en el concierto'],[/perro|gato|dog|cat/,'con su mascota'],[/comida|food|restaurante|café/,'en ese plan']];
+  const t=themes.find(([re])=>re.test(hay));context=t?t[1]:'';
+  detected=[name,context].filter(Boolean).join(' · ');
+ }catch(e){}
+ return{name,context,detected};
+}
+function naturalComments(name,context,count){
+ const display=String(name||'').replace(/^@/,'').trim().split(/\s+/)[0];const Name=display?display[0].toUpperCase()+display.slice(1):'';
+ const c=String(context||'').toLowerCase();let lines=['te ves preciosísima en esta foto','qué bonita te ves aquí','tu sonrisa ilumina toda la foto','esta foto quedó increíble','qué vibra tan bonita transmites','se te ve felicísima y eso se contagia','qué linda foto, de verdad','tienes una energía preciosísima'];
+ if(/vestido|outfit|look|ropa/.test(c))lines=['ese look te queda increíble','el outfit está preciosísimo','te ves elegantísima con eso','ese estilo te favorece muchísimo','la combinación quedó perfecta','se te ve súper bien ese look'];
+ else if(/ducha|baño|playa|mar|piscina|alberca|verano/.test(c))lines=['qué frescura se ve en esta foto','te ves lindísima y súper natural','esa vibra te queda increíble','qué bonita energía transmites aquí','se nota que la estás pasando increíble','esta foto tiene una vibra preciosísima'];
+ else if(/cumple|fiesta|celebr/.test(c))lines=['felicidades, te ves felicísima','qué bonita celebración','se nota que la pasaste increíble','ese momento se ve preciosísimo','que sigan llegando cosas bonitas','tu sonrisa lo dice todo aquí'];
+ else if(/gimnasio|gym|entren|deporte/.test(c))lines=['esa disciplina se nota muchísimo','qué buena constancia, inspiras','se ve el esfuerzo y vale la pena','vas increíble, sigue así','qué fuerte te ves en esta foto','esa energía motiva un montón'];
+ else if(/viaje|vacaciones|paisaje/.test(c))lines=['qué lugar tan bonito','ese viaje se ve increíble','la foto quedó preciosísima','qué buena vibra tiene este momento','se nota que lo estás disfrutando muchísimo','ese paisaje y tu sonrisa, combinación perfecta'];
+ const starts=['','¡','Wow, ','Oye, ','La verdad, ','Uff, ','Me encanta, '],ends=['',' 😍',' ✨',' ❤️',' 🔥',' 🥹','!!',' 😍✨',' ❤️✨'],out=[],seen=new Set();let i=0;
+ while(out.length<count&&i<count*30){i++;let text;
+  if(i%5===0&&context)text='Qué lindo '+context+(Name?', '+Name:'');
+  else if(i%7===0&&Name)text='Qué linda, '+Name;
+  else text=starts[i%starts.length]+lines[(i*7+out.length)%lines.length]+(Name&&i%3===0?', '+Name:'');
+  text=(text+ends[(i*11)%ends.length]).replace(/\s+/g,' ').trim();if(i%4===0)text=text.replace(/¡/,'').toLowerCase();
+  if(!seen.has(text.toLowerCase())){seen.add(text.toLowerCase());out.push(text);}}
+ return out;
+}
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -799,6 +837,13 @@ export default {
         const text = JSON.stringify(body);
         if (pageKey) prep.pageCache.set(pageKey, text);
         return jsonRaw(env, req, 200, text);
+      }
+      if(action==='generate-comments'){
+        const count=Math.max(1,Math.min(1000,Number(input.count||100)||100));
+        const analyzed=await analyzeIgLink(input.link||'');
+        const name=String(input.name||analyzed.name||'').slice(0,60);
+        const context=String(input.context||analyzed.context||'').slice(0,120);
+        return json(env,req,200,{ok:true,name,context,detected:analyzed.detected,comments:naturalComments(name,context,count)});
       }
       if(action==='pricing-config'){const cfg=await pricingConfig(env);return json(env,req,200,admin?{ok:true,...cfg,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)}:{ok:true,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)});}
       if(action==='set-pricing-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});const cfg=mergePricing({...await pricingConfig(env),anchorMXN:input.anchorMXN,fxMXN:input.fxMXN,minMargin:input.minMargin,floors:input.floors});await env.KRAVE_SMM.put('pricing-config',JSON.stringify(cfg));invalidateCatalog();return json(env,req,200,{ok:true,...cfg});}
