@@ -875,13 +875,16 @@ function igCookiePairs(raw){
  return out;
 }
 function igCookieString(pairs){
- const keep=['sessionid','csrftoken','ds_user_id','mid','ig_did','rur','ig_nrcb'];
+ const keep=['sessionid','csrftoken','ds_user_id','mid','ig_did','rur','ig_nrcb','datr','shbid','shbts','ps_l','ps_n','wd','dpr'];
  return keep.filter(k=>pairs[k]).map(k=>k+'='+pairs[k]).join('; ');
 }
 function igParseSessionInput(raw){
  const text=String(raw||'').trim();
  if(!text)return null;
- let pairs=igCookiePairs(text);
+ let pairs={};
+ if(text.startsWith('[')||text.startsWith('{')){try{const j=JSON.parse(text);const arr=Array.isArray(j)?j:(j.cookies||[]);for(const c of arr){if(c&&c.name&&c.value)pairs[String(c.name).trim()]=String(c.value).trim();}}catch{}}
+ if(!pairs.sessionid)pairs=igCookiePairs(text);
+ if(pairs.sessionid){try{pairs.sessionid=decodeURIComponent(pairs.sessionid);}catch{}}
  if(!pairs.sessionid&&!/[\s;=]/.test(text)&&text.length>=10)pairs={sessionid:text};
  if(!pairs.sessionid||pairs.sessionid.length<10)return null;
  if(!pairs.csrftoken)pairs.csrftoken=b64uBytes(crypto.getRandomValues(new Uint8Array(24))).replace(/[^A-Za-z0-9]/g,'').slice(0,32);
@@ -900,9 +903,9 @@ async function igFetch(cookie,url,opts={},ms=12000){
  const csrf=igCookiePairs(cookie).csrftoken||'';
  try{
   return await fetch(url,{...opts,signal:ctl.signal,redirect:'manual',headers:{
-   'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
-   'Accept':'application/json,text/html;q=0.9','Accept-Language':'es-MX,es;q=0.9,en;q=0.5',
-   'x-ig-app-id':'936619743392459','x-requested-with':'XMLHttpRequest',
+   'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+   'Accept':'*/*','Accept-Language':'es-MX,es;q=0.9,en;q=0.5',
+   'Origin':'https://www.instagram.com','x-ig-app-id':'936619743392459','x-requested-with':'XMLHttpRequest','x-instagram-ajax':'1','x-asbd-id':'129477','x-ig-www-claim':'0','sec-fetch-site':'same-origin','sec-fetch-mode':'cors','sec-fetch-dest':'empty',
    ...(csrf?{'x-csrftoken':csrf}:{}),...(cookie?{Cookie:cookie}:{}),...(opts.headers||{})}});
  }finally{clearTimeout(t);}
 }
@@ -919,21 +922,51 @@ async function igVerifySession(cookie){
  }catch{return{ok:false,error:'No se pudo verificar la sesión con Instagram. Inténtalo de nuevo.'};}
 }
 async function igLogin(username,password){
- /* Inicia sesión UNA vez para obtener la sesión; la contraseña se usa
-    solo en esta llamada y jamás se guarda ni se registra. */
- const home=await igFetch('','https://www.instagram.com/accounts/login/');
+ /* Inicia sesión UNA vez; la contraseña jamás se guarda. Instagram frena
+    logins desde servidor: se intenta como navegador real (csrf de la
+    página, ig_did fijo, cabeceras completas) por dos rutas; si pide
+    código 2FA se devuelve pendiente para completarlo en la app; si pide
+    checkpoint se devuelve el enlace para confirmar en el teléfono. */
+ const home=await igFetch('','https://www.instagram.com/accounts/login/',{headers:{Accept:'text/html,application/xhtml+xml'}});
+ const html=(await home.text().catch(()=>'')).slice(0,600000);
  const jar=igSetCookies(home);
+ const csrfHtml=(html.match(/"csrf_token"\s*:\s*"([^"]+)"/)||[])[1];
+ if(csrfHtml)jar.csrftoken=csrfHtml;
  if(!jar.csrftoken)jar.csrftoken=b64uBytes(crypto.getRandomValues(new Uint8Array(24))).replace(/[^A-Za-z0-9]/g,'').slice(0,32);
+ if(!jar.ig_did)jar.ig_did=crypto.randomUUID();
+ if(!jar.mid)jar.mid=b64uBytes(crypto.getRandomValues(new Uint8Array(18))).replace(/[^A-Za-z0-9]/g,'').slice(0,26);
+ jar.ig_nrcb='1';
  const preCookie=igCookieString(jar);
- const form=new URLSearchParams({username,enc_password:'#PWD_INSTAGRAM_BROWSER:0:'+Math.floor(Date.now()/1000)+':'+password,queryParams:'{}',optIntoOneTap:'false',trustedDeviceRecords:'{}'});
- const r=await igFetch(preCookie,'https://www.instagram.com/api/v1/web/accounts/login/ajax/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Referer':'https://www.instagram.com/accounts/login/'},body:form.toString()});
+ const enc='#PWD_INSTAGRAM_BROWSER:0:'+Math.floor(Date.now()/1000)+':'+password;
+ const routes=[
+  {url:'https://www.instagram.com/api/v1/web/accounts/login/ajax/',form:new URLSearchParams({username,enc_password:enc,queryParams:'{}',optIntoOneTap:'false',trustedDeviceRecords:'{}'})},
+  {url:'https://www.instagram.com/accounts/login/ajax/',form:new URLSearchParams({username,enc_password:enc,queryParams:'{}',optIntoOneTap:'false'})}
+ ];
+ let lastMsg='',lastStatus=0;
+ for(const route of routes){
+  const r=await igFetch(preCookie,route.url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Referer':'https://www.instagram.com/accounts/login/'},body:route.form.toString()});
+  const d=await r.json().catch(()=>null);
+  const got={...jar,...igSetCookies(r)};
+  lastStatus=r.status;lastMsg=String(d?.message||'');
+  if(d?.two_factor_required&&d?.two_factor_info?.two_factor_identifier){
+   return{twoFactor:{username,identifier:String(d.two_factor_info.two_factor_identifier),cookie:igCookieString(got),methods:(d.two_factor_info.totp_two_factor_on?'app de códigos ':'')+(d.two_factor_info.sms_two_factor_on?'SMS':'')}};
+  }
+  if(d?.checkpoint_url||/checkpoint|challenge/i.test(lastMsg)){
+   const cp=d?.checkpoint_url?('https://www.instagram.com'+String(d.checkpoint_url)):'https://www.instagram.com/accounts/login/';
+   throw Object.assign(new Error('Instagram pidió confirmar que fuiste tú para @'+username+'. Toca el botón para abrir Instagram, confirma el inicio de sesión y vuelve a tocar Iniciar sesión aquí.'),{status:422,checkpointUrl:cp});
+  }
+  if((d?.authenticated||d?.userId)&&got.sessionid){if(!got.csrftoken)got.csrftoken=jar.csrftoken;return{cookie:igCookieString(got)};}
+  if(/password|contrase|incorrect/i.test(lastMsg))break;
+ }
+ throw Object.assign(new Error(lastMsg?('Instagram no dejó iniciar sesión: '+lastMsg.slice(0,160)+(lastStatus?' (HTTP '+lastStatus+')':'')):'Instagram bloqueó el inicio desde el servidor. Confirma en la app de Instagram que fuiste tú y reintenta; si sigue, conecta pegando las cookies/sessionid de tu navegador.'),{status:422});
+}
+async function igLoginTwoFactor(username,identifier,code,cookie){
+ const form=new URLSearchParams({username,verificationCode:String(code||'').replace(/\D/g,''),identifier,queryParams:'{}',trustThisDevice:'1'});
+ const r=await igFetch(cookie,'https://www.instagram.com/api/v1/web/accounts/login/ajax/two_factor/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Referer':'https://www.instagram.com/accounts/login/two_factor/'},body:form.toString()});
  const d=await r.json().catch(()=>null);
- const got={...jar,...igSetCookies(r)};
- if(d?.two_factor_required)throw Object.assign(new Error('Instagram pide código de verificación en dos pasos para @'+username+'. Desactívalo un momento o conecta la cuenta pegando su sessionid.'),{status:422});
- if(d?.checkpoint_url||/checkpoint/i.test(String(d?.message||'')))throw Object.assign(new Error('Instagram pidió verificación de seguridad para @'+username+'. Entra a Instagram con esa cuenta, confirma que fuiste tú y vuelve a intentarlo.'),{status:422});
- if(!d?.authenticated||!got.sessionid)throw Object.assign(new Error(d?.message?('Instagram no dejó iniciar sesión: '+String(d.message).slice(0,160)):'Usuario o contraseña incorrectos, o Instagram bloqueó el inicio desde el servidor. Revisa los datos o conecta pegando el sessionid.'),{status:422});
- if(!got.csrftoken)got.csrftoken=jar.csrftoken;
- return igCookieString(got);
+ const got={...igCookiePairs(cookie),...igSetCookies(r)};
+ if((d?.authenticated||d?.userId)&&got.sessionid)return igCookieString(got);
+ throw Object.assign(new Error(d?.message?('Código no aceptado: '+String(d.message).slice(0,140)):'Código incorrecto o vencido. Pide uno nuevo en Instagram y reintenta.'),{status:422});
 }
 function igShortcode(link){
  try{const u=new URL(String(link||''));const m=u.pathname.match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);return m?m[1]:'';}catch{return '';}
@@ -1134,8 +1167,23 @@ export default {
           const password=String(input.password||'');
           if(!/^[a-z0-9._]{1,30}$/.test(username))return json(env,req,400,{error:'Escribe el usuario de Instagram de tu cuenta'});
           if(password.length<6)return json(env,req,400,{error:'Escribe la contraseña de esa cuenta (solo se usa para iniciar sesión, no se guarda)'});
-          const cookie=await igLogin(username,password);
-          const a=await upsertConnected(cookie,input.label);
+          let res;try{res=await igLogin(username,password);}catch(e){if(e.checkpointUrl)return json(env,req,422,{error:e.message,checkpointUrl:e.checkpointUrl});throw e;}
+          if(res.twoFactor){
+            const pendingId=crypto.randomUUID();
+            await env.KRAVE_SMM.put('own-ig-2fa:'+pendingId,JSON.stringify({username,identifier:res.twoFactor.identifier,cookieEnc:await ownIgEncrypt(env,res.twoFactor.cookie),label:String(input.label||'').slice(0,60)}),{expirationTtl:600});
+            return json(env,req,200,{...pub(),twoFactor:true,pendingId,username,message:'📲 Instagram envió un código de verificación'+(res.twoFactor.methods?' ('+res.twoFactor.methods.trim()+')':'')+' para @'+username+'. Escríbelo abajo y toca Confirmar código.'});
+          }
+          const a=await upsertConnected(res.cookie,input.label);
+          return json(env,req,200,{...pub(),connected:a.username,message:'✅ @'+a.username+' inició sesión y quedó activa y verificada. Comentará sola los pedidos de foto/reel.'});
+        }
+        if(action==='admin-ig-own-login-2fa'){
+          const pendingId=String(input.pendingId||'');
+          const pend=pendingId?await env.KRAVE_SMM.get('own-ig-2fa:'+pendingId,'json').catch(()=>null):null;
+          if(!pend)return json(env,req,410,{error:'El código venció (10 minutos). Vuelve a iniciar sesión.'});
+          const preCookie=await ownIgDecrypt(env,pend.cookieEnc);
+          const cookie=await igLoginTwoFactor(pend.username,pend.identifier,input.code,preCookie);
+          await env.KRAVE_SMM.delete('own-ig-2fa:'+pendingId).catch(()=>{});
+          const a=await upsertConnected(cookie,pend.label);
           return json(env,req,200,{...pub(),connected:a.username,message:'✅ @'+a.username+' inició sesión y quedó activa y verificada. Comentará sola los pedidos de foto/reel.'});
         }
         if(action==='admin-ig-own-connect'){
