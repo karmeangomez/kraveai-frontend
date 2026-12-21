@@ -676,7 +676,14 @@ const COMMENT_DETAIL_RULES=[
  [/ciudad|city|street|calle/i,'ese fondo de la ciudad','en la ciudad'],[/noche|night|luces|lights/i,'esas luces de fondo','de noche'],
  [/flores|flowers/i,'esas flores','con flores'],[/música|music|guitar|guitarra/i,'esa vibra musical','música'],
  [/familia|family/i,'ese momento en familia','en familia'],[/amigas|amigos|friends/i,'ese momento con amigas','con amigas'],
- [/trabajo|work|office|oficina/i,'esa vibra profesional','en el trabajo'],[/deporte|sport|running|corriendo/i,'esa energía deportiva','haciendo deporte']];
+ [/trabajo|work|office|oficina/i,'esa vibra profesional','en el trabajo'],[/deporte|sport|running|corriendo/i,'esa energía deportiva','haciendo deporte'],
+ [/platead|silver|dorad|golden|lentejuela|sequin|brillo|brillante|sparkly/i,'ese brillo del look','look brillante'],
+ [/gala|premios|awards|alfombra roja|red carpet|elegante|elegant/i,'esa elegancia de gala','de gala'],
+ [/árbol|arbol|tree|raíces|raices|roots|bosque|forest/i,'ese fondo natural','fondo natural'],
+ [/blanco|white/i,'ese tono blanco del look','look blanco'],[/negro|black/i,'ese look negro','look negro'],
+ [/rojo|red/i,'ese toque rojo','toque rojo'],[/azul|blue/i,'ese tono azul','tono azul'],
+ [/vestido largo|gown|long dress/i,'ese vestido largo','vestido largo'],
+ [/hombros descubiertos|off[- ]shoulder|strapless/i,'ese escote del vestido','hombros descubiertos']];
 function commentDetailsFrom(text,manual=''){
  const hay=String(text||'')+' '+String(manual||'');const details=[],labels=[];
  for(const[re,detail,label]of COMMENT_DETAIL_RULES){if(re.test(hay)){if(!details.includes(detail))details.push(detail);if(!labels.includes(label))labels.push(label);}}
@@ -702,8 +709,13 @@ function igField(html,key){
 }
 async function visionDescribe(env,bytes){
  if(!env||!env.AI||!bytes||!bytes.length)return '';
- try{const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{image:[...bytes],prompt:'Describe en español, en una sola línea corta, qué se ve en esta foto: persona, ropa y colores, lugar y ambiente. Solo la descripción.',max_tokens:120});
-  return decodeHtmlText(out?.response||'');}catch(e){return '';}
+ const prompt='Describe en español, en una sola línea corta, qué se ve en esta foto: persona, ropa y colores, lugar y ambiente. Solo la descripción.';
+ for(const model of ['@cf/meta/llama-3.2-11b-vision-instruct','@cf/llava-hf/llava-1.5-7b-hf']){
+  try{const out=await env.AI.run(model,{image:[...bytes],prompt,max_tokens:120});
+   const text=decodeHtmlText(out?.response||out?.description||'');
+   if(text)return text;}catch(e){}
+ }
+ return '';
 }
 async function analyzeIgLink(env,link){
  let name='',username='',context='',caption='',image='',alt='',location='';
@@ -742,7 +754,7 @@ async function analyzeIgLink(env,link){
    const bytes=new Uint8Array(await ir.arrayBuffer());
    const vision=bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
    if(vision){const vf=commentDetailsFrom(vision);for(const d of vf.details)if(!found.details.includes(d))found.details.unshift(d);
-    if(vf.labels.length)context=vf.labels.join(' · ');alt=vision;source='visión de la imagen';}
+    if(vf.labels.length)context=vf.labels.join(' · ');else{context=vision.slice(0,160);if(!found.details.length)found.details.push('ese look de la foto');}alt=vision;source='visión de la imagen';}
   }catch(e){}
  }
  if(found.details.includes('ese vestido rojo')){found.details=found.details.filter(d=>d!=='ese vestido');const li=found.labels.indexOf('vestido');if(li>-1)found.labels.splice(li,1);context=found.labels.join(' · ');}
