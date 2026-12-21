@@ -12,7 +12,8 @@ const mxnFmt=v=>'$'+Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:2
 const defaultQty=s=>s?.defaultQuantity??s?.min??null;
 const COINS_PER_MXN=10;
 const MIN_RECHARGE_COINS=10000;
-const orderTotal=(s,qty)=>Math.round(Math.max(Number(s?.minChargeCoins||0),Number(s?.salePricePer1000||0)*Number(qty||0)/1000)*100)/100;
+const effectiveMin=s=>Math.max(Number(s?.min||1),s?.minChargeCoins&&s?.salePricePer1000?Math.ceil(Number(s.minChargeCoins)/Number(s.salePricePer1000)*1000):1);
+const orderTotal=(s,qty)=>Math.round(Number(s?.salePricePer1000||0)*Number(qty||0)/1000*100)/100;
 const OWN_IG_SERVICE_ID=-1001,OWN_IG_PRICE_COINS=500,OWN_IG_MAX_COMMENTS=200;
 const isOwnIgService=s=>!!s&&(s.ownAccounts===true||Number(s.id)===OWN_IG_SERVICE_ID);
 const ownIgService=()=>({id:OWN_IG_SERVICE_ID,name:'Instagram Custom Comments Cuentas propias',category:'Instagram Comentarios personalizados cuentas propias',network:'instagram',type:'comments',customComments:true,ownAccounts:true,min:1,max:OWN_IG_MAX_COMMENTS,defaultQuantity:2,refill:false,cancel:false,dripfeed:false,salePricePer1000:OWN_IG_PRICE_COINS*1000,currency:'COINS',coinsPerMXN:COINS_PER_MXN,enabled:true,priceSource:'own',minChargeCoins:null,stats:{speedLabel:'Ritmo humano · cola segura',startLabel:'Inicio en minutos',score:99,badges:['own'],nonDrop:true,real:true}});
@@ -332,10 +333,10 @@ function render(){
    </div>`:''}
    <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="${ownService?'Pega el enlace de Compartir, foto o reel':'Pega el enlace o @usuario'}" value="${esc(state.link)}"></label>
    <div class="smm-row2">
-   <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}"></label>
+   <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${effectiveMin(s)}" max="${s.max}" value="${qty}"></label>
    <label class="smm-field"><span>Cargo en coins</span><input class="input smm-charge" id="smmCharge" readonly value="${chargeText(s,qty)}"></label>
    </div>
-   <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>${ownService?'🪙 '+coinsFmt(OWN_IG_PRICE_COINS)+' coins/comentario · 1 a '+OWN_IG_MAX_COMMENTS:'Mín. '+s.min.toLocaleString('es-MX')+' · Máx. '+s.max.toLocaleString('es-MX')+(s.minChargeCoins?' · Cargo mínimo '+coinsFmt(s.minChargeCoins)+' coins/post':'')}</span></div>
+   <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>${ownService?'🪙 '+coinsFmt(OWN_IG_PRICE_COINS)+' coins/comentario · 1 a '+OWN_IG_MAX_COMMENTS:'Mín. '+effectiveMin(s).toLocaleString('es-MX')+' · Máx. '+s.max.toLocaleString('es-MX')}</span></div>
    ${customComments?`<div class="smm-custom-generator">
      <div class="smm-analysis" id="smmAnalysis">${state.customAnalysis?analysisHtml(state.customAnalysis):'<small>👀 Pega el URL de la foto aquí abajo y la analizo sola…</small>'}</div>
      ${ownService?`<div class="smm-own-accounts" id="smmOwnAccounts">
@@ -403,7 +404,7 @@ function render(){
    }else if(ns&&isCustomIgComments(ns)){
      if(!state.customCount||state.customCount<ns.min)state.customCount=ns.min;
      state.quantity=state.customCount;
-   }else if(ns&&(!state.quantity||state.quantity<ns.min||state.quantity>ns.max))state.quantity=defaultQty(ns);
+   }else if(ns&&(!state.quantity||state.quantity<neffectiveMin(s)||state.quantity>ns.max))state.quantity=defaultQty(ns);
    state.expanded=false;render();
  });
  const autoBtn=document.getElementById('smmAuto');if(autoBtn)autoBtn.onclick=async()=>{try{await api('set-price',{service:s.id,price:''});showToast('💰 Precio automático premium');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
@@ -574,7 +575,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
   if(customComments&&commentLines.some(x=>x.length>500)){payError('Comentario demasiado largo','Cada comentario puede tener máximo 500 caracteres. Revisa las líneas y vuelve a intentar. No se descontó nada.');customEl?.focus();return;}
   if(ownService&&!/instagram\.com\/(?:p|reel|tv|share)\/[A-Za-z0-9_-]+/i.test(effectiveLink)){payError('Enlace de Instagram requerido','Pega el enlace de Compartir (/share/) o el URL /p/ o /reel/ en el campo 🔗 junto a los comentarios. No se descontó nada.');focusLink();return;}
   if(ownService&&!ownAllocation(commentLines.length).length){payError('Selecciona una cuenta propia','Elige al menos una cuenta 🟢 ACTIVA, por ejemplo @cheetah.8052065. No se descontó nada.');document.getElementById('smmOwnAccounts')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
-  if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){payError('Cantidad no válida',`La cantidad debe estar entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}.`);qtyEl.focus();return;}
+  if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<effectiveMin(s)||Number(qtyEl.value)>s.max){payError('Cantidad no válida',`La cantidad debe estar entre ${effectiveMin(s).toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}.`);qtyEl.focus();return;}
   let total=orderTotal(s,qtyEl.value);
   if(!state.admin&&!state.user){payError('Inicia sesión','Inicia sesión con tu cuenta para pedir. No se descontó nada.');return;}
   state.orderSending=true;btn.disabled=true;
@@ -594,7 +595,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
    const ok=await new Promise(resolve=>{
     btn.disabled=true;btn.textContent='Confirma tu pedido abajo 👇';
     showPay(`<div class="smm-payment" role="alertdialog" aria-label="Confirmar pedido"><b>${state.admin?'¿Enviar ahora con KraveAI?':`¿Pagar ${coinsFmt(total)} coins y enviar?`}</b>
-     <p>${esc(shortName(s))} · Cantidad: <b>${Number(qtyEl.value).toLocaleString('es-MX')}</b>${customComments?`<br>Comentarios personalizados: <b>${commentLines.length.toLocaleString('es-MX')}</b> (uno por línea)<br>${commentLines.slice(0,3).map(x=>'• '+esc(x)).join('<br>')}${commentLines.length>3?'<br>…':''}`:''}${ownService?`<br>📸 Cuentas propias: <b>${esc(ownAllocationText(commentLines.length))}</b><br>Se encolan en ese URL exacto, sin saturar.`:''}<br>Enlace: ${esc(effectiveLink)}<br>${state.admin?`Cargo premium: ${coinsFmt(total)} coins ($${(total/COINS_PER_MXN).toFixed(2)} MXN) · Sin código de pago.`:`Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-total)} coins</b>`}</p>
+     <p>${esc(shortName(s))} · Cantidad: <b>${Number(qtyEl.value).toLocaleString('es-MX')}</b>${customComments?`<br>Comentarios personalizados: <b>${commentLines.length.toLocaleString('es-MX')}</b> (uno por línea)<br>${commentLines.slice(0,3).map(x=>'• '+esc(x)).join('<br>')}${commentLines.length>3?'<br>…':''}`:''}${ownService?`<br>📸 Cuentas propias: <b>${esc(ownAllocationText(commentLines.length))}</b><br>Se encolan en ese URL exacto, sin saturar.`:''}<br>Enlace: ${esc(effectiveLink)}<br>${state.admin?`Cargo premium: ${coinsFmt(total)} coins · Sin código de pago.`:`Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-total)} coins</b>`}</p>
      <div class="smm-confirm-row"><button class="btn" type="button" id="smmConfirmNo">No, cancelar</button><button class="btn primary" type="button" id="smmConfirmYes">${state.admin?'Sí, enviar':'Sí, pagar y enviar'}</button></div></div>`);
     document.getElementById('smmConfirmYes').onclick=()=>resolve(true);
     document.getElementById('smmConfirmNo').onclick=()=>resolve(false);
