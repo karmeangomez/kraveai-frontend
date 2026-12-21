@@ -406,7 +406,7 @@
     if (cuadro) cuadro.innerHTML = contenidoMascota(cfg(), "normal");
     const flotante = document.getElementById("kraveMascotaFlotante");
     if (flotante) flotante.innerHTML = estadoMascota === "idle" ? figura(cfg(), "normal") : videoMascotaHtml("krave-masc-video krave-masc-video-flotante");
-    document.body.dataset.mascotaEstado = estadoMascota;
+    document.body.dataset.mascotaEstado = estadoMascota; if(flotante)flotante.style.display=document.getElementById("view-home")?.classList.contains("active")?"none":"";
   }
   function setEstadoMascota(estado, duracionMs) {
     if (!["idle", "esfera", "laptop"].includes(estado)) return;
@@ -416,6 +416,9 @@
     pintarEstadoMascota();
     if (estado !== "idle" && duracionMs) estadoTimer = setTimeout(() => setEstadoMascota("idle"), duracionMs);
   }
+  /* Ciclo visible: habla, esfera, laptop */
+  setInterval(()=>{const estados=["esfera","laptop","idle"];const i=estados.indexOf(estadoMascota);setEstadoMascota(estados[(i+1)%3],6500);if(estadoMascota==="idle")hablar();},7000);
+  setInterval(()=>{const f=document.getElementById("kraveMascotaFlotante");if(f)f.style.display=document.getElementById("view-home")?.classList.contains("active")?"none":"";},500);
   /* Estados según tarea: esfera analiza/piensa/procesa pedido;
      laptop escribe/trabaja/carga; idle flota y respira. */
   document.addEventListener("input", (e) => {
