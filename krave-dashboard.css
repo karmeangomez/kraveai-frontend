@@ -414,3 +414,49 @@ html[data-krave-theme="night"] .krave-user-row{background:rgba(13,32,58,.78)}
 body.krave-client [data-admin-only],body.krave-client #view-clients,body.krave-client #view-farm,body.krave-client #view-accounts,body.krave-client #view-home #recentList,body.krave-client #view-home #summaryFollowers,body.krave-client #addFromHome{display:none!important}
 body.krave-admin [data-client-only]{display:none!important}
 .nav .item[hidden],.krave-sidebar [hidden]{display:none!important}
+
+/* ===== Cliente: medidor bonito de coins arriba =====
+   Reemplaza campana + Aa solo en la vista del cliente. */
+body.krave-client .krave-bell,body.krave-client #aaOpen{display:none!important}
+body.krave-admin #kraveCoinMeter{display:none!important}
+.krave-coin-meter{position:relative;overflow:hidden;display:flex;align-items:center;gap:.42rem;min-width:7.15rem;min-height:2.75rem;padding:.28rem .55rem .34rem .3rem;border:1px solid rgba(245,190,60,.72);border-radius:999px;background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(255,246,214,.88) 52%,rgba(224,242,255,.92));box-shadow:0 12px 28px rgba(214,154,20,.20),inset 0 1px 0 #fff,inset 0 -8px 18px rgba(245,190,60,.14);color:#0a1f44;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:transform .18s ease,box-shadow .18s ease}
+.krave-coin-meter[hidden]{display:none!important}
+.krave-coin-meter:active{transform:scale(.97)}
+.krave-coin-meter:before{content:"";position:absolute;inset:-60% auto -60% -35%;width:42%;transform:rotate(18deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.72),transparent);animation:krave-coin-shine 4.6s ease-in-out infinite;pointer-events:none}
+.krave-coin-orb{position:relative;z-index:1;width:2.05rem;height:2.05rem;flex:none;display:grid;place-items:center;border-radius:50%;font-size:1.28rem;background:radial-gradient(circle at 32% 24%,#fff8cf,#ffd84d 48%,#f2a900 82%);border:1px solid rgba(255,255,255,.9);box-shadow:0 7px 16px rgba(214,154,20,.34),inset 0 2px 4px #fff,inset 0 -5px 9px rgba(146,90,0,.28)}
+.krave-coin-main{position:relative;z-index:1;flex:1;min-width:0;display:grid;gap:.16rem;text-align:left}
+.krave-coin-line{display:flex;align-items:baseline;gap:.25rem;line-height:1;white-space:nowrap}
+.krave-coin-line b{font-size:1rem;font-weight:950;letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+.krave-coin-line small{font-size:.62rem;font-weight:900;letter-spacing:.04em;text-transform:uppercase;color:#9a6a00}
+.krave-coin-track{display:block;height:.28rem;overflow:hidden;border-radius:999px;background:rgba(10,31,68,.10);box-shadow:inset 0 1px 2px rgba(10,31,68,.12)}
+.krave-coin-track i{display:block;height:100%;width:3%;border-radius:inherit;background:linear-gradient(90deg,#ffb300,#ffd84d 55%,#35b6ff);box-shadow:0 0 10px rgba(255,184,0,.65);transition:width .65s cubic-bezier(.2,.9,.25,1)}
+.krave-coin-plus{position:relative;z-index:1;width:1.25rem;height:1.25rem;flex:none;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,#2ea8ff,#0066ff);color:#fff;font-size:.95rem;font-weight:950;line-height:1;box-shadow:0 6px 14px rgba(0,102,255,.28)}
+.krave-coin-meter.coin-up{animation:krave-coin-up 1s ease}
+.krave-coin-meter.coin-down{animation:krave-coin-down .8s ease}
+@keyframes krave-coin-shine{0%,68%,100%{left:-45%}86%{left:112%}}
+@keyframes krave-coin-up{0%{transform:scale(1)}35%{transform:scale(1.07);box-shadow:0 0 0 5px rgba(255,200,40,.28),0 16px 34px rgba(214,154,20,.34)}100%{transform:scale(1)}}
+@keyframes krave-coin-down{0%{transform:scale(1)}35%{transform:scale(.96)}100%{transform:scale(1)}}
+html[data-krave-theme="night"] .krave-coin-meter{background:linear-gradient(145deg,rgba(35,48,28,.94),rgba(64,48,8,.9) 52%,rgba(10,38,76,.94));border-color:rgba(255,205,70,.58);color:#fff7d6;box-shadow:0 12px 28px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.18)}
+html[data-krave-theme="night"] .krave-coin-line small{color:#ffd84d}
+html[data-krave-theme="night"] .krave-coin-track{background:rgba(255,255,255,.16)}
+@media(max-width:560px){
+  .topbar{gap:.35rem}
+  .brand{gap:.32rem;min-width:0}
+  .brand:before{font-size:1.62rem}
+  .brand .name{font-size:1.22rem!important}
+  .brand .created-by{font-size:.46rem;margin-left:0}
+  .right-head{gap:.34rem!important}
+  .krave-coin-meter{min-width:6.15rem;min-height:2.55rem;gap:.32rem;padding:.24rem .42rem .3rem .24rem}
+  .krave-coin-orb{width:1.82rem;height:1.82rem;font-size:1.12rem}
+  .krave-coin-line b{font-size:.9rem}
+  .krave-coin-plus{display:none}
+  .krave-masc-perfil{gap:.28rem;padding:.14rem .5rem .14rem .14rem}
+  #kraveMascotaPerfil{width:2.28rem;height:2.28rem}
+  .krave-masc-perfil-txt{max-width:4.4rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.86rem}
+}
+@media(max-width:370px){
+  .brand .created-by{display:none}
+  .krave-coin-meter{min-width:5.75rem}
+  .krave-masc-perfil-txt{max-width:3.5rem}
+}
+@media(prefers-reduced-motion:reduce){.krave-coin-meter:before,.krave-coin-meter.coin-up,.krave-coin-meter.coin-down{animation:none}.krave-coin-track i{transition:none}}

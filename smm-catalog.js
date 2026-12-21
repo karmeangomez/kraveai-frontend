@@ -13,7 +13,7 @@ const defaultQty=s=>s?.defaultQuantity??s?.min??null;
 const COINS_PER_MXN=10;
 const orderTotal=(s,qty)=>Math.round(Math.max(Number(s?.minChargeCoins||0),Number(s?.salePricePer1000||0)*Number(qty||0)/1000)*100)/100;
 const chargeText=(s,qty)=>s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins'+(state.admin?' · $'+(orderTotal(s,qty)/COINS_PER_MXN).toFixed(2)+' MXN':'');
-async function loadWallet(){if(state.admin||!state.user){state.wallet=null;return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;return d;}catch(e){return null;}}
+async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
 
 /* Todo se muestra en español y resumido como KraveAI: nunca el nombre largo original. */
 const NET_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',twitch:'Twitch',snapchat:'Snapchat',reddit:'Reddit',discord:'Discord',whatsapp:'WhatsApp',kwai:'Kwai',soundcloud:'SoundCloud',bluesky:'Bluesky',deezer:'Deezer',audiomack:'Audiomack',dribbble:'Dribbble',vk:'VK',shopee:'Shopee',google:'Google',other:'Otros'};
@@ -289,7 +289,7 @@ function render(){
     const d=await api('add',{service:s.id,link:link.value.trim(),quantity:Number(qtyEl.value),requestId:state.orderRequestId},35000);
     if(d.record?.status==='send_failed'){state.orderRequestId=null;await loadWallet();throw new Error('No se envió. '+(d.record.coinsRefunded?`Se te regresaron ${coinsFmt(d.record.coinsRefunded)} coins.`:'Revisa Pedidos.'));}
     state.orderRequestId=null;
-    if(d.wallet)state.wallet=d.wallet;
+    if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
     box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-sent"><b>✅ ${'Pedido enviado · KraveAI'}</b><p>${'Pedido KraveAI'} <b>#${esc(d.order)}</b> · ${esc(shortName(s))} · ${Number(qtyEl.value).toLocaleString('es-MX')}<br>${state.admin?'Ya quedó en seguimiento real.':`Se descontaron <b>${coinsFmt(d.coinsCharged??total)} coins</b>. Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}</p><button class="btn primary" type="button" id="smmViewOrders">Ver en Pedidos</button></div>`;
     document.getElementById('smmViewOrders').onclick=()=>openOrders();
     showToast('✅ Pedido #'+d.order+' enviado');
@@ -398,7 +398,7 @@ async function openWallet(prefill=''){
  if(!state.user){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Mis coins</b><p>Inicia sesión con tu cuenta para recargar.</p></section>';return;}
  box.innerHTML='<section class="smm-easy smm-one"><div class="muted">Cargando tu saldo…</div></section>';
  try{
-  const d=await api('wallet',{},20000);state.wallet=d.wallet;
+  const d=await api('wallet',{},20000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);
   const bank=bankCfg(d.bank||{}),configuredMethods=RECHARGE_METHODS.filter(([v])=>methodConfigured(bank,v));
   const visibleRecharges=(d.recharges||[]).filter(r=>r.status==='receipt_uploaded'||(r.status==='pending'&&methodConfigured(bank,r.method||'bank')&&!(r.expiresAt&&Date.parse(r.expiresAt)<=Date.now()))).sort((a,b)=>Date.parse(b.createdAt||0)-Date.parse(a.createdAt||0)).slice(0,1);
   const txLabel={recharge:'Recarga aprobada',order:'Pedido',refund:'Reembolso',admin_adjust:'Ajuste Admin'};
@@ -494,7 +494,7 @@ async function checkAdminRechargeAlerts(){
  }catch(e){}
 }
 setInterval(checkAdminRechargeAlerts,60000);setTimeout(checkAdminRechargeAlerts,4000);
-window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';state.wallet=null;if(document.getElementById('smmResults'))load();checkAdminRechargeAlerts();};
+window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);if(document.getElementById('smmResults'))load();checkAdminRechargeAlerts();};
 window.kraveGroups=async function(){
  state.admin=sessionStorage.getItem('krave_admin')||'';
  if(!state.services.length||state.cachedAdmin!==state.admin)await load();

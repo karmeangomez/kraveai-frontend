@@ -108,6 +108,7 @@ function refreshAccessUI(){
   document.body.classList.toggle('krave-client',!id.admin);
   $$('[data-admin-only]').forEach(el=>{el.hidden=!id.admin;});
   $$('[data-client-only]').forEach(el=>{el.hidden=id.admin;});
+  if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter();
   if(!id.admin&&typeof showView==='function'){
     const forbidden=['view-clients','view-farm','view-accounts'].some(viewId=>document.getElementById(viewId)?.classList.contains('active'));
     if(forbidden)showView('home');
@@ -131,7 +132,7 @@ function refreshProfile(){
 }
 function openProfile(){refreshProfile();openSheet('profileSheet');}
 window.kraveOpenProfile=openProfile;
-window.kraveProfileChanged=function(){refreshProfile();refreshAdminUI();const id=currentIdentity();const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;};
+window.kraveProfileChanged=function(){refreshProfile();refreshAdminUI();const id=currentIdentity();const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);};
 async function kraveLogout(nextMode){
   const id=currentIdentity();
   const userSession=localStorage.getItem('krave_user_session')||'';
@@ -185,12 +186,63 @@ applyFontScale(document.documentElement.dataset.fontScale||100);
 $$('[data-close]').forEach(b=>b.addEventListener('click',closeSheets));
 $$('.sheet-backdrop').forEach(s=>s.addEventListener('click',e=>{if(e.target===s)closeSheets();}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheets();});
-/* Header: Aa + Admin visibles */
+/* Header cliente: medidor de coins en vivo (sin campana ni Aa).
+   Admin conserva campana/Aa. El saldo se consulta seguido para que
+   recargas aprobadas y ajustes Admin se reflejen sin recargar. */
 const right=$('.right-head');
-if(right&&!$('#aaOpen')){
-  right.insertAdjacentHTML('afterbegin','<span class="krave-bell" aria-hidden="true">🔔<i></i></span><button class="aa-btn" id="aaOpen" type="button" aria-label="Ajustar tamaño de letra">Aa</button>');
+if(right&&!$('#kraveCoinMeter')){
+  right.insertAdjacentHTML('afterbegin',`<button class="krave-coin-meter" id="kraveCoinMeter" type="button" hidden aria-label="Mis coins, ver saldo y recargar" title="Mis coins">
+    <span class="krave-coin-orb" aria-hidden="true">🪙</span>
+    <span class="krave-coin-main"><span class="krave-coin-line"><b id="kraveCoinAmount">—</b><small>coins</small></span><span class="krave-coin-track" aria-hidden="true"><i id="kraveCoinFill"></i></span></span>
+    <span class="krave-coin-plus" aria-hidden="true">+</span>
+  </button><span class="krave-bell" aria-hidden="true">🔔<i></i></span><button class="aa-btn" id="aaOpen" type="button" aria-label="Ajustar tamaño de letra">Aa</button>`);
 }
 $('#aaOpen')?.addEventListener('click',()=>openSheet('aaSheet'));
+let kraveCoinBalance=null,kraveCoinFetching=false,kraveCoinLastFetch=0;
+function kraveCoinFmt(v){return Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});}
+function kraveUpdateCoinMeter(walletOrCoins){
+  const meter=$('#kraveCoinMeter'),amount=$('#kraveCoinAmount'),fill=$('#kraveCoinFill');
+  if(!meter||!amount)return;
+  const raw=(walletOrCoins&&typeof walletOrCoins==='object')?walletOrCoins.coins:walletOrCoins;
+  if(raw==null||!isFinite(Number(raw)))return;
+  const coins=Math.max(0,Number(raw)),previous=kraveCoinBalance;
+  kraveCoinBalance=coins;
+  amount.textContent=kraveCoinFmt(coins);
+  meter.setAttribute('aria-label','Mis coins: '+kraveCoinFmt(coins)+' coins. Tocar para recargar');
+  if(fill){
+    const pct=coins<=0?3:Math.min(100,Math.max(7,Math.sqrt(coins/50000)*100));
+    fill.style.width=pct.toFixed(1)+'%';
+  }
+  if(previous!=null&&coins!==previous){
+    meter.classList.remove('coin-up','coin-down');
+    void meter.offsetWidth;
+    meter.classList.add(coins>previous?'coin-up':'coin-down');
+    setTimeout(()=>meter.classList.remove('coin-up','coin-down'),1100);
+  }
+}
+window.kraveUpdateCoinMeter=kraveUpdateCoinMeter;
+async function kraveRefreshCoinMeter(force=false){
+  const meter=$('#kraveCoinMeter');if(!meter)return;
+  const id=currentIdentity(),userSession=localStorage.getItem('krave_user_session')||'';
+  const client=!id.admin&&!!userSession;
+  meter.hidden=!client;
+  if(!client){kraveCoinBalance=null;return;}
+  const now=Date.now();
+  if(kraveCoinFetching||(!force&&now-kraveCoinLastFetch<9000))return;
+  kraveCoinFetching=true;kraveCoinLastFetch=now;
+  try{
+    const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'wallet'})});
+    const d=await r.json().catch(()=>({}));
+    if(r.ok&&d.wallet)kraveUpdateCoinMeter(d.wallet);
+  }catch(e){/* conserva el último saldo visible */}
+  finally{kraveCoinFetching=false;}
+}
+window.kraveRefreshCoinMeter=kraveRefreshCoinMeter;
+$('#kraveCoinMeter')?.addEventListener('click',()=>{if(window.openWallet)window.openWallet();});
+kraveRefreshCoinMeter(true);
+setInterval(()=>{if(!document.hidden)kraveRefreshCoinMeter();},12000);
+addEventListener('focus',()=>kraveRefreshCoinMeter(true));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)kraveRefreshCoinMeter(true);});
 /* Inicio: todas las redes en una pantalla; al tocar entra directo a su pedido.
    Clientes en vivo NO van en inicio: solo en Admin. */
 const home=$('#view-home');
