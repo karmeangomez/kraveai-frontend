@@ -909,7 +909,7 @@ function ownIgHumanNextAt(a,tasks,baseDelayMs=null){
  at+=igQuietWaitMs(at);
  return new Date(at).toISOString();
 }
-function ownIgReady(a){const muse=a.mode==='muse';const fresh=!!(a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000);return !!(a.active!==false&&a.autoComment!==false&&(muse?(fresh&&a.museStatus!=='vencida'):(a.sessionEnc&&a.sessionStatus==='verified')));}
+function ownIgReady(a){const muse=a.mode==='muse';const fresh=!!(a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000);return !!(a.active!==false&&a.autoComment!==false&&(muse?(fresh&&a.museStatus==='activa'):(a.sessionEnc&&a.sessionStatus==='verified')));}
 function ownIgServiceBase(a,tasks){
  const now=Date.now();let start=now+igRandMs(45000,180000);
  if(a.nextAllowedAt)start=Math.max(start,Date.parse(a.nextAllowedAt)||0);
@@ -1237,9 +1237,9 @@ async function syncOwnServiceOrders(env,orders){
 }
 function publicOwnIg(accounts,tasks){
  return{ok:true,
-  accounts:accounts.map(a=>{const muse=a.mode==='muse';const fresh=!!(a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000);const ready=!!(a.active!==false&&a.autoComment!==false&&(muse?(fresh&&a.museStatus!=='vencida'):(a.sessionEnc&&a.sessionStatus==='verified')));return{id:a.id,username:a.username,label:a.label||'',mode:muse?'muse':'session',active:a.active!==false,autoComment:a.autoComment!==false,hasSession:!!a.sessionEnc,sessionStatus:muse?(a.museStatus||'esperando_navegador'):(a.sessionEnc?(a.sessionStatus||'verified'):'sin_sesion'),ready,statusText:(a.active===false?'Pausada':a.autoComment===false?'Automático apagado':muse?(a.museStatus==='vencida'?'Sesión vencida en navegador Muse':fresh?'Activa en navegador Muse · esperando orden':a.museStatus==='esperando_login'?'Esperando inicio de sesión en Instagram':'Esperando navegador Muse'):( !a.sessionEnc?'Sin sesión conectada en el panel':a.sessionStatus==='vencida'?'Sesión vencida':a.sessionStatus!=='verified'?'Sin verificar':'Activa · esperando orden')),verifiedAt:a.verifiedAt||null,museLastSeenAt:a.museLastSeenAt||null,loginRequestedAt:a.loginRequestedAt||null,nextAllowedAt:a.nextAllowedAt||null,lastError:a.lastError||null,tasksDone:Number(a.tasksDone||0),dailyLimit:Math.min(OWN_IG_DAILY_DEFAULT,Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT)),cooldownMinutes:OWN_IG_COOLDOWN_MIN_DEFAULT,lastCommentAt:a.lastCommentAt||null,createdAt:a.createdAt||null};}),
+  accounts:accounts.map(a=>{const muse=a.mode==='muse';const fresh=!!(a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000);const ready=!!(a.active!==false&&a.autoComment!==false&&(muse?(fresh&&a.museStatus==='activa'):(a.sessionEnc&&a.sessionStatus==='verified')));return{id:a.id,username:a.username,label:a.label||'',mode:muse?'muse':'session',active:a.active!==false,autoComment:a.autoComment!==false,hasSession:!!a.sessionEnc,sessionStatus:muse?(a.museStatus||'esperando_navegador'):(a.sessionEnc?(a.sessionStatus||'verified'):'sin_sesion'),ready,statusText:(a.active===false?'Pausada':a.autoComment===false?'Automático apagado':muse?(a.museStatus==='vencida'?'Sesión vencida en navegador Muse':(fresh&&a.museStatus==='activa')?'Activa en navegador Muse · esperando orden':a.museStatus==='esperando_login'?'Esperando inicio de sesión en Instagram':'Esperando navegador Muse'):( !a.sessionEnc?'Sin sesión conectada en el panel':a.sessionStatus==='vencida'?'Sesión vencida':a.sessionStatus!=='verified'?'Sin verificar':'Activa · esperando orden')),verifiedAt:a.verifiedAt||null,museLastSeenAt:a.museLastSeenAt||null,loginRequestedAt:a.loginRequestedAt||null,nextAllowedAt:a.nextAllowedAt||null,lastError:a.lastError||null,tasksDone:Number(a.tasksDone||0),dailyLimit:Math.min(OWN_IG_DAILY_DEFAULT,Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT)),cooldownMinutes:OWN_IG_COOLDOWN_MIN_DEFAULT,lastCommentAt:a.lastCommentAt||null,createdAt:a.createdAt||null};}),
   tasks:tasks.slice(0,50).map(t=>({id:t.id,accountId:t.accountId,username:t.username,link:igCanonicalLink(t.link)||t.link,shortcode:t.shortcode||igShortcode(t.link),comment:t.comment,status:t.status,processor:t.processor||'session',claimedAt:t.claimedAt||null,source:t.source||'manual',orderId:t.orderId||null,client:t.client||null,error:t.error||null,commentId:t.commentId||null,createdAt:t.createdAt,completedAt:t.completedAt||null,nextAttemptAt:t.nextAttemptAt||null})),
-  queue:{waiting:tasks.filter(t=>t.status==='queued').length,museWaiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length,nextAttemptAt:tasks.filter(t=>t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null,readyAccounts:accounts.filter(a=>a.active!==false&&a.autoComment!==false&&((a.mode==='muse'&&a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000&&a.museStatus!=='vencida')||(a.mode!=='muse'&&a.sessionEnc&&a.sessionStatus==='verified'))).length},limits:{perAccountPerDay:OWN_IG_DAILY_DEFAULT,cooldownMinutes:'12-25 aleatorio',quietHours:'23:00-07:00 America/Mexico_City',mode:'gratis_navegador_muse_sin_proxy_ritmo_humano'}};
+  queue:{waiting:tasks.filter(t=>t.status==='queued').length,museWaiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length,nextAttemptAt:tasks.filter(t=>t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null,readyAccounts:accounts.filter(a=>a.active!==false&&a.autoComment!==false&&((a.mode==='muse'&&a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000&&a.museStatus==='activa')||(a.mode!=='muse'&&a.sessionEnc&&a.sessionStatus==='verified'))).length},limits:{perAccountPerDay:OWN_IG_DAILY_DEFAULT,cooldownMinutes:'12-25 aleatorio',quietHours:'23:00-07:00 America/Mexico_City',mode:'gratis_navegador_muse_sin_proxy_ritmo_humano'}};
 }
 function ownIgLimits(a){return{daily:Math.min(OWN_IG_DAILY_DEFAULT,Math.max(1,Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT))),cooldownMs:12*60000};}
 function ownIgWaitMs(a,tasks,now=Date.now()){
@@ -1429,23 +1429,32 @@ export default {
           }
           if(account&&account.mode==='muse'){account.museLastSeenAt=new Date(now).toISOString();account.museStatus='activa';account.loginRequestedAt=null;account.lastError=null;}
           if(action==='ig-muse-heartbeat'){
+            /* Sesión reconfirmada: reintento inmediato, sin esperar la
+               reencolada anterior (antes +1 h). El claim sigue imponiendo
+               ritmo humano/diario/nocturno. */
+            if(account)for(const t of tasks){if(t.processor==='muse'&&t.status==='queued'&&t.accountId===account.id&&t.nextAttemptAt&&Date.parse(t.nextAttemptAt)>now)t.nextAttemptAt=new Date(now).toISOString();}
             await saveOwnIg(env,accounts,tasks);
             return json(env,req,200,{ok:true,username:username||null,registered:!!account,ready:!!account,statusText:account?'Activa en navegador Muse · esperando orden':null,waiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length});
           }
           if(action==='ig-muse-peek'){
-            const due=tasks.filter(t=>t.processor==='muse'&&t.status==='queued'&&(!t.nextAttemptAt||Date.parse(t.nextAttemptAt)<=now))
+            /* Migra reencoladas viejas (+1 h por sesión vencida) a
+               reintento inmediato: quedan listas en cuanto la sesión
+               se reconfirme, sin castigo de una hora. */
+            let pulled=false;for(const t of tasks){if(t.processor==='muse'&&t.status==='queued'&&t.nextAttemptAt&&Date.parse(t.nextAttemptAt)>now&&/Sesión vencida/.test(t.error||'')){t.nextAttemptAt=new Date(now).toISOString();pulled=true;}}
+            if(pulled)await saveOwnIg(env,accounts,tasks);
+            const due=tasks.filter(t=>{if(!(t.processor==='muse'&&t.status==='queued'&&(!t.nextAttemptAt||Date.parse(t.nextAttemptAt)<=now)))return false;const a=accounts.find(x=>x.id===t.accountId);return !!(a&&a.mode==='muse'&&a.active!==false&&a.autoComment!==false&&a.museStatus==='activa');})
               .sort((x,y)=>String(x.nextAttemptAt||x.createdAt).localeCompare(String(y.nextAttemptAt||y.createdAt)))[0];
             const next=tasks.filter(t=>t.processor==='muse'&&t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null;
             const pendingAccounts=accounts.filter(a=>a.active!==false&&a.autoComment!==false&&((a.mode==='muse'&&['esperando_login','esperando_navegador','vencida'].includes(a.museStatus||'esperando_navegador'))||(a.mode!=='muse'&&!a.sessionEnc))).map(a=>({username:a.username,museStatus:a.mode==='muse'?(a.museStatus||'esperando_navegador'):'esperando_login',loginRequestedAt:a.loginRequestedAt||null}));
             return json(env,req,200,{ok:true,task:due?{id:due.id,username:due.username,link:igCanonicalLink(due.link)||due.link,shortcode:due.shortcode||igShortcode(due.link),comment:due.comment,orderId:due.orderId||null}:null,nextAttemptAt:next,waiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length,pendingAccounts});
           }
           if(action==='ig-muse-claim'){
-            for(const t of tasks){if(t.processor==='muse'&&t.status==='posting'&&t.leaseUntil&&Date.parse(t.leaseUntil)<=now){t.status='queued';t.claimedAt=null;t.leaseUntil=null;t.nextAttemptAt=new Date(now+igRandMs(5*60000,10*60000)).toISOString();}}
+            for(const t of tasks){if(t.processor==='muse'&&t.status==='posting'&&t.leaseUntil&&Date.parse(t.leaseUntil)<=now){t.status='queued';t.claimedAt=null;t.leaseUntil=null;t.nextAttemptAt=new Date(now).toISOString();}}
             const due=tasks.filter(t=>t.processor==='muse'&&t.status==='queued'&&(!t.nextAttemptAt||Date.parse(t.nextAttemptAt)<=now))
               .sort((x,y)=>String(x.nextAttemptAt||x.createdAt).localeCompare(String(y.nextAttemptAt||y.createdAt)));
             for(const t of due){
               const a=accounts.find(x=>x.id===t.accountId);
-              if(!a||a.mode!=='muse'||a.active===false||a.autoComment===false)continue;
+              if(!a||a.mode!=='muse'||a.active===false||a.autoComment===false||a.museStatus==='vencida')continue;
               if(username&&a.username!==username)continue;
               const wait=ownIgWaitMs(a,tasks,now);
               if(wait>0){t.nextAttemptAt=new Date(now+wait).toISOString();continue;}
@@ -1463,7 +1472,7 @@ export default {
           const a=accounts.find(x=>x.id===t.accountId);
           const result=String(input.result||'');
           t.claimedAt=null;t.leaseUntil=null;
-          if(a){a.museLastSeenAt=new Date(now).toISOString();}
+          if(a&&result!=='session_expired'){a.museLastSeenAt=new Date(now).toISOString();}
           if(result==='done'){
             t.status='done';t.completedAt=new Date(now).toISOString();t.error=null;t.nextAttemptAt=null;
             t.commentId=String(input.commentId||'').slice(0,80)||null;
@@ -1474,8 +1483,10 @@ export default {
             if(a){a.museBlockedUntil=t.nextAttemptAt;a.nextAllowedAt=t.nextAttemptAt;a.lastError=t.error;}
           }else if(result==='session_expired'){
             t.status='queued';t.error='Sesión vencida en el navegador de Muse: hay que volver a iniciar sesión ahí.';
-            t.nextAttemptAt=new Date(now+3600000).toISOString();
-            if(a){a.museStatus='vencida';a.lastError=t.error;}
+            /* Reintento inmediato al reconfirmar sesión (heartbeat la
+               jala a ahora); nada de esperar 1 h. */
+            t.nextAttemptAt=new Date(now).toISOString();
+            if(a){a.museStatus='vencida';a.museLastSeenAt=null;a.loginRequestedAt=new Date(now).toISOString();a.lastError=t.error;}
           }else{
             t.status='failed';t.error=String(input.error||'No se pudo comentar').slice(0,300);t.nextAttemptAt=null;
             if(a)a.lastError=t.error;
