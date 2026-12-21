@@ -330,7 +330,7 @@ function render(){
       <span class="smm-check">${x.id===s.id?'✓':''}</span>
     </button>`).join('')}
    </div>`:''}
-   <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="${ownService?'Pega el URL exacto de la foto o reel':'Pega el enlace o @usuario'}" value="${esc(state.link)}"></label>
+   <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="${ownService?'Pega el enlace de Compartir, foto o reel':'Pega el enlace o @usuario'}" value="${esc(state.link)}"></label>
    <div class="smm-row2">
    <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}"></label>
    <label class="smm-field"><span>Cargo en coins</span><input class="input smm-charge" id="smmCharge" readonly value="${chargeText(s,qty)}"></label>
@@ -349,7 +349,7 @@ function render(){
       <button type="button" class="btn smm-generate-comments" id="smmGenerateComments">✨ Otros comentarios</button>
      </div>
      <div class="smm-photo-row"><label class="btn smm-photo-btn" for="smmPhotoUpload">📷 Subir foto</label><small>o pega el URL aquí abajo: leo la foto y genero los comentarios</small><input type="file" id="smmPhotoUpload" accept="image/*" hidden></div>
-     <label class="smm-field"><span>🔗 URL exacto de la foto o reel</span><input class="input" id="smmCustomLink" type="url" inputmode="url" placeholder="https://www.instagram.com/p/…" value="${esc(state.link)}" autocomplete="off" autocapitalize="none" spellcheck="false"><small class="smm-custom-hint">Este URL se queda guardado aquí, junto a los comentarios, y es el que se usa al enviar el pedido.</small></label>
+     <label class="smm-field"><span>🔗 Enlace de la foto o reel</span><input class="input" id="smmCustomLink" type="url" inputmode="url" placeholder="https://www.instagram.com/share/… o /p/…" value="${esc(state.link)}" autocomplete="off" autocapitalize="none" spellcheck="false"><small class="smm-custom-hint">Acepta el enlace de Compartir (/share/): KraveAI lo convierte solo al URL exacto /p/ o /reel/ y lo guarda junto a los comentarios.</small></label>
      <label class="smm-field smm-context-fallback" id="smmContextWrap" ${state.customAnalysis&&!state.customAnalysis.read?'':'hidden'}><span>¿Qué se ve en la foto?</span><input class="input" id="smmCustomContext" placeholder="Ej. vestido rojo · en la playa · cumpleaños" value="${esc(state.customContext)}" autocomplete="off"></label>
      <small class="smm-custom-hint" id="smmGenerateHint"></small>
     </div>
@@ -473,7 +473,7 @@ function render(){
    const wait=1200-(Date.now()-t0);if(wait>0)await new Promise(r=>setTimeout(r,wait)); /* que se vea el aviso */
    if(seq!==analyzeSeq)return null;
    d.seconds=Math.max(1,Math.round((Date.now()-t0)/1000));
-   state.customAnalysis=d;state.customAnalysisLink=value;syncLinkFields(value);
+   state.customAnalysis=d;const resolvedLink=d.resolvedLink||value;state.customAnalysisLink=resolvedLink;syncLinkFields(resolvedLink);
    if(d.name)state.customName=d.name;
    if(d.context&&!state.customContext)state.customContext=d.context;
    const wrap=document.getElementById('smmContextWrap');if(wrap)wrap.hidden=!!d.read;
@@ -572,7 +572,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
   if(customComments&&(!commentLines.length||commentLines.length<s.min||commentLines.length>s.max)){payError('Comentarios personalizados',`Escribe un comentario por línea. Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} y máximo ${s.max.toLocaleString('es-MX')} comentarios; llevas ${commentLines.length.toLocaleString('es-MX')}. No se descontó nada.`);customEl?.focus();return;}
   if(customComments&&new Set(commentLines.map(commentCoreKey)).size!==commentLines.length){payError('Comentarios repetidos','Hay comentarios repetidos: cada uno debe ser diferente. Genera otro surtido o edita los repetidos. No se descontó nada.');customEl?.focus();return;}
   if(customComments&&commentLines.some(x=>x.length>500)){payError('Comentario demasiado largo','Cada comentario puede tener máximo 500 caracteres. Revisa las líneas y vuelve a intentar. No se descontó nada.');customEl?.focus();return;}
-  if(ownService&&!/instagram\.com\/(p|reel|tv)\/[A-Za-z0-9_-]+/i.test(effectiveLink)){payError('URL exacto requerido','Pega el URL exacto de la foto o reel de Instagram en el campo 🔗 junto a los comentarios. No se descontó nada.');focusLink();return;}
+  if(ownService&&!/instagram\.com\/(?:p|reel|tv|share)\/[A-Za-z0-9_-]+/i.test(effectiveLink)){payError('Enlace de Instagram requerido','Pega el enlace de Compartir (/share/) o el URL /p/ o /reel/ en el campo 🔗 junto a los comentarios. No se descontó nada.');focusLink();return;}
   if(ownService&&!ownAllocation(commentLines.length).length){payError('Selecciona una cuenta propia','Elige al menos una cuenta 🟢 ACTIVA, por ejemplo @cheetah.8052065. No se descontó nada.');document.getElementById('smmOwnAccounts')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
   if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){payError('Cantidad no válida',`La cantidad debe estar entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}.`);qtyEl.focus();return;}
   let total=orderTotal(s,qtyEl.value);

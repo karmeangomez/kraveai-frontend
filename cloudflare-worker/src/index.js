@@ -729,6 +729,8 @@ async function analyzeIgLink(env,link){
  if(!raw)return empty;
  let u;try{u=new URL(raw.startsWith('@')?'https://www.instagram.com/'+raw.slice(1)+'/':/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{return empty;}
  if(!/(^|\.)instagram\.com$/i.test(u.hostname))return empty;
+ const resolvedLink=await resolveIgExactLink(u.toString());
+ if(resolvedLink)u=new URL(resolvedLink);
  const clean=u.origin+u.pathname.replace(/\/?$/,'/');
  const isPost=/\/(p|reel|tv)\//.test(u.pathname);
  /* Ruta confiable = varias fuentes públicas en paralelo y se fusionan:
@@ -765,7 +767,7 @@ async function analyzeIgLink(env,link){
  }
  if(found.details.includes('ese vestido rojo')){found.details=found.details.filter(d=>d!=='ese vestido');const li=found.labels.indexOf('vestido');if(li>-1)found.labels.splice(li,1);context=found.labels.join(' · ');}
  const read=!!(image||caption||alt||name);
- return{read,name,username,context,details:found.details.slice(0,6),caption:caption.slice(0,280),image,alt:alt.slice(0,280),location,detected:[name,context].filter(Boolean).join(' · '),source,reason:read?'':'instagram_bloqueo',ai:!!(env&&env.AI)};
+ return{read,name,username,context,details:found.details.slice(0,6),caption:caption.slice(0,280),image,alt:alt.slice(0,280),location,detected:[name,context].filter(Boolean).join(' · '),source,reason:read?'':'instagram_bloqueo',ai:!!(env&&env.AI),resolvedLink:resolvedLink||'',shortcode:igShortcode(resolvedLink||clean)};
 }
 async function analyzeUploadedPhoto(env,dataUrl){
  const m=String(dataUrl||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
@@ -1111,6 +1113,75 @@ function igCanonicalLink(link){
  /* Enlace EXACTO: se guarda solo el código de la publicación, sin
     parámetros de rastreo ni ruta de usuario que pueda redirigir. */
  try{const u=new URL(String(link||''));const m=u.pathname.match(/\/(p|reel|tv)\/([A-Za-z0-9_-]+)/);if(!m)return '';return 'https://www.instagram.com/'+(m[1]==='reel'?'reel':'p')+'/'+m[2]+'/';}catch{return '';}
+}
+function igLinkFromRedirect(value,base){
+ try{
+  const u=new URL(String(value||''),base);
+  const direct=igCanonicalLink(u.toString());if(direct)return direct;
+  for(const key of ['next','url','u','redirect','redirect_uri']){
+   const nested=u.searchParams.get(key);if(!nested)continue;
+   const found=igCanonicalLink(new URL(nested,u).toString());if(found)return found;
+  }
+ }catch{}
+ return '';
+}
+function igLinkFromHtml(html){
+ const text=String(html||'');
+ const metaPatterns=[
+  /<meta[^>]+(?:property|name)=["']og:url["'][^>]+content=["']([^"']+)["']/i,
+  /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:url["']/i,
+  /<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i,
+  /<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i
+ ];
+ for(const re of metaPatterns){const m=text.match(re);const found=m&&igLinkFromRedirect(decodeHtmlText(m[1]),'https://www.instagram.com/');if(found)return found;}
+ /* Solo campos estructurados de la publicación principal; no se toma
+    cualquier /p/ relacionado que aparezca en la página. */
+ const shortcode=igField(text,'shortcode');
+ if(shortcode&&/^[A-Za-z0-9_-]+$/.test(shortcode)){
+  const product=igField(text,'product_type');
+  return 'https://www.instagram.com/'+(/clips|reel/i.test(product)?'reel':'p')+'/'+shortcode+'/';
+ }
+ return '';
+}
+async function resolveIgExactLink(link){
+ const raw=String(link||'').trim();if(!raw)return '';
+ let start;try{start=new URL(/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{return '';}
+ if(!/(^|\.)instagram\.com$/i.test(start.hostname))return '';
+ const direct=igCanonicalLink(start.toString());if(direct)return direct;
+ if(!/^\/share(?:\/|$)/i.test(start.pathname))return '';
+ /* Instagram comparte enlaces /share/… que redirigen a la foto/reel.
+    Se resuelven en servidor y SOLO se guarda el /p/ o /reel/ exacto. */
+ start.protocol='https:';start.hostname='www.instagram.com';
+ const variants=[start.toString()];
+ if(!start.pathname.endsWith('/')){const slash=new URL(start);slash.pathname+='/';variants.push(slash.toString());}
+ const headersList=[
+  {'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'text/html,application/xhtml+xml','accept-language':'es-MX,es;q=0.9,en;q=0.5'},
+  {'user-agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36','accept':'text/html,application/xhtml+xml','accept-language':'es-MX,es;q=0.9,en;q=0.5'}
+ ];
+ for(const variant of variants){
+  for(const headers of headersList){
+   let current=variant;
+   for(let hop=0;hop<7;hop++){
+    const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),7000);
+    let r;try{r=await fetch(current,{signal:ctl.signal,redirect:'manual',headers});}catch{clearTimeout(timer);break;}
+    clearTimeout(timer);
+    const fromFinal=igLinkFromRedirect(r.url||'',current);if(fromFinal)return fromFinal;
+    const location=r.headers.get('location')||'';
+    if(location){
+     const found=igLinkFromRedirect(location,current);if(found)return found;
+     let next;try{next=new URL(location,current);}catch{break;}
+     if(!/(^|\.)instagram\.com$/i.test(next.hostname))break;
+     current=next.toString();continue;
+    }
+    if(r.status>=200&&r.status<300){
+     const html=(await r.text().catch(()=>'')).slice(0,1200000);
+     const found=igLinkFromHtml(html);if(found)return found;
+    }
+    break;
+   }
+  }
+ }
+ return '';
 }
 function igMediaIdFromShortcode(code){
  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';let id=0n;
@@ -1553,8 +1624,9 @@ export default {
           const a=accounts.find(x=>x.id===input.accountId)||accounts.find(x=>x.active!==false&&(x.mode==='muse'||x.sessionEnc));
           if(!a)return json(env,req,404,{error:'Primero conecta una cuenta propia e inicia sesión'});
           if(a.active===false)return json(env,req,409,{error:'Esa cuenta está pausada'});
-          let u;try{u=new URL(String(input.link||'').trim());}catch{return json(env,req,400,{error:'Pega un enlace válido de Instagram'});}
-          if(!/(^|\.)instagram\.com$/i.test(u.hostname)||!igShortcode(u.toString()))return json(env,req,400,{error:'El enlace debe ser una foto o reel de Instagram'});
+          const resolvedLink=await resolveIgExactLink(String(input.link||'').trim());
+          if(!resolvedLink)return json(env,req,400,{error:'El enlace debe ser una foto o reel de Instagram, o un enlace /share/ que Instagram deje resolver'});
+          const u=new URL(resolvedLink);
           let comment=String(input.comment||'').trim().replace(/\s+/g,' ');
           if(!comment){
             const analyzed=await analyzeIgLink(env,u.toString()).catch(()=>null);
@@ -1817,8 +1889,9 @@ export default {
           if(!Number.isInteger(quantity)||quantity<1||quantity>OWN_IG_MAX_COMMENTS||lines.length!==quantity)return json(env,req,400,{error:`Cuentas propias: escribe de 1 a ${OWN_IG_MAX_COMMENTS} comentarios, uno por línea, y que la cantidad coincida. Llevas ${lines.length}. No se descontó nada.`});
           if(new Set(lines.map(commentCoreKey)).size!==lines.length)return json(env,req,400,{error:'Hay comentarios repetidos: cada uno debe ser diferente. No se descontó nada.'});
           if(lines.some(x=>x.length>500)||lines.join('\n').length>50000)return json(env,req,400,{error:'Cada comentario puede tener máximo 500 caracteres. No se descontó nada.'});
-          const link=igCanonicalLink(String(input.link||'').trim()),shortcode=igShortcode(link);
-          if(!link||!shortcode)return json(env,req,400,{error:'Pega el URL exacto de una foto o reel de Instagram. No se descontó nada.'});
+          const rawLink=String(input.link||'').trim();
+          const link=await resolveIgExactLink(rawLink),shortcode=igShortcode(link);
+          if(!link||!shortcode)return json(env,req,400,{error:/instagram\.com\/share\//i.test(rawLink)?'Instagram no dejó resolver ese enlace compartido a la foto o reel exacto. Pega de nuevo el enlace de Compartir o el URL /p/ o /reel/. No se descontó nada.':'Pega el URL exacto de una foto o reel de Instagram. No se descontó nada.'});
           const selectedIds=[...new Set((Array.isArray(input.ownAccountIds)?input.ownAccountIds:[]).map(x=>String(x)).filter(Boolean))].slice(0,50);
           if(!selectedIds.length)return json(env,req,400,{error:'Selecciona al menos una cuenta propia activa. No se descontó nada.'});
           const beforeState=await loadOwnIg(env);
