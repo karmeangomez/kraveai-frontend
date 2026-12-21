@@ -547,3 +547,16 @@ html[data-krave-theme="night"] .krave-ig-status-banner.bad{background:linear-gra
 .krave-ig-mini-note{font-weight:800;opacity:.72;text-align:center}.krave-ig-mini-body p{margin:.2rem;font-weight:800}
 html[data-krave-theme="night"] .krave-ig-mini{background:rgba(15,23,42,.86);color:#f8fafc;border-color:rgba(255,255,255,.22)}
 html[data-krave-theme="night"] .krave-ig-mini-profile{background:rgba(255,255,255,.1)}
+
+/* Clientes móvil: una columna, sin desborde horizontal */
+#view-clients,#view-clients *{box-sizing:border-box}
+#view-clients{width:100%;max-width:100%;min-width:0;overflow-x:clip}
+#view-clients .section-title{width:100%;min-width:0}
+#view-clients #clientSearch{display:block;width:100%;max-width:100%;min-width:0}
+#view-clients .clients-grid{display:grid;width:100%;max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr)!important;gap:.6rem!important;margin:0 0 .75rem!important}
+#view-clients .client-card{display:flex;width:100%;max-width:100%;min-width:0;align-items:center;overflow:hidden}
+#view-clients .client-card .grow{flex:1 1 auto;min-width:0}
+#view-clients .client-title,#view-clients .client-sub,#view-clients .client-meta{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#view-clients .client-card .avatar-wrap,#view-clients .card-menu{flex:0 0 auto}
+@media(min-width:761px){#view-clients .clients-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+@media(min-width:1101px){#view-clients .clients-grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
