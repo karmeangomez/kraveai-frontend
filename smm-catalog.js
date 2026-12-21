@@ -337,7 +337,7 @@ function render(){
    </div>
    <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>${ownService?'🪙 '+coinsFmt(OWN_IG_PRICE_COINS)+' coins/comentario · 1 a '+OWN_IG_MAX_COMMENTS:'Mín. '+s.min.toLocaleString('es-MX')+' · Máx. '+s.max.toLocaleString('es-MX')+(s.minChargeCoins?' · Cargo mínimo '+coinsFmt(s.minChargeCoins)+' coins/post':'')}</span></div>
    ${customComments?`<div class="smm-custom-generator">
-     <div class="smm-analysis" id="smmAnalysis">${state.customAnalysis?analysisHtml(state.customAnalysis):'<small>👀 Pega el enlace de la foto arriba y la analizo sola…</small>'}</div>
+     <div class="smm-analysis" id="smmAnalysis">${state.customAnalysis?analysisHtml(state.customAnalysis):'<small>👀 Pega el URL de la foto aquí abajo y la analizo sola…</small>'}</div>
      ${ownService?`<div class="smm-own-accounts" id="smmOwnAccounts">
        <b>📸 Cuentas propias activas</b>
        ${state.ownAccounts==null?'<small>Cargando cuentas activas…</small>':state.ownAccounts.length?state.ownAccounts.map(a=>`<label class="smm-own-account ${a.ready?'':'is-off'}"><input type="checkbox" data-own-account="${esc(a.id)}" ${a.ready&&state.ownSelected.includes(a.id)?'checked':''} ${a.ready?'':'disabled'}><span><b>@${esc(a.username)}</b><small>${a.ready?'🟢 ACTIVA · esperando orden':'⚪ '+esc(a.statusText||'No activa')}</small></span></label>`).join(''):'<small>🔴 No hay cuentas propias activas. Admin debe conectar una en Cuentas → Mis cuentas de Instagram.</small>'}
@@ -348,7 +348,8 @@ function render(){
       <label class="smm-field"><span>¿Cuántos comentarios?</span><input class="input" id="smmCustomCount" type="number" inputmode="numeric" min="${s.min}" max="${Math.min(s.max,1000)}" step="1" value="${Number(state.customCount||s.min)}"></label>
       <button type="button" class="btn smm-generate-comments" id="smmGenerateComments">✨ Otros comentarios</button>
      </div>
-     <div class="smm-photo-row"><label class="btn smm-photo-btn" for="smmPhotoUpload">📷 Subir foto</label><small>o pega el enlace arriba: leo la foto y genero los comentarios</small><input type="file" id="smmPhotoUpload" accept="image/*" hidden></div>
+     <div class="smm-photo-row"><label class="btn smm-photo-btn" for="smmPhotoUpload">📷 Subir foto</label><small>o pega el URL aquí abajo: leo la foto y genero los comentarios</small><input type="file" id="smmPhotoUpload" accept="image/*" hidden></div>
+     <label class="smm-field"><span>🔗 URL exacto de la foto o reel</span><input class="input" id="smmCustomLink" type="url" inputmode="url" placeholder="https://www.instagram.com/p/…" value="${esc(state.link)}" autocomplete="off" autocapitalize="none" spellcheck="false"><small class="smm-custom-hint">Este URL se queda guardado aquí, junto a los comentarios, y es el que se usa al enviar el pedido.</small></label>
      <label class="smm-field smm-context-fallback" id="smmContextWrap" ${state.customAnalysis&&!state.customAnalysis.read?'':'hidden'}><span>¿Qué se ve en la foto?</span><input class="input" id="smmCustomContext" placeholder="Ej. vestido rojo · en la playa · cumpleaños" value="${esc(state.customContext)}" autocomplete="off"></label>
      <small class="smm-custom-hint" id="smmGenerateHint"></small>
     </div>
@@ -409,7 +410,8 @@ function render(){
  const payments=document.getElementById('smmPayments');if(payments)payments.onclick=openPayments;const walletBtn=document.getElementById('smmWalletBtn');if(walletBtn)walletBtn.onclick=()=>openWallet();if(!state.admin&&state.user&&!state.wallet)loadWallet().then(d=>{if(d)render();});const ordersBtn=document.getElementById('smmOrders');if(ordersBtn)ordersBtn.onclick=()=>openOrders();
  const sync=document.getElementById('smmSync');if(sync)sync.onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');state.services=[];load();}catch(e){showToast('❌ '+e.message);}};
  if(!s)return;
- const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty'),customEl=document.getElementById('smmCustomComments');
+ const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty'),customEl=document.getElementById('smmCustomComments'),customLinkEl=document.getElementById('smmCustomLink');
+ const syncLinkFields=(value,except)=>{state.link=value;if(link&&except!==link&&link.value!==value)link.value=value;if(customLinkEl&&except!==customLinkEl&&customLinkEl.value!==value)customLinkEl.value=value;};
  if(ownService&&state.ownAccounts==null)loadOwnAccounts().then(()=>render());
  box.querySelectorAll('[data-own-account]').forEach(cb=>cb.onchange=()=>{
    const id=cb.dataset.ownAccount;
@@ -433,7 +435,7 @@ function render(){
   qtyEl.value=comments.length||state.customCount;
   const ce=document.getElementById('smmCustomCount');if(ce&&document.activeElement!==ce)ce.value=comments.length||state.customCount;
   syncCharge(comments.length||state.customCount);
-  if(scroll&&comments.length&&customEl)customEl.scrollIntoView({behavior:'smooth',block:'nearest'});
+  if(scroll&&comments.length){syncLinkFields(state.link);(customLinkEl||customEl)?.scrollIntoView({behavior:'smooth',block:'center'});}
  };
  const localComments=(count,exclude=[])=>generateNaturalComments({name:state.customName||state.customAnalysis?.name||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],count,seed:Date.now(),exclude});
  let regenTimer=null;
@@ -471,7 +473,7 @@ function render(){
    const wait=1200-(Date.now()-t0);if(wait>0)await new Promise(r=>setTimeout(r,wait)); /* que se vea el aviso */
    if(seq!==analyzeSeq)return null;
    d.seconds=Math.max(1,Math.round((Date.now()-t0)/1000));
-   state.customAnalysis=d;state.customAnalysisLink=value;
+   state.customAnalysis=d;state.customAnalysisLink=value;syncLinkFields(value);
    if(d.name)state.customName=d.name;
    if(d.context&&!state.customContext)state.customContext=d.context;
    const wrap=document.getElementById('smmContextWrap');if(wrap)wrap.hidden=!!d.read;
@@ -486,18 +488,25 @@ function render(){
    return null;
   }finally{clearInterval(timer);}
  };
- link.oninput=e=>{
-  const value=e.target.value;state.orderRequestId=null;state.link=value;
+ const onLinkInput=e=>{
+  const value=e.target.value;state.orderRequestId=null;syncLinkFields(value,e.target);
   if(!customComments)return;
   if(value.trim()===state.customAnalysisLink)return;
+  /* Si los comentarios salieron de una foto subida, pegar el URL exacto
+     después NO los borra: el URL queda guardado para el pedido. */
+  if(state.customAnalysisLink==='foto-subida'&&customCommentLines(state.customComments).length){state.customAnalysisLink=value.trim();return;}
   state.customAnalysis=null;state.customName='';state.customContext='';state.customComments='';
   const c=document.getElementById('smmCustomContext'),boxEl=document.getElementById('smmAnalysis'),wrap=document.getElementById('smmContextWrap');
   if(c)c.value='';if(wrap)wrap.hidden=true;
   if(customEl){customEl.value='';renderPreview();}
-  if(boxEl)boxEl.innerHTML=value.trim()?analyzingHtml(Date.now()):'<small>👀 Pega el enlace de la foto arriba y la analizo sola…</small>';
+  if(boxEl)boxEl.innerHTML=value.trim()?analyzingHtml(Date.now()):'<small>👀 Pega el URL de la foto aquí abajo y la analizo sola…</small>';
   clearTimeout(analyzeTimer);if(value.trim())analyzeTimer=setTimeout(()=>analyzeLink(),600);
  };
- link.onpaste=()=>{if(customComments){clearTimeout(analyzeTimer);analyzeTimer=setTimeout(()=>analyzeLink(),400);}};
+ link.oninput=onLinkInput;
+ if(customLinkEl)customLinkEl.oninput=onLinkInput;
+ const onLinkPaste=()=>{if(customComments){clearTimeout(analyzeTimer);analyzeTimer=setTimeout(()=>{syncLinkFields((customLinkEl?.value||link.value||''));analyzeLink();},400);}};
+ link.onpaste=onLinkPaste;
+ if(customLinkEl)customLinkEl.onpaste=onLinkPaste;
  if(customComments&&state.link&&!state.customAnalysis&&!state.customComments)analyzeTimer=setTimeout(()=>analyzeLink(),400);
  qtyEl.oninput=e=>{
   state.orderRequestId=null;
@@ -510,8 +519,8 @@ function render(){
  const genBtn=document.getElementById('smmGenerateComments');
  if(genBtn)genBtn.onclick=async()=>{
   const ctxEl=document.getElementById('smmCustomContext'),hint=document.getElementById('smmGenerateHint');
-  const value=link.value.trim(),count=wantedCount();
-  if(!value){if(hint)hint.textContent='⚠️ Pega primero el enlace de la foto 👆';link.focus();return;}
+  const value=(customLinkEl?.value||link.value||'').trim(),count=wantedCount();syncLinkFields(value);
+  if(!value){if(hint)hint.textContent='⚠️ Pega primero el URL exacto de la foto 👇';(customLinkEl||link).scrollIntoView({behavior:'smooth',block:'center'});(customLinkEl||link).focus();return;}
   if(!Number.isInteger(count)||count<s.min||count>Math.min(s.max,1000)){if(hint)hint.textContent=`⚠️ Escribe entre ${s.min.toLocaleString('es-MX')} y ${Math.min(s.max,1000).toLocaleString('es-MX')} comentarios.`;document.getElementById('smmCustomCount')?.focus();return;}
   if(ctxEl?.value.trim())state.customContext=ctxEl.value.trim();
   if(state.customAnalysis?.read||state.customContext.trim()){showComments(localComments(count));return;}
@@ -556,12 +565,14 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
   if(state.orderSending){showToast('⏳ Ya se está enviando tu pedido…');return;}
   const restore=()=>{btn.disabled=false;if(state.admin){btn.textContent='Enviar pedido ahora';}else updateCoinGate();};
   if(!s.enabled){payError('Precio a consultar','Este servicio todavía no tiene precio, por eso no se puede pagar. Elige la opción recomendada.');return;}
-  if(!link.value.trim()){payError('Falta el enlace','Pega el enlace o @usuario y vuelve a tocar Pagar.');link.focus();return;}
+  const effectiveLink=(customLinkEl?.value||link.value||state.link||'').trim();syncLinkFields(effectiveLink);
+  const focusLink=()=>{const el=customLinkEl||link;el?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>el?.focus(),350);};
+  if(!effectiveLink){payError('Falta el URL exacto','Pega el URL exacto de la foto o reel en el campo junto a los comentarios. No se descontó nada.');focusLink();return;}
   const commentLines=customComments?customCommentLines(customEl?.value??state.customComments):[];
   if(customComments&&(!commentLines.length||commentLines.length<s.min||commentLines.length>s.max)){payError('Comentarios personalizados',`Escribe un comentario por línea. Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} y máximo ${s.max.toLocaleString('es-MX')} comentarios; llevas ${commentLines.length.toLocaleString('es-MX')}. No se descontó nada.`);customEl?.focus();return;}
   if(customComments&&new Set(commentLines.map(commentCoreKey)).size!==commentLines.length){payError('Comentarios repetidos','Hay comentarios repetidos: cada uno debe ser diferente. Genera otro surtido o edita los repetidos. No se descontó nada.');customEl?.focus();return;}
   if(customComments&&commentLines.some(x=>x.length>500)){payError('Comentario demasiado largo','Cada comentario puede tener máximo 500 caracteres. Revisa las líneas y vuelve a intentar. No se descontó nada.');customEl?.focus();return;}
-  if(ownService&&!/instagram\.com\/(p|reel|tv)\/[A-Za-z0-9_-]+/i.test(link.value.trim())){payError('URL exacto requerido','Pega el URL exacto de la foto o reel de Instagram. No se descontó nada.');link.focus();return;}
+  if(ownService&&!/instagram\.com\/(p|reel|tv)\/[A-Za-z0-9_-]+/i.test(effectiveLink)){payError('URL exacto requerido','Pega el URL exacto de la foto o reel de Instagram en el campo 🔗 junto a los comentarios. No se descontó nada.');focusLink();return;}
   if(ownService&&!ownAllocation(commentLines.length).length){payError('Selecciona una cuenta propia','Elige al menos una cuenta 🟢 ACTIVA, por ejemplo @cheetah.8052065. No se descontó nada.');document.getElementById('smmOwnAccounts')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
   if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){payError('Cantidad no válida',`La cantidad debe estar entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}.`);qtyEl.focus();return;}
   let total=orderTotal(s,qtyEl.value);
@@ -583,7 +594,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
    const ok=await new Promise(resolve=>{
     btn.disabled=true;btn.textContent='Confirma tu pedido abajo 👇';
     showPay(`<div class="smm-payment" role="alertdialog" aria-label="Confirmar pedido"><b>${state.admin?'¿Enviar ahora con KraveAI?':`¿Pagar ${coinsFmt(total)} coins y enviar?`}</b>
-     <p>${esc(shortName(s))} · Cantidad: <b>${Number(qtyEl.value).toLocaleString('es-MX')}</b>${customComments?`<br>Comentarios personalizados: <b>${commentLines.length.toLocaleString('es-MX')}</b> (uno por línea)<br>${commentLines.slice(0,3).map(x=>'• '+esc(x)).join('<br>')}${commentLines.length>3?'<br>…':''}`:''}${ownService?`<br>📸 Cuentas propias: <b>${esc(ownAllocationText(commentLines.length))}</b><br>Se encolan en ese URL exacto, sin saturar.`:''}<br>Enlace: ${esc(link.value.trim())}<br>${state.admin?`Cargo premium: ${coinsFmt(total)} coins ($${(total/COINS_PER_MXN).toFixed(2)} MXN) · Sin código de pago.`:`Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-total)} coins</b>`}</p>
+     <p>${esc(shortName(s))} · Cantidad: <b>${Number(qtyEl.value).toLocaleString('es-MX')}</b>${customComments?`<br>Comentarios personalizados: <b>${commentLines.length.toLocaleString('es-MX')}</b> (uno por línea)<br>${commentLines.slice(0,3).map(x=>'• '+esc(x)).join('<br>')}${commentLines.length>3?'<br>…':''}`:''}${ownService?`<br>📸 Cuentas propias: <b>${esc(ownAllocationText(commentLines.length))}</b><br>Se encolan en ese URL exacto, sin saturar.`:''}<br>Enlace: ${esc(effectiveLink)}<br>${state.admin?`Cargo premium: ${coinsFmt(total)} coins ($${(total/COINS_PER_MXN).toFixed(2)} MXN) · Sin código de pago.`:`Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-total)} coins</b>`}</p>
      <div class="smm-confirm-row"><button class="btn" type="button" id="smmConfirmNo">No, cancelar</button><button class="btn primary" type="button" id="smmConfirmYes">${state.admin?'Sí, enviar':'Sí, pagar y enviar'}</button></div></div>`);
     document.getElementById('smmConfirmYes').onclick=()=>resolve(true);
     document.getElementById('smmConfirmNo').onclick=()=>resolve(false);
@@ -596,7 +607,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
    payProgress(state.admin?'Enviando tu pedido con KraveAI…':'Descontando tus coins y enviando tu pedido…');
    try{
     state.orderRequestId=state.orderRequestId||((crypto.randomUUID?crypto.randomUUID():'req-'+Date.now()+'-'+Math.random().toString(16).slice(2)));
-    const d=await api('add',{service:s.id,link:link.value.trim(),quantity:Number(qtyEl.value),...(customComments?{comments:commentLines.join('\n')}:{}) ,...(ownService?{ownAccountIds:ownAllocation(commentLines.length).map(x=>x.id)}:{}),requestId:state.orderRequestId},35000);
+    const d=await api('add',{service:s.id,link:effectiveLink,quantity:Number(qtyEl.value),...(customComments?{comments:commentLines.join('\n')}:{}) ,...(ownService?{ownAccountIds:ownAllocation(commentLines.length).map(x=>x.id)}:{}),requestId:state.orderRequestId},35000);
     if(d.record?.status==='send_failed'){state.orderRequestId=null;await loadWallet();throw new Error('No se envió. '+(d.record.coinsRefunded?`Se te regresaron ${coinsFmt(d.record.coinsRefunded)} coins.`:'Revisa Pedidos.'));}
     state.orderRequestId=null;
     if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
