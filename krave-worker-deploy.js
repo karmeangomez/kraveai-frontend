@@ -82,19 +82,22 @@ function parseStart(s,h){h=h??statText(s);if(/\binstant|instantaneo|immediate|in
 function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-MX',{maximumFractionDigits:1})+'M';if(v>=1e3)return (v/1e3).toLocaleString('es-MX',{maximumFractionDigits:1})+'K';return String(Math.round(v));}
 /* Coins KraveAI: $1 MXN = 10 coins. Los precios internos/Admin siguen
    en MXN para ganancia y costo seguro; el cliente solo ve coins (x10).
-   Tabla Instagram: Seguidores 3,000 coins/1,000 desde 10,000;
-   Me gusta 2,000 coins/1,000, se permite menos de 5,000 por post/enlace
-   pero el cargo mínimo es 10,000 coins por post (5,000=10,000 ·
-   10,000=20,000; no repartir entre posts); Vistas 100 coins/1,000
-   desde 10,000. Demás tipos IG: piso premium + fórmula proporcional. */
+   TODO el sistema usa la ganancia de Instagram Seguidores recomendado:
+   venta $300 MXN/1,000 contra costo aprox. $80.256 MXN/1,000
+   (US$4.224 x $19 seguro) = 73.248% de ganancia bruta. Cada servicio
+   se adapta proporcional a su costo: costo mayor = más coins. Es un
+   MÍNIMO de 73.248% en todo; Instagram conserva los precios fijos de
+   Karmean (seguidores 3,000, likes 2,000 y vistas 100 coins/1,000),
+   que ganan más, y solo suben si un servicio caro rompería el mínimo. */
 const COINS_PER_MXN=10;
 const COIN_SCALE_VERSION=2; /* v1: 1 coin=$1 MXN · v2: $1 MXN=10 coins */
 const mxnToCoins=v=>Math.round(Number(v||0)*COINS_PER_MXN*100)/100;
 const coinsToMXN=v=>Math.round(Number(v||0)/COINS_PER_MXN*100)/100;
-const IG_MINIMUMS={followers:10000,likes:1,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500}; /* likes: mínimo del proveedor, cargo mínimo abajo */
+const IG_MINIMUMS={followers:10000,likes:1,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500};
+const IG_ANCHOR_RATE_USD=4.224;
+const IG_TARGET_MULTIPLIER=300/(IG_ANCHOR_RATE_USD*19); /* 3.738038... = 73.248% ganancia */
+const IG_FIXED_PRICE_MXN={followers:300,likes:200,views:10}; /* 3,000 / 2,000 / 100 coins por 1,000 */
 const IG_LIKES_MIN_CHARGE_COINS=10000;
-const IG_FIXED_PRICES={likes:200,views:10}; /* seguidores usa cfg.anchorMXN ($300) */
-const IG_PREMIUM_FLOORS={comments:1000,shares:250,saves:200,live:500,other:250};
 function enrichStats(services){
  const groups=new Map();
  for(const s of services){
@@ -128,41 +131,35 @@ function enrichStats(services){
  }
  return services;
 }
-/* Precios premium KraveAI (ancla Karmean): mejor Instagram Seguidores =
-   $300 MXN/1,000 (100,000 = $30,000), mínimo 10,000 por pedido. El resto
-   conserva su escala base de $200 para no subir los demás precios; se adapta proporcional a
-   costo + calidad (Índice Krave), con piso por tipo y piso anti-pérdida
-   costo USD x tipo de cambio seguro x margen mínimo. Admin puede editar
-   cualquier servicio (override) o volver al automático; nunca bajo el
-   costo seguro. El cliente solo ve el precio premium, nunca el costo. */
-const PRICING_DEFAULT={anchorMXN:300,catalogBaseMXN:200,pricingVersion:2,fxMXN:19,minMargin:2.3,floors:{followers:35,likes:12,views:8,comments:80,shares:15,saves:15,live:60,other:25}};
-function mergePricing(saved){const c={...PRICING_DEFAULT,...(saved||{}),floors:{...PRICING_DEFAULT.floors,...((saved||{}).floors||{})}};
- /* Migración ancla 2026-12-20: config guardada anterior ($200) pasa a $300;
-    ediciones Admin posteriores se conservan porque ya traen pricingVersion 2. */
- if(!saved||saved.pricingVersion!==2)c.anchorMXN=300;
- c.pricingVersion=2;
+/* Precios KraveAI: mínimo 73.248% de ganancia en TODO el sistema.
+   Precio seguro de cada servicio = costo USD x dólar seguro x
+   multiplicador IG (3.738038...), redondeado HACIA ARRIBA al coin
+   entero. Instagram seguidores/likes/vistas usan además el precio
+   fijo de Karmean ($300/$200/$10 MXN por 1,000 = 3,000/2,000/100
+   coins); el precio final es el MAYOR entre fijo y seguro, así un
+   servicio caro nunca baja del 73.248% ni se vende a pérdida.
+   Likes IG: cargo mínimo 10,000 coins por post. Admin puede editar,
+   pero el precio efectivo nunca baja del seguro ni del fijo IG. */
+const PRICING_DEFAULT={anchorMXN:300,catalogBaseMXN:300,pricingVersion:4,fxMXN:19,minMargin:IG_TARGET_MULTIPLIER,floors:{followers:0,likes:0,views:0,comments:0,shares:0,saves:0,live:0,other:0}};
+function mergePricing(saved){const c={...PRICING_DEFAULT,...(saved||{}),floors:{...PRICING_DEFAULT.floors}};
+ /* Migración 2026-12-20 a ganancia IG en todo el sistema: la config
+    anterior (base $200, margen 2.3, pisos/fijos) queda sustituida. */
+ if(!saved||saved.pricingVersion!==4){c.anchorMXN=300;c.minMargin=Math.max(Number(saved?.minMargin)||0,IG_TARGET_MULTIPLIER);}
+ c.pricingVersion=4;
  c.anchorMXN=Math.min(100000,Math.max(1,Number(c.anchorMXN)||300));
- c.catalogBaseMXN=Math.min(100000,Math.max(1,Number(c.catalogBaseMXN)||200));
+ c.catalogBaseMXN=c.anchorMXN;
  c.fxMXN=Math.min(40,Math.max(10,Number(c.fxMXN)||19));
- c.minMargin=Math.min(10,Math.max(1.1,Number(c.minMargin)||2.3));
- for(const k of Object.keys(c.floors))c.floors[k]=Math.min(100000,Math.max(0,Number(c.floors[k])||0));
+ c.minMargin=Math.min(10,Math.max(IG_TARGET_MULTIPLIER,Number(c.minMargin)||IG_TARGET_MULTIPLIER));
  return c;}
-function roundPremium(v){if(!(v>0))return 0;const step=v<100?1:v<500?5:v<2000?10:50;return Math.ceil(v/step)*step;}
 function autoPriceFor(s,cfg,anchorRate,anchorScore){
- const score=s.score??s._stats?.score??50;
- const qBase=.82+.36*((anchorScore||72)/100);
- const quality=(.82+.36*(score/100))/qBase;
  const rate=Math.max(Number(s.rate??s._rate)||0,0);
- const raw=cfg.catalogBaseMXN*(rate/(anchorRate||4.224))*quality; /* proporcional costo + calidad */
- const floor=(cfg.floors[s.type]??cfg.floors.other)*(.7+.6*(score/100));
- const safe=rate*cfg.fxMXN*cfg.minMargin; /* anti-pérdida: costo x FX seguro x margen */
- let price=roundPremium(Math.max(raw,floor,safe));
- if(s.network==='instagram'){
-  const fixed=s.type==='followers'?cfg.anchorMXN:IG_FIXED_PRICES[s.type];
-  if(fixed&&fixed>=safe)price=fixed; /* tabla IG exacta; si el costo no deja ganancia, queda el precio seguro proporcional */
-  else if(IG_PREMIUM_FLOORS[s.type])price=Math.max(price,IG_PREMIUM_FLOORS[s.type]);
- }
- return{price,minSafe:Math.ceil(safe*100)/100};
+ const anchorCostMXN=Math.max(Number(anchorRate)||IG_ANCHOR_RATE_USD,0.000001)*cfg.fxMXN;
+ const targetMultiplier=Math.max(cfg.minMargin,cfg.anchorMXN/anchorCostMXN,IG_TARGET_MULTIPLIER);
+ const safe=rate*cfg.fxMXN*targetMultiplier; /* piso 73.248%: costo mayor = más coins */
+ const safePrice=rate>0?Math.ceil(safe*COINS_PER_MXN-1e-9)/COINS_PER_MXN:0;
+ const fixedMXN=s.network==='instagram'?(IG_FIXED_PRICE_MXN[s.type]||0):0;
+ const price=rate>0?Math.max(safePrice,fixedMXN):0; /* fijo IG, salvo que el piso 73% exija más */
+ return{price,minSafe:Math.ceil(safe*100)/100,targetMultiplier};
 }
 function applyPricing(services,cfg){
  cfg=mergePricing(cfg);
@@ -181,7 +178,7 @@ function orderAmountMXN(s,pricePer1000,quantity){return Math.round(Math.max(coin
 function defaultQuantityFor(s){if(s.network==='instagram'&&s.type==='likes')return Math.min(Math.max(Number(s.min||1),5000),Number(s.max)||Math.max(Number(s.min||1),5000));return s.min;}
 function effectivePrice(s,p){
  const sale=p[String(s.id)];
- if(sale&&Number(sale.price)>0)return{price:Number(sale.price),enabled:!!sale.enabled,source:'manual'};
+ if(sale&&Number(sale.price)>0){const fixedFloor=s.network==='instagram'&&IG_FIXED_PRICE_MXN[s.type]?s._autoPrice||0:0;return{price:Math.max(Number(sale.price),s._minSafePrice||0,fixedFloor),enabled:!!sale.enabled,source:'manual'};}
  return{price:s._autoPrice||null,enabled:!!s._autoPrice,source:'auto'};
 }
 function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
@@ -330,7 +327,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
   services = services.slice(startInPage, startInPage + limit);
   if (hasManual) for (const svc of services) {
     const sale = p[String(svc.id)];
-    if (sale && Number(sale.price) > 0) { svc.salePricePer1000 = mxnToCoins(sale.price); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; }
+    if (sale && Number(sale.price) > 0) { const fixedFloor=svc.network==='instagram'&&IG_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0; svc.salePricePer1000 = Math.max(mxnToCoins(sale.price),fixedFloor); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; }
   }
   if (admin) {
     let chunk = env.KRAVE_SMM ? await env.KRAVE_SMM.get('catalog-private:' + pageIndex, 'json').catch(()=>null) : null;
