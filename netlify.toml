@@ -29,6 +29,18 @@
   force = true
 
 [[redirects]]
+  from = "/mascotas-animadas/esfera.mp4"
+  to = "/.netlify/functions/krave-mascota-video/esfera"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/laptop.mp4"
+  to = "/.netlify/functions/krave-mascota-video/laptop"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

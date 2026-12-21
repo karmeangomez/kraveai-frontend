@@ -1571,3 +1571,14 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 /* Movimiento mascota: flota, respira, cabeza suave */
 .masc-flotante img,.krave-hero img{animation:kraveMascFloat 3.2s ease-in-out infinite;transform-origin:50% 85%}
 @keyframes kraveMascFloat{0%,100%{transform:translateY(0) rotate(-1deg) scale(1)}50%{transform:translateY(-7px) rotate(1deg) scale(1.02)}}
+
+/* Mascotas animadas: esfera/laptop en hero y flotante; especies flotan/respiran/parpadean sin deformarse */
+.krave-masc-cuadro{aspect-ratio:1/1.08}
+.krave-masc-video{display:block;width:100%;height:100%;object-fit:contain;border-radius:2rem;background:rgba(255,255,255,.72);box-shadow:0 18px 42px rgba(70,130,200,.22);transition:opacity .22s ease;pointer-events:none}
+.krave-masc-video.cambiando{opacity:.25}
+.krave-masc-especie{position:absolute;right:-.35rem;bottom:-.35rem;width:38%;pointer-events:none;filter:drop-shadow(0 8px 16px rgba(40,100,180,.25))}
+.krave-masc-flotante-video{position:fixed;left:14px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:60;width:72px;height:78px;padding:0;border:1px solid rgba(255,255,255,.85);border-radius:24px;background:rgba(255,255,255,.55);backdrop-filter:blur(16px) saturate(170%);-webkit-backdrop-filter:blur(16px) saturate(170%);box-shadow:0 14px 34px rgba(40,110,200,.25);cursor:pointer;overflow:hidden;animation:kraveMascFloat 3.2s ease-in-out infinite}
+.krave-masc-video-flotante{border-radius:24px}
+.masc-fig{animation:kraveMascFloat 3.2s ease-in-out infinite;transform-origin:50% 88%}
+.masc-ojos{animation:masc-parpadea 3.8s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.masc-fig,.masc-flotante img,.krave-hero img,.krave-masc-flotante-video{animation:none}}

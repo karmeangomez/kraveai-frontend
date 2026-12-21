@@ -390,6 +390,56 @@
   let fraseIdx = 0, hablandoTimer = null, creditoTimer = null, creditoActivo = false;
   let identidadSaludada = "", saludoPendiente = false;
 
+  const VIDEOS_MASCOTA = { esfera: "/mascotas-animadas/esfera.mp4", laptop: "/mascotas-animadas/laptop.mp4" };
+  let estadoMascota = "idle", estadoTimer = null;
+  function videoMascotaHtml(clase) {
+    return `<video class="${clase}" src="${VIDEOS_MASCOTA[estadoMascota] || VIDEOS_MASCOTA.esfera}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`;
+  }
+  function contenidoMascota(c, estadoFigura) {
+    if (estadoMascota === "esfera" || estadoMascota === "laptop") {
+      return videoMascotaHtml("krave-masc-video krave-masc-video-hero") + `<span class="krave-masc-especie">${figura(c, estadoFigura)}</span>`;
+    }
+    return figura(c, estadoFigura);
+  }
+  function pintarEstadoMascota() {
+    const cuadro = document.getElementById("kraveMascotaCuadro");
+    if (cuadro) cuadro.innerHTML = contenidoMascota(cfg(), "normal");
+    const flotante = document.getElementById("kraveMascotaFlotante");
+    if (flotante) flotante.innerHTML = estadoMascota === "idle" ? figura(cfg(), "normal") : videoMascotaHtml("krave-masc-video krave-masc-video-flotante");
+    document.body.dataset.mascotaEstado = estadoMascota;
+  }
+  function setEstadoMascota(estado, duracionMs) {
+    if (!["idle", "esfera", "laptop"].includes(estado)) return;
+    clearTimeout(estadoTimer);
+    if (estado === "idle" && duracionMs) { estadoTimer = setTimeout(() => setEstadoMascota("idle"), duracionMs); return; }
+    estadoMascota = estado;
+    pintarEstadoMascota();
+    if (estado !== "idle" && duracionMs) estadoTimer = setTimeout(() => setEstadoMascota("idle"), duracionMs);
+  }
+  /* Estados según tarea: esfera analiza/piensa/procesa pedido;
+     laptop escribe/trabaja/carga; idle flota y respira. */
+  document.addEventListener("input", (e) => {
+    if (e.target.matches("input,textarea,select")) setEstadoMascota("laptop", 3500);
+  }, true);
+  document.addEventListener("click", (e) => {
+    const t = (e.target.closest("button,a")?.textContent || "").toLowerCase();
+    if (/analiz|proces|pagar|enviar pedido|confirmar|generar comentarios|otros comentarios/.test(t)) setEstadoMascota("esfera", 8000);
+    else if (/cargar|actualizar|consultar|sincronizar|guardar|recargar|subir|enviar comprobante/.test(t)) setEstadoMascota("laptop", 6000);
+  }, true);
+  if (!window.__kraveMascotaFetchHook) {
+    window.__kraveMascotaFetchHook = true;
+    const fetchOriginal = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const texto = String(args[0]?.url || args[0] || "") + " " + String(args[1]?.body || "");
+      const esAnalisisPedido = /analyze-link|analyze-photo|create-order|order-coins|confirm-payment|create-payment|custom-comments|own.*order/.test(texto);
+      const esCarga = /catalog|orders|wallet|recharge|upload|sync|status|balance|clients|accounts/.test(texto);
+      if (esAnalisisPedido) setEstadoMascota("esfera");
+      else if (esCarga) setEstadoMascota("laptop");
+      try { return await fetchOriginal(...args); }
+      finally { if (esAnalisisPedido || esCarga) setEstadoMascota("idle", 1200); }
+    };
+  }
+
   function pintar() {
     const c = cfg();
     /* Perfil arriba: la mascota elegida como avatar, toca para elegir. */
@@ -397,7 +447,7 @@
     if (perfil) perfil.innerHTML = figura(c, "normal");
     /* Cuadro del hero: mascota viva donde iba el robot / signo. */
     const cuadro = document.getElementById("kraveMascotaCuadro");
-    if (cuadro) cuadro.innerHTML = figura(c, "saludando");
+    if (cuadro) cuadro.innerHTML = contenidoMascota(c, "saludando");
     const nombre = document.getElementById("kraveMascotaNombre");
     if (nombre) nombre.textContent = "✦ " + porId(ESPECIES, c.especie).nombre;
   }
@@ -409,11 +459,11 @@
     globo.textContent = texto || (fraseIdx++ % (FRASES.length + 1) === 0
       ? saludo() : FRASES[(fraseIdx - 1) % FRASES.length]);
     globo.classList.add("show");
-    cuadro.innerHTML = figura(cfg(), "hablando");
+    cuadro.innerHTML = contenidoMascota(cfg(), "hablando");
     clearTimeout(hablandoTimer);
     hablandoTimer = setTimeout(() => {
       globo.classList.remove("show");
-      cuadro.innerHTML = figura(cfg(), "normal");
+      cuadro.innerHTML = contenidoMascota(cfg(), "normal");
     }, duracionMs || 3400);
     return true;
   }
@@ -551,6 +601,15 @@
       cuadro.addEventListener("pointerleave", () => clearTimeout(pressTimer));
       cuadro.addEventListener("click", () => { if (!largo) hablar(); });
     }
+    if (!document.getElementById("kraveMascotaFlotante")) {
+      const flotante = document.createElement("button");
+      flotante.type = "button"; flotante.id = "kraveMascotaFlotante";
+      flotante.className = "krave-masc-flotante-video";
+      flotante.setAttribute("aria-label", "Tu mascota animada: toca para que hable");
+      flotante.innerHTML = figura(cfg(), "normal");
+      flotante.addEventListener("click", () => hablar());
+      document.body.appendChild(flotante);
+    }
     pintar();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", montar);
@@ -571,5 +630,5 @@
   /* Detecta también el cambio de cuenta (Admin ↔ cliente) sin recargar. */
   setInterval(vigilarEntrada, 1500);
   vigilarEntrada();
-  window.kraveMascota = { figura, cfg, abrirSelector, hablar, decirCredito, saludo, nombreUsuario };
+  window.kraveMascota = { figura, cfg, abrirSelector, hablar, decirCredito, saludo, nombreUsuario, setEstado: setEstadoMascota, estado: () => estadoMascota };
 })();
