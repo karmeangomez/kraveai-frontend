@@ -532,3 +532,18 @@ html[data-krave-theme="night"] .krave-payment-code{background:rgba(8,47,92,.9);c
 html[data-krave-theme="night"] .krave-ig-status-banner.ok{background:linear-gradient(145deg,rgba(6,78,59,.92),rgba(4,47,46,.92));color:#d1fae5}
 html[data-krave-theme="night"] .krave-ig-status-banner.warn{background:linear-gradient(145deg,rgba(120,53,15,.92),rgba(69,26,3,.92));color:#fef3c7}
 html[data-krave-theme="night"] .krave-ig-status-banner.bad{background:linear-gradient(145deg,rgba(136,19,55,.92),rgba(76,5,25,.92));color:#ffe4e6}
+
+/* Ventana pequeña minimizable de perfiles IG */
+.krave-ig-mini{position:fixed;right:12px;bottom:96px;z-index:80;width:min(320px,calc(100vw - 24px));border-radius:1.15rem;overflow:hidden;background:rgba(255,255,255,.82);backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);border:1px solid rgba(255,255,255,.75);box-shadow:0 18px 45px rgba(15,45,90,.28);color:#123}
+.krave-ig-mini-head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.65rem .8rem;cursor:grab;touch-action:none;background:linear-gradient(120deg,rgba(249,115,22,.18),rgba(236,72,153,.18),rgba(124,58,237,.18))}
+.krave-ig-mini-head:active{cursor:grabbing}.krave-ig-mini-head span{display:grid}.krave-ig-mini-head small{font-weight:800;opacity:.75}
+.krave-ig-mini-head button{width:2rem;height:2rem;border:0;border-radius:999px;background:rgba(255,255,255,.9);color:#111827;font-size:1.15rem;font-weight:950;cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.16)}
+.krave-ig-mini-body{display:grid;gap:.45rem;padding:.65rem;max-height:46vh;overflow:auto}
+.krave-ig-mini.min .krave-ig-mini-body{display:none}
+.krave-ig-mini-profile{display:flex;align-items:center;gap:.55rem;padding:.5rem;border-radius:.9rem;background:rgba(255,255,255,.72)}
+.krave-ig-mini-avatar{width:2.15rem;height:2.15rem;flex:0 0 auto;display:grid;place-items:center;border-radius:999px;color:#fff;font-weight:950;background:linear-gradient(135deg,#f59e0b,#ec4899,#7c3aed)}
+.krave-ig-mini-meta{display:grid;min-width:0;flex:1}.krave-ig-mini-meta b,.krave-ig-mini-meta small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.krave-ig-mini-meta small{font-weight:800;opacity:.78}
+.krave-ig-mini-profile a{border-radius:999px;padding:.42rem .62rem;background:#087cff;color:#fff;text-decoration:none;font-weight:950}
+.krave-ig-mini-note{font-weight:800;opacity:.72;text-align:center}.krave-ig-mini-body p{margin:.2rem;font-weight:800}
+html[data-krave-theme="night"] .krave-ig-mini{background:rgba(15,23,42,.86);color:#f8fafc;border-color:rgba(255,255,255,.22)}
+html[data-krave-theme="night"] .krave-ig-mini-profile{background:rgba(255,255,255,.1)}
