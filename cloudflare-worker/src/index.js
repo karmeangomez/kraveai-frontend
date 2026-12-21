@@ -1016,24 +1016,21 @@ async function igLoginTwoFactor(username,identifier,code,cookie){
 function igShortcode(link){
  try{const u=new URL(String(link||''));const m=u.pathname.match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);return m?m[1]:'';}catch{return '';}
 }
+function igCanonicalLink(link){
+ /* Enlace EXACTO: se guarda solo el código de la publicación, sin
+    parámetros de rastreo ni ruta de usuario que pueda redirigir. */
+ try{const u=new URL(String(link||''));const m=u.pathname.match(/\/(p|reel|tv)\/([A-Za-z0-9_-]+)/);if(!m)return '';return 'https://www.instagram.com/'+(m[1]==='reel'?'reel':'p')+'/'+m[2]+'/';}catch{return '';}
+}
 function igMediaIdFromShortcode(code){
  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';let id=0n;
  for(const ch of String(code||'')){const i=alphabet.indexOf(ch);if(i<0)return '';id=id*64n+BigInt(i);}
  return id>0n?id.toString():'';
 }
 async function igResolveMediaId(cookie,link){
+ /* Exacto por código: el media id se deriva del shortcode del enlace
+    puesto; nunca se toma el primer id que aparezca en la página
+    (podría ser de otra publicación relacionada). */
  const code=igShortcode(link);if(!code)return '';
- try{
-  const r=await igFetch(cookie,'https://www.instagram.com/api/v1/oembed/?url='+encodeURIComponent('https://www.instagram.com/p/'+code+'/'));
-  const d=await r.json().catch(()=>null);
-  if(d?.media_id)return String(d.media_id);
- }catch{}
- try{
-  const r=await igFetch(cookie,'https://www.instagram.com/p/'+code+'/',{headers:{Accept:'text/html'}});
-  const html=(await r.text().catch(()=>'')).slice(0,800000);
-  const m=html.match(/"media_id"\s*:\s*"(\d+(?:_\d+)?)"/)||html.match(/instagram:\/\/media\?id=(\d+)/);
-  if(m)return m[1];
- }catch{}
  return igMediaIdFromShortcode(code);
 }
 async function igPostComment(cookie,link,comment){
@@ -1059,8 +1056,8 @@ async function saveOwnIg(env,accounts,tasks){
 function publicOwnIg(accounts,tasks){
  return{ok:true,
   accounts:accounts.map(a=>({id:a.id,username:a.username,label:a.label||'',active:a.active!==false,autoComment:a.autoComment!==false,hasSession:!!a.sessionEnc,sessionStatus:a.sessionEnc?(a.sessionStatus||'verified'):'sin_sesion',verifiedAt:a.verifiedAt||null,lastError:a.lastError||null,tasksDone:Number(a.tasksDone||0),dailyLimit:Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT),cooldownMinutes:Number(a.cooldownMinutes||OWN_IG_COOLDOWN_MIN_DEFAULT),lastCommentAt:a.lastCommentAt||null,createdAt:a.createdAt||null})),
-  tasks:tasks.slice(0,50).map(t=>({id:t.id,accountId:t.accountId,username:t.username,link:t.link,comment:t.comment,status:t.status,source:t.source||'manual',orderId:t.orderId||null,client:t.client||null,error:t.error||null,commentId:t.commentId||null,createdAt:t.createdAt,completedAt:t.completedAt||null,nextAttemptAt:t.nextAttemptAt||null})),
-  limits:{perAccountPerDay:OWN_IG_DAILY_DEFAULT,cooldownMinutes:OWN_IG_COOLDOWN_MIN_DEFAULT,mode:'automatico_sesion_cifrada'}};
+  tasks:tasks.slice(0,50).map(t=>({id:t.id,accountId:t.accountId,username:t.username,link:igCanonicalLink(t.link)||t.link,shortcode:t.shortcode||igShortcode(t.link),comment:t.comment,status:t.status,source:t.source||'manual',orderId:t.orderId||null,client:t.client||null,error:t.error||null,commentId:t.commentId||null,createdAt:t.createdAt,completedAt:t.completedAt||null,nextAttemptAt:t.nextAttemptAt||null})),
+  queue:{waiting:tasks.filter(t=>t.status==='queued').length,nextAttemptAt:tasks.filter(t=>t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null,readyAccounts:accounts.filter(a=>a.active!==false&&a.autoComment!==false&&a.sessionEnc&&a.sessionStatus==='verified').length},limits:{perAccountPerDay:OWN_IG_DAILY_DEFAULT,cooldownMinutes:OWN_IG_COOLDOWN_MIN_DEFAULT,mode:'automatico_sesion_cifrada_cola_cada_minuto'}};
 }
 function ownIgLimits(a){return{daily:Math.min(30,Math.max(1,Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT))),cooldownMs:Math.min(120,Math.max(1,Number(a.cooldownMinutes||OWN_IG_COOLDOWN_MIN_DEFAULT)))*60000};}
 function ownIgWaitMs(a,tasks,now=Date.now()){
@@ -1084,7 +1081,10 @@ async function ownIgPostWithAccount(env,accounts,tasks,a,task,{force=false}={}){
   await saveOwnIg(env,accounts,tasks);return task;
  }
  a.username=verified.username;a.igUserId=verified.igUserId||a.igUserId||'';a.sessionStatus='verified';a.verifiedAt=new Date().toISOString();a.lastError=null;
- task.username=a.username;task.status='posting';await saveOwnIg(env,accounts,tasks);
+ task.username=a.username;
+ const exactLink=igCanonicalLink(task.link);
+ if(!exactLink||(task.shortcode&&task.shortcode!==igShortcode(exactLink))){task.status='failed';task.error='El enlace no coincide exactamente con la publicación pedida; no se comentó.';await saveOwnIg(env,accounts,tasks);return task;}
+ task.link=exactLink;task.shortcode=igShortcode(exactLink);task.status='posting';await saveOwnIg(env,accounts,tasks);
  try{
   const posted=await igPostComment(cookie,task.link,task.comment);
   task.status='done';task.commentId=posted.commentId||null;task.completedAt=new Date().toISOString();task.error=null;task.nextAttemptAt=null;
@@ -1122,7 +1122,7 @@ async function ownIgAutoCommentForOrder(env,order){
   if(!env.KRAVE_SMM||!order||order.network!=='instagram'||!igShortcode(order.link))return null;
   return await ownIgSerial(async()=>{
    const{accounts,tasks}=await loadOwnIg(env);
-   if(tasks.some(t=>t.orderId===order.id&&['done','posting','queued'].includes(t.status)))return null;
+   if(tasks.some(t=>t.orderId===order.id&&['done','posting','queued','failed'].includes(t.status)))return null;
    const candidates=accounts.filter(a=>a.active!==false&&a.autoComment!==false&&a.sessionEnc)
     .sort((x,y)=>(Number(x.tasksDone||0)-Number(y.tasksDone||0))||String(x.lastCommentAt||'').localeCompare(String(y.lastCommentAt||'')));
    if(!candidates.length)return null;
@@ -1133,10 +1133,10 @@ async function ownIgAutoCommentForOrder(env,order){
     let comment='';
     for(let s=seed;s<seed+6&&!comment;s++){
      const c=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],s)[0]||'q bonita foto 😍';
-     if(!tasks.some(t=>t.accountId===a.id&&t.link===order.link&&commentCoreKey(t.comment)===commentCoreKey(c)))comment=c;
+     if(!tasks.some(t=>t.accountId===a.id&&igShortcode(t.link)===igShortcode(order.link)&&commentCoreKey(t.comment)===commentCoreKey(c)))comment=c;
     }
     if(!comment)continue;
-    const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:order.link,comment,status:'queued',source:'pedido',orderId:order.id,client:order.username||null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:null,error:null};
+    const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:igCanonicalLink(order.link),shortcode:igShortcode(order.link),comment,status:'queued',source:'pedido',orderId:order.id,client:order.username||null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:null,error:null};
     tasks.unshift(task);
     const wait=ownIgWaitMs(a,tasks);
     if(wait>0){task.nextAttemptAt=new Date(Date.now()+wait).toISOString();task.error='En cola por límite seguro de @'+a.username;await saveOwnIg(env,accounts,tasks);return task;}
@@ -1148,11 +1148,37 @@ async function ownIgAutoCommentForOrder(env,order){
   });
  }catch{return null;}
 }
+async function ownIgKeepAlive(env){
+ /* Sesiones activas esperando orden: cada corrida revisa UNA cuenta
+    cuya verificación tenga más de 6 horas, sin re-login ni contraseña. */
+ if(!env.KRAVE_SMM)return null;
+ return ownIgSerial(async()=>{
+  const{accounts,tasks}=await loadOwnIg(env);
+  const stale=accounts.filter(a=>a.active!==false&&a.sessionEnc&&(!a.verifiedAt||Date.now()-Date.parse(a.verifiedAt)>6*3600000))
+   .sort((x,y)=>String(x.verifiedAt||'').localeCompare(String(y.verifiedAt||'')))[0];
+  if(!stale)return null;
+  const stored=await ownIgDecrypt(env,stale.sessionEnc);
+  if(!stored){stale.sessionStatus='vencida';stale.lastError='Sesión no legible: vuelve a conectar la cuenta.';await saveOwnIg(env,accounts,tasks);return stale;}
+  const cookie=await igEnrichSession(stored);
+  if(cookie!==stored)stale.sessionEnc=await ownIgEncrypt(env,cookie);
+  const verified=await igVerifySession(cookie);
+  stale.sessionStatus=verified.ok?'verified':(verified.expired?'vencida':'sin_verificar');
+  stale.verifiedAt=verified.ok?new Date().toISOString():stale.verifiedAt;
+  stale.lastError=verified.ok?null:verified.error;
+  if(verified.ok){stale.username=verified.username;stale.igUserId=verified.igUserId||stale.igUserId||'';}
+  await saveOwnIg(env,accounts,tasks);return stale;
+ });
+}
 function scheduleOwnIgAutoComment(env,ctx,order){
  const job=ownIgAutoCommentForOrder(env,order).catch(()=>null);
  if(ctx?.waitUntil)ctx.waitUntil(job);return job;
 }
 export default {
+  async scheduled(event, env, ctx) {
+    /* Cola automática exacta: cada minuto procesa comentarios vencidos
+       y mantiene verificadas las sesiones esperando una orden. */
+    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);})());
+  },
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
     if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, coinsPerMXN:COINS_PER_MXN });
@@ -1282,7 +1308,7 @@ export default {
             comment=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],Date.now()%100000)[0]||'q bonita foto 😍';
           }
           if(comment.length<2||comment.length>220)return json(env,req,400,{error:'Escribe un comentario de 2 a 220 caracteres'});
-          const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:u.toString(),comment,status:a.sessionEnc?'queued':'ready',source:action==='admin-ig-own-test'?'prueba':'manual',orderId:null,client:null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:null,error:null};
+          const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:igCanonicalLink(u.toString()),shortcode:igShortcode(u.toString()),comment,status:a.sessionEnc?'queued':'ready',source:action==='admin-ig-own-test'?'prueba':'manual',orderId:null,client:null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:null,error:null};
           tasks.unshift(task);await save();
           if(!a.sessionEnc)return json(env,req,200,{...pub(),task:publicOwnIg(accounts,[task]).tasks[0],message:'🟠 @'+a.username+' no tiene sesión: tarea lista para copiar y pegar. Inicia sesión con la cuenta para que comente sola.'});
           /* Prueba real: verifica sesión activa y comenta sola ahora mismo. */

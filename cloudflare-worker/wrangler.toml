@@ -11,7 +11,7 @@ ALLOWED_ORIGINS = "https://kraveai.netlify.app"
 # (or bind it in the Cloudflare dashboard: Settings > Bindings > KV namespace).
 [[kv_namespaces]]
 binding = "KRAVE_SMM"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "c68c29f6bfd640f29fca5709d310ccbd"
 
 # Secrets (dashboard or wrangler secret put; never commit values):
 # SMM_PROVIDER_API_KEY
@@ -21,3 +21,6 @@ id = "REPLACE_WITH_KV_NAMESPACE_ID"
 # en el dashboard: Worker kraveai-smm > Settings > Bindings > Add > Workers AI, nombre AI.
 [ai]
 binding = "AI"
+
+[triggers]
+crons = ["* * * * *"]
