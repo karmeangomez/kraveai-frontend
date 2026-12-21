@@ -120,14 +120,14 @@
     "aldotdenigris": {
       "username": "aldotdenigris",
       "full_name": "Aldo Tamez De Nigris",
-      "follower_count": 3726834,
+      "follower_count": 3726880,
       "following_count": 3149,
       "media_count": 1911,
       "biography": "aldo@viralink.mx",
       "is_verified": true,
       "is_private": false,
-      "profile_pic_url": "https://scontent-ord5-2.cdninstagram.com/v/t51.82787-19/522690569_18517280758063483_5410982559027599851_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=1&ig_cache_key=GAmgJx97YcplXslBAOuZrAT4qxdLbmNDAQAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=zjyJdLo97fkQ7kNvwHxBKEG&_nc_oc=AdqbRIWeUh7TN_G7IHSsggYc6EVrLb3hySCiuotNEwUsTSIs-kDbPDZm9KEPlZcJScUi1qmV8pfzirYeSQFnqzkF&_nc_zt=24&_nc_ht=scontent-ord5-2.cdninstagram.com&_nc_gid=7ra5OTEpbJubmthHZmEP2g&_nc_ss=7b789&_nc_ct=FQQlChUKLDwVAhUCAAAA&oh=00_AQVTL_zIDncvIXTjHJpYSwyeFhcaM1xWwehOpdzIhsYWaQ&oe=6B2F49A2",
-      "updatedAt": "2026-12-21T19:21:21.036Z",
+      "profile_pic_url": "https://scontent-mia5-2.cdninstagram.com/v/t51.82787-19/522690569_18517280758063483_5410982559027599851_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=1&ig_cache_key=GAmgJx97YcplXslBAOuZrAT4qxdLbmNDAQAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=zjyJdLo97fkQ7kNvwELHCZe&_nc_oc=AdqHwYzEgqs8AlSMMLL2ISl7830of7xpi8yrmVPtsuBnfDrTCvaexb-cMBgVNZ2MjXcZwRwJm2RVlPhUE57dG1r9&_nc_zt=24&_nc_ht=scontent-mia5-2.cdninstagram.com&_nc_gid=m29PLcij3KnVhRRsIc28uQ&_nc_ss=7b789&_nc_ct=FQQlChUKLDwVAhUCAAAA&oh=00_AQUVkJjEu5X688lYWr5Kh7DMpDbItS2CrzQG8EjVzmntlw&oe=6B2F49A2",
+      "updatedAt": "2026-12-21T20:53:13.375Z",
       "source": "instagram-html"
     },
     "sonymusiclatin": {
@@ -171,7 +171,7 @@
     }
   },
   "total": 13,
-  "updated": 4,
-  "updatedAt": "2026-12-21T19:51:30.943Z",
+  "updated": 1,
+  "updatedAt": "2026-12-21T20:53:14.709Z",
   "source": "github-actions-snapshot"
 }
