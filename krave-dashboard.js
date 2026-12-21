@@ -349,7 +349,7 @@ refreshAccessUI();
 /* Precios: usa la misma sesión Admin de la entrada, sin pedir otra clave */
 async function adminApi(action,token,body={}){
   const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action,...body})});
-  const d=await r.json().catch(()=>({})); if(!r.ok){const e=new Error(d.error||'Error '+r.status);e.checkpointUrl=d.checkpointUrl||'';e.data=d;throw e;} return d;
+  const d=await r.json().catch(()=>({})); if(!r.ok){const e=new Error(d.error||'Error '+r.status);e.checkpointUrl=d.checkpointUrl||'';e.needSession=!!d.needSession;e.retryAfterMinutes=d.retryAfterMinutes||0;e.data=d;throw e;} return d;
 }
 const escHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtCoins=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
@@ -490,11 +490,12 @@ async function refreshAccountsPanel(opts={}){
         <button class="krave-yes-btn" id="ownIg2faBtn" type="button">Confirmar código y conectar</button>
       </div>
     </div><small class="krave-create-note">Si Instagram pide código o verificación, entra primero a Instagram con esa cuenta y confirma que fuiste tú; luego reintenta aquí. Límites seguros: máximo 10 comentarios al día por cuenta y 5 min entre comentarios; lo demás queda en cola y sale solo.</small>
-    <details class="krave-decided"><summary>¿No deja iniciar sesión? Conectar con sessionid</summary>
+    <details class="krave-decided" id="ownIgSessionDetails"><summary>✅ Alternativa que sí funciona: conectar sesión ya iniciada</summary>
       <div class="krave-create-client"><div>
-      <textarea class="input" id="ownIgSession" rows="3" placeholder="Pega el sessionid o las cookies exportadas (JSON) de tu cuenta" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></textarea>
-      <button class="krave-yes-btn" id="ownIgConnect" type="button">Conectar con sessionid</button>
-      </div><small class="krave-create-note">En una computadora: entra a instagram.com con tu cuenta, abre las cookies del sitio y pega aquí el <b>sessionid</b> o el JSON exportado de cookies. Se guarda cifrado y nunca se muestra. No lo compartas con nadie más.</small></div>
+      <textarea class="input" id="ownIgSession" rows="3" placeholder="Pega aquí el sessionid, el JSON de cookies o todo el cookies.txt" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"></textarea>
+      <input class="input" id="ownIgSessionFile" type="file" accept=".txt,.json,text/plain,application/json">
+      <button class="krave-yes-btn" id="ownIgConnect" type="button">Conectar sesión y dejarla activa</button>
+      </div><small class="krave-create-note"><b>Sin contraseña y sin reintentar el login:</b> en una computadora entra a <b>instagram.com</b> con tu cuenta, instala la extensión <b>Cookie-Editor</b>, ábrela en Instagram, toca <b>Export → JSON</b> y pega eso aquí (o sube el archivo cookies.txt). KraveAI verifica quién es, la deja <b>activa</b> y comenta sola. Se guarda cifrado y nunca se muestra; no lo compartas con nadie más.</small></div>
     </details></div>
     ${ownIgAccounts.length?ownIgAccounts.map(a=>{
       const st=!a.hasSession?['⚠️ Sin sesión','Inicia sesión arriba para que comente sola']:a.sessionStatus==='verified'?['✅ Activa y verificada','Sesión verificada '+(a.verifiedAt?fmtDateTime(a.verifiedAt):'')]:a.sessionStatus==='vencida'?['❌ Sesión vencida','Vuelve a iniciar sesión con esta cuenta']:['🟠 Sin verificar','Toca Verificar sesión'];
@@ -524,6 +525,8 @@ async function refreshAccountsPanel(opts={}){
   const ownIgById=new Map(ownIgTasks.map(t=>[t.id,t]));
   const ownIgBusy=(btn,on,text)=>{if(!btn)return;btn.disabled=on;if(text)btn.textContent=text;};
   let ownIgPendingId='';
+  const ownIgCooldownUntil=Number(localStorage.getItem('krave_own_ig_login_cooldown')||0);
+  if(ownIgCooldownUntil>Date.now()){const d=$('#ownIgSessionDetails');if(d)d.open=true;const b=$('#ownIgLogin');if(b){b.disabled=true;b.textContent='⏸️ No reintentes la contraseña por ahora';}}
   const ownIgMsg=(html)=>{const m=$('#ownIgLoginMsg');if(m)m.innerHTML=html?('<p class="krave-section-note">'+html+'</p>'):'';};
   const ownIgLogin=$('#ownIgLogin');if(ownIgLogin)ownIgLogin.onclick=async()=>{
    const username=$('#ownIgUsername').value.trim(),password=$('#ownIgPassword').value,label=$('#ownIgLabel').value.trim();
@@ -532,8 +535,14 @@ async function refreshAccountsPanel(opts={}){
    try{const d=await adminApi('admin-ig-own-login',token,{username,password,label});$('#ownIgPassword').value='';
     if(d.twoFactor){ownIgPendingId=d.pendingId;const f=$('#ownIg2fa');if(f)f.style.display='';ownIgMsg(escHtml(d.message||'📲 Escribe el código que te envió Instagram'));ownIgBusy(ownIgLogin,false,'Iniciar sesión y conectar');const c=$('#ownIgCode');if(c)c.focus();return;}
     showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}
-   catch(e){$('#ownIgPassword').value='';ownIgBusy(ownIgLogin,false,'Iniciar sesión y conectar');
-    ownIgMsg('❌ '+escHtml(e.message)+(e.checkpointUrl?('<br><a class="krave-yes-btn" href="'+escHtml(e.checkpointUrl)+'" target="_blank" rel="noopener">Abrir Instagram para confirmar</a><br>Confirma ahí y vuelve a tocar <b>Iniciar sesión y conectar</b>.'):'<br>Si sigue sin dejar, abre abajo <b>Conectar con sessionid</b> y pega las cookies de tu navegador.'));
+   catch(e){$('#ownIgPassword').value='';
+    if(e.needSession){try{localStorage.setItem('krave_own_ig_login_cooldown',String(Date.now()+(e.retryAfterMinutes||180)*60000));}catch(_){}
+     ownIgBusy(ownIgLogin,true,'⏸️ No reintentes la contraseña por ahora');
+     const d=$('#ownIgSessionDetails');if(d){d.open=true;d.scrollIntoView({behavior:'smooth',block:'center'});}
+     ownIgMsg('🟠 '+escHtml(e.message)+'<br>Ya te abrí abajo la alternativa: pega la sesión de tu navegador y queda activa sin contraseña.');
+     showToast('🟠 Usa la sesión ya iniciada, no reintentes la contraseña');return;}
+    ownIgBusy(ownIgLogin,false,'Iniciar sesión y conectar');
+    ownIgMsg('❌ '+escHtml(e.message)+(e.checkpointUrl?('<br><a class="krave-yes-btn" href="'+escHtml(e.checkpointUrl)+'" target="_blank" rel="noopener">Abrir Instagram para confirmar</a><br>Confirma ahí y vuelve a tocar <b>Iniciar sesión y conectar</b>.'):'<br>Si sigue sin dejar, usa abajo <b>Conectar sesión ya iniciada</b>.'));
     showToast('❌ '+e.message);}
   };
   const ownIg2faBtn=$('#ownIg2faBtn');if(ownIg2faBtn)ownIg2faBtn.onclick=async()=>{
@@ -543,12 +552,13 @@ async function refreshAccountsPanel(opts={}){
    try{const d=await adminApi('admin-ig-own-login-2fa',token,{pendingId:ownIgPendingId,code});showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}
    catch(e){ownIgMsg('❌ '+escHtml(e.message));showToast('❌ '+e.message);ownIgBusy(ownIg2faBtn,false,'Confirmar código y conectar');}
   };
+  const ownIgSessionFile=$('#ownIgSessionFile');if(ownIgSessionFile)ownIgSessionFile.onchange=async()=>{const f=ownIgSessionFile.files&&ownIgSessionFile.files[0];if(!f)return;try{$('#ownIgSession').value=await f.text();showToast('📄 Archivo cargado: toca Conectar sesión');}catch(_){showToast('❌ No se pudo leer el archivo');}};
   const ownIgConnect=$('#ownIgConnect');if(ownIgConnect)ownIgConnect.onclick=async()=>{
    const session=$('#ownIgSession').value.trim(),label=$('#ownIgLabel').value.trim();
    if(!session){showToast('Pega el sessionid de tu cuenta');return;}
    ownIgBusy(ownIgConnect,true,'Verificando sesión…');
    try{const d=await adminApi('admin-ig-own-connect',token,{session,label});$('#ownIgSession').value='';showToast(d.message||'✅ Cuenta conectada y verificada');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}
-   catch(e){showToast('❌ '+e.message);ownIgBusy(ownIgConnect,false,'Conectar con sessionid');}
+   catch(e){showToast('❌ '+e.message);ownIgBusy(ownIgConnect,false,'Conectar sesión y dejarla activa');}
   };
   box.querySelectorAll('[data-own-ig-verify]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Verificando…';try{const d=await adminApi('admin-ig-own-verify',token,{id:b.dataset.ownIgVerify});showToast(d.message||'✅ Sesión activa y verificada');}catch(e){showToast('❌ '+e.message);}accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
   box.querySelectorAll('[data-own-ig-auto]').forEach(b=>b.onclick=async()=>{try{await adminApi('admin-ig-own-update',token,{id:b.dataset.ownIgAuto,autoComment:b.dataset.auto==='1'});showToast(b.dataset.auto==='1'?'🤖 Comentará los pedidos sola':'Comentarios automáticos apagados');accountsSignature='';refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);}});
