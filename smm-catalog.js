@@ -236,7 +236,7 @@ function render(){
      <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · $1 MXN = 10 coins · IG Seguidores 3,000 coins/1,000 · Me gusta 2,000 coins/1,000 · Vistas 100 coins/1,000 · demás IG proporcional premium'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmOrders">📦 Pedidos</button><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
    </div></details>`:''}
-   <button class="btn primary smm-send" id="smmOrder" ${(!s.enabled||missingCoins>0)?'disabled':''}>${!s.enabled?'Precio a consultar':missingCoins>0?'Coins insuficientes · faltan '+coinsFmt(missingCoins):state.admin?'Enviar pedido ahora':'Pagar con coins y enviar'}</button>
+   <button type="button" class="btn primary smm-send${(!s.enabled||missingCoins>0)?' is-blocked':''}" id="smmOrder">${!s.enabled?'Precio a consultar':missingCoins>0?'Coins insuficientes · faltan '+coinsFmt(missingCoins):state.admin?'Enviar pedido ahora':'Pagar con coins y enviar'}</button>
    <div class="smm-pay"></div>`
   :'<p class="muted">Prueba otra búsqueda.</p>'}
  </section>`;
@@ -276,43 +276,69 @@ function render(){
  if(!s)return;
  const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty');
  link.oninput=e=>{state.link=e.target.value;state.orderRequestId=null;};
- const updateCoinGate=()=>{const total=orderTotal(s,qtyEl.value),bal=state.wallet?Number(state.wallet.coins||0):null,missing=bal==null?0:Math.max(0,Math.round((total-bal)*100)/100),btn=document.getElementById('smmOrder'),balEl=document.getElementById('smmWalletBalance'),note=document.getElementById('smmWalletNote');if(balEl)balEl.textContent=bal==null?'Mis coins':coinsFmt(bal)+' coins';if(note)note.textContent=bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para este pedido':'Saldo después: '+coinsFmt(bal-total)+' coins';if(btn&&s.enabled&&!state.admin){btn.disabled=missing>0;btn.textContent=missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):'Pagar con coins y enviar';}return{total,bal,missing};};
+ const updateCoinGate=()=>{const total=orderTotal(s,qtyEl.value),bal=state.wallet?Number(state.wallet.coins||0):null,missing=bal==null?0:Math.max(0,Math.round((total-bal)*100)/100),btn=document.getElementById('smmOrder'),balEl=document.getElementById('smmWalletBalance'),note=document.getElementById('smmWalletNote');if(balEl)balEl.textContent=bal==null?'Mis coins':coinsFmt(bal)+' coins';if(note)note.textContent=bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para este pedido':'Saldo después: '+coinsFmt(bal-total)+' coins';if(btn&&s.enabled&&!state.admin&&!state.orderSending){btn.disabled=false;btn.classList.toggle('is-blocked',missing>0);btn.textContent=missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):'Pagar con coins y enviar';}return{total,bal,missing};};
  qtyEl.oninput=e=>{state.quantity=Number(e.target.value);state.orderRequestId=null;document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=chargeText(s,state.quantity);updateCoinGate();};
  const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,priceCoins:document.getElementById('smmSale').value});showToast('💰 Precio guardado');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
+ const payBox=box.querySelector('.smm-pay');
+ const showPay=(html,scroll=true)=>{payBox.innerHTML=html;if(scroll)payBox.scrollIntoView({behavior:'smooth',block:'nearest'});};
+ const payError=(title,msg,btnHtml='')=>{showPay(`<div class="smm-payment smm-error" role="alert"><b>❌ ${esc(title)}</b><p>${esc(msg)}</p>${btnHtml}</div>`);showToast('❌ '+msg);};
+ const payProgress=msg=>showPay(`<div class="smm-payment" role="status" aria-live="polite"><b>⏳ ${esc(msg)}</b><p class="muted">No cierres la app…</p></div>`);
  document.getElementById('smmOrder').onclick=async e=>{
-  const btn=e.target;if(btn.disabled)return;
-  if(!link.value.trim()){showToast('Pega el enlace o @usuario');link.focus();return;}
-  if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){showToast(`Cantidad entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}`);qtyEl.focus();return;}
+  const btn=e.currentTarget;
+  if(state.orderSending){showToast('⏳ Ya se está enviando tu pedido…');return;}
+  const restore=()=>{btn.disabled=false;if(state.admin){btn.textContent='Enviar pedido ahora';}else updateCoinGate();};
+  if(!s.enabled){payError('Precio a consultar','Este servicio todavía no tiene precio, por eso no se puede pagar. Elige la opción recomendada.');return;}
+  if(!link.value.trim()){payError('Falta el enlace','Pega el enlace o @usuario y vuelve a tocar Pagar.');link.focus();return;}
+  if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){payError('Cantidad no válida',`La cantidad debe estar entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}.`);qtyEl.focus();return;}
   let total=orderTotal(s,qtyEl.value);
-  if(!state.admin&&!state.user){showToast('Inicia sesión con tu cuenta para pedir');return;}
-  if(!state.admin){
-   btn.disabled=true;btn.textContent='Verificando saldo…';
-   const fresh=await loadWallet(),gate=updateCoinGate();total=gate.total;
-   if(!fresh||gate.bal==null){btn.disabled=false;btn.textContent='Pagar con coins y enviar';showToast('No se pudo verificar tu saldo. Inténtalo de nuevo.');return;}
-   if(gate.missing>0){
-    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-error"><b>🪙 Coins insuficientes</b><p>Tienes <b>${coinsFmt(gate.bal)} coins</b>, este pedido cuesta <b>${coinsFmt(total)} coins</b> y te faltan <b>${coinsFmt(gate.missing)} coins</b>. No se creó ningún pedido.</p><button class="btn primary" type="button" id="smmRechargeMissing">Recargar coins</button></div>`;
-    document.getElementById('smmRechargeMissing').onclick=()=>openWallet(Math.ceil(gate.missing));
-    showToast('Coins insuficientes: te faltan '+coinsFmt(gate.missing));return;
-   }
-  }
-  if(!confirm(state.admin?`Enviar ahora con KraveAI?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nCargo premium: ${coinsFmt(total)} coins ($${(total/COINS_PER_MXN).toFixed(2)} MXN)\nSin código de pago.`:`Pagar ${coinsFmt(total)} coins y enviar?\n${shortName(s)}\nCantidad: ${Number(qtyEl.value).toLocaleString('es-MX')}\nEnlace: ${link.value.trim()}\nSaldo: ${state.wallet?coinsFmt(state.wallet.coins):'—'} coins\nSaldo después: ${state.wallet?coinsFmt(Number(state.wallet.coins||0)-total):'—'} coins`))return;
-  btn.disabled=true;btn.textContent=state.admin?'Enviando con KraveAI…':'Descontando coins y enviando…';
+  if(!state.admin&&!state.user){payError('Inicia sesión','Inicia sesión con tu cuenta para pedir. No se descontó nada.');return;}
+  state.orderSending=true;btn.disabled=true;
   try{
+   if(!state.admin){
+    btn.textContent='Verificando saldo…';payProgress('Verificando tu saldo de coins…');
+    const fresh=await loadWallet(),gate=updateCoinGate();total=gate.total;
+    if(!fresh||gate.bal==null){payError('No se pudo verificar tu saldo','Revisa tu internet y toca Pagar otra vez. No se creó ningún pedido ni se descontó nada.');return;}
+    if(gate.missing>0){
+     showPay(`<div class="smm-payment smm-error" role="alert"><b>🪙 Coins insuficientes</b><p>Tienes <b>${coinsFmt(gate.bal)} coins</b>, este pedido cuesta <b>${coinsFmt(total)} coins</b> y te faltan <b>${coinsFmt(gate.missing)} coins</b>. No se creó ningún pedido.</p><button class="btn primary" type="button" id="smmRechargeMissing">Recargar coins</button></div>`);
+     document.getElementById('smmRechargeMissing').onclick=()=>openWallet(Math.ceil(gate.missing));
+     showToast('Coins insuficientes: te faltan '+coinsFmt(gate.missing));return;
+    }
+   }
+   /* Confirmación DENTRO de la app: el confirm() nativo puede no aparecer
+      en iPhone/PWA y el botón quedaba bloqueado sin decir nada. */
+   const ok=await new Promise(resolve=>{
+    btn.disabled=true;btn.textContent='Confirma tu pedido abajo 👇';
+    showPay(`<div class="smm-payment" role="alertdialog" aria-label="Confirmar pedido"><b>${state.admin?'¿Enviar ahora con KraveAI?':`¿Pagar ${coinsFmt(total)} coins y enviar?`}</b>
+     <p>${esc(shortName(s))} · Cantidad: <b>${Number(qtyEl.value).toLocaleString('es-MX')}</b><br>Enlace: ${esc(link.value.trim())}<br>${state.admin?`Cargo premium: ${coinsFmt(total)} coins ($${(total/COINS_PER_MXN).toFixed(2)} MXN) · Sin código de pago.`:`Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-total)} coins</b>`}</p>
+     <div class="smm-confirm-row"><button class="btn" type="button" id="smmConfirmNo">No, cancelar</button><button class="btn primary" type="button" id="smmConfirmYes">${state.admin?'Sí, enviar':'Sí, pagar y enviar'}</button></div></div>`);
+    document.getElementById('smmConfirmYes').onclick=()=>resolve(true);
+    document.getElementById('smmConfirmNo').onclick=()=>resolve(false);
+   });
+   if(!ok){showPay('<div class="smm-payment"><b>Cancelado</b><p>No se envió el pedido ni se descontó ningún coin.</p></div>');return;}
+   btn.disabled=true;
+   const t0=Date.now();
+   const tick=()=>{const seg=Math.floor((Date.now()-t0)/1000);btn.textContent=(state.admin?'Enviando con KraveAI… ':'Descontando coins y enviando… ')+seg+'s';};
+   tick();const timer=setInterval(tick,1000);
+   payProgress(state.admin?'Enviando tu pedido con KraveAI…':'Descontando tus coins y enviando tu pedido…');
+   try{
     state.orderRequestId=state.orderRequestId||((crypto.randomUUID?crypto.randomUUID():'req-'+Date.now()+'-'+Math.random().toString(16).slice(2)));
     const d=await api('add',{service:s.id,link:link.value.trim(),quantity:Number(qtyEl.value),requestId:state.orderRequestId},35000);
     if(d.record?.status==='send_failed'){state.orderRequestId=null;await loadWallet();throw new Error('No se envió. '+(d.record.coinsRefunded?`Se te regresaron ${coinsFmt(d.record.coinsRefunded)} coins.`:'Revisa Pedidos.'));}
     state.orderRequestId=null;
     if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
-    box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-sent"><b>✅ ${'Pedido enviado · KraveAI'}</b><p>${'Pedido KraveAI'} <b>#${esc(d.order)}</b> · ${esc(shortName(s))} · ${Number(qtyEl.value).toLocaleString('es-MX')}<br>${state.admin?'Ya quedó en seguimiento real.':`Se descontaron <b>${coinsFmt(d.coinsCharged??total)} coins</b>. Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}</p><button class="btn primary" type="button" id="smmViewOrders">Ver en Pedidos</button></div>`;
+    showPay(`<div class="smm-payment smm-sent"><b>✅ Pedido enviado · KraveAI</b><p>Pedido KraveAI <b>#${esc(d.order)}</b> · ${esc(shortName(s))} · ${Number(qtyEl.value).toLocaleString('es-MX')}<br>${state.admin?'Ya quedó en seguimiento real.':`Se descontaron <b>${coinsFmt(d.coinsCharged??total)} coins</b>. Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}</p><button class="btn primary" type="button" id="smmViewOrders">Ver en Pedidos</button></div>`);
     document.getElementById('smmViewOrders').onclick=()=>openOrders();
     showToast('✅ Pedido #'+d.order+' enviado');
+   }catch(err){
+    const missing=err.data?.missing;if(err.data?.coins!=null&&state.wallet)state.wallet={...state.wallet,coins:Number(err.data.coins)};
+    showPay(`<div class="smm-payment smm-error" role="alert"><b>❌ No se envió</b><p>${esc(err.message)}</p><button class="btn" type="button" id="smmViewOrders">${missing?'🪙 Recargar coins':'Revisar Pedidos'}</button></div>`);
+    document.getElementById('smmViewOrders').onclick=()=>missing?openWallet(Math.ceil(missing)):openOrders();
+    if(err.data?.order?.status==='send_failed')state.orderRequestId=null;
+    showToast('❌ '+err.message);
+   }finally{clearInterval(timer);}
   }catch(err){
-   const missing=err.data?.missing;if(err.data?.coins!=null&&state.wallet)state.wallet={...state.wallet,coins:Number(err.data.coins)};
-   box.querySelector('.smm-pay').innerHTML=`<div class="smm-payment smm-error"><b>❌ No se envió</b><p>${esc(err.message)}</p><button class="btn" type="button" id="smmViewOrders">${missing?'🪙 Recargar coins':'Revisar Pedidos'}</button></div>`;
-   document.getElementById('smmViewOrders').onclick=()=>missing?openWallet(Math.ceil(missing)):openOrders();
-   if(err.data?.order?.status==='send_failed')state.orderRequestId=null;
-   showToast('❌ '+err.message);
-  }finally{if(state.admin){btn.disabled=false;btn.textContent='Enviar pedido ahora';}else updateCoinGate();}
+   payError('No se envió',err.message||'Algo falló. Toca Pagar otra vez.');
+  }finally{state.orderSending=false;restore();}
  };
 }
 

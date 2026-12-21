@@ -141,3 +141,5 @@
 .smm-tx-list{display:grid}.smm-tx-list>div{display:flex;justify-content:space-between;gap:.7rem;padding:.55rem 0;border-top:1px solid rgba(120,170,230,.25)}.smm-tx-list span{display:grid;min-width:0}.smm-tx-list small{color:#64748f;overflow-wrap:anywhere}.smm-tx-list .plus{color:#07864b}.smm-tx-list .minus{color:#c62828}
 html[data-krave-theme="night"] .smm-wallet-strip,html[data-krave-theme="night"] .smm-wallet-hero{background:linear-gradient(145deg,rgba(80,58,0,.55),rgba(13,32,58,.85))}
 @media(max-width:420px){.smm-coin-presets{grid-template-columns:repeat(3,1fr)}}
+.smm-send.is-blocked{opacity:.55;filter:saturate(.4)}
+.smm-confirm-row{display:flex;gap:10px;margin-top:12px}.smm-confirm-row .btn{flex:1;min-height:48px}
