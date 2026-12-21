@@ -684,51 +684,80 @@ function commentDetailsFrom(text,manual=''){
  if(m&&!details.some(d=>d.toLowerCase().includes(m.toLowerCase())))details.unshift(m.length<42?('eso de '+m):m);
  return{details:details.slice(0,6),labels:labels.slice(0,4)};
 }
+async function fetchTextTimeout(url,ms=9000){
+ const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
+ try{const r=await fetch(url,{signal:ctl.signal,redirect:'follow',headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'text/html,application/json','accept-language':'es-MX,es;q=0.9,en;q=0.5'}});
+  return{status:r.status,text:(await r.text()).slice(0,1200000)};}catch(e){return{status:0,text:''};}finally{clearTimeout(t);}
+}
+function igField(html,key){
+ /* Instagram sirve los datos de dos formas: JSON normal y JSON escapado
+    dentro de otro JSON (embed). Se buscan ambas. */
+ const pats=[new RegExp('"'+key+'"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"'),
+             new RegExp('\\\\"'+key+'\\\\"\\s*:\\s*\\\\"((?:\\\\\\\\.|[^\\\\"])*)\\\\"')];
+ for(const re of pats){const m=html.match(re);if(m&&m[1]&&m[1]!=='null'){
+  let v=m[1];try{v=JSON.parse('"'+v.replace(/\\\\"/g,'\\"')+'"');}catch(e){}
+  v=decodeHtmlText(String(v).replace(/\\u0026/g,'&').replace(/\\\//g,'/'));
+  if(v)return v;}}
+ return '';
+}
+async function visionDescribe(env,bytes){
+ if(!env||!env.AI||!bytes||!bytes.length)return '';
+ try{const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{image:[...bytes],prompt:'Describe en español, en una sola línea corta, qué se ve en esta foto: persona, ropa y colores, lugar y ambiente. Solo la descripción.',max_tokens:120});
+  return decodeHtmlText(out?.response||'');}catch(e){return '';}
+}
 async function analyzeIgLink(env,link){
  let name='',username='',context='',caption='',image='',alt='',location='';
- const raw=String(link||'').trim();if(!raw)return{read:false,name,username,context,details:[],caption,image,detected:'',source:''};
- let u;try{u=new URL(raw.startsWith('@')?'https://www.instagram.com/'+raw.slice(1)+'/':/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{return{read:false,name,username,context,details:[],caption,image,detected:'',source:''};}
- if(!/(^|\.)instagram\.com$/i.test(u.hostname))return{read:false,name,username,context,details:[],caption,image,detected:'',source:''};
- const urls=[u.toString()];
- if(/\/(p|reel|tv)\//.test(u.pathname))urls.push(u.origin+u.pathname.replace(/\/?$/,'/')+'embed/captioned/');
- let html='';
- for(const url of urls){
-  try{const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),8000);
-   const r=await fetch(url,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept-language':'es-MX,es;q=0.9,en;q=0.5'}});
-   clearTimeout(t);const text=(await r.text()).slice(0,900000);
-   if(/og:title|og:image|accessibility_caption/.test(text)){html=text;break;}
-   if(!html)html=text;
-  }catch(e){}
- }
- if(html){
-  const meta=prop=>{const m=html.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+prop+'["\'][^>]+content=["\']([^"\']+)','i'))||html.match(new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']'+prop+'["\']','i'));return decodeHtmlText(m?.[1]||'');};
-  const title=meta('og:title'),desc=meta('og:description');image=meta('og:image')||meta('twitter:image');
-  const grab=(re)=>decodeHtmlText((html.match(re)||[])[1]||'');
-  alt=grab(/"accessibility_caption"\s*:\s*"((?:\\.|[^"\\])*)"/)||meta('og:image:alt');
-  const fullName=grab(/"full_name"\s*:\s*"((?:\\.|[^"\\])*)"/);
-  username=grab(/"username"\s*:\s*"([\w.]+)"/)||(title.match(/\(@([\w.]+)\)/)||[])[1]||(desc.match(/@([\w.]+)/)||[])[1]||'';
-  location=grab(/"location"\s*:\s*\{[^}]*"name"\s*:\s*"((?:\\.|[^"\\])*)"/);
-  caption=desc.replace(/^[\d.,]+\s*(likes?|me gusta)[^:]*:\s*/i,'').replace(/^.*?on Instagram:\s*/i,'').replace(/^.*?en Instagram:\s*/i,'').replace(/^[\"“]|[\"”]$/g,'').trim();
-  name=(fullName||(title.match(/^([^(@]+?)\s*\(@/)||[])[1]||'').trim().split(/\s+/)[0]||'';
-  if(!name&&username){const first=username.replace(/[._]+/g,' ').replace(/\d+/g,'').trim().split(/\s+/)[0];if(first&&first.length>2)name=first[0].toUpperCase()+first.slice(1);}
- }
+ const raw=String(link||'').trim();const empty={read:false,name,username,context,details:[],caption,image,alt,location,detected:'',source:'',reason:'link'};
+ if(!raw)return empty;
+ let u;try{u=new URL(raw.startsWith('@')?'https://www.instagram.com/'+raw.slice(1)+'/':/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{return empty;}
+ if(!/(^|\.)instagram\.com$/i.test(u.hostname))return empty;
+ const clean=u.origin+u.pathname.replace(/\/?$/,'/');
+ const isPost=/\/(p|reel|tv)\//.test(u.pathname);
+ /* Ruta confiable = varias fuentes públicas en paralelo y se fusionan:
+    1) página (og:image/og:description), 2) embed (display_url, caption,
+    accessibility_caption), 3) oEmbed (thumbnail_url, autor). Instagram
+    bloquea unas u otras según el momento; con las tres casi siempre
+    entra al menos la foto + el texto. */
+ const routes=[clean];
+ if(isPost){routes.push(clean+'embed/captioned/');routes.push('https://www.instagram.com/api/v1/oembed/?url='+encodeURIComponent(clean));}
+ const pages=await Promise.all(routes.map(x=>fetchTextTimeout(x)));
+ const html=pages.map(x=>x.text).join('\n');
+ const meta=prop=>{const m=html.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+prop+'["\'][^>]+content=["\']([^"\']+)','i'))||html.match(new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']'+prop+'["\']','i'));return decodeHtmlText(m?.[1]||'');};
+ const title=meta('og:title'),desc=meta('og:description');
+ image=meta('og:image')||meta('twitter:image')||igField(html,'display_url')||igField(html,'thumbnail_src')||igField(html,'thumbnail_url');
+ alt=igField(html,'accessibility_caption')||meta('og:image:alt');
+ const fullName=igField(html,'full_name')||igField(html,'author_name');
+ username=igField(html,'username')||(title.match(/\(@([\w.]+)\)/)||[])[1]||(desc.match(/@([\w.]+)/)||[])[1]||'';
+ location=igField(html,'location_name');
+ caption=(igField(html,'text')&&igField(html,'text').length>10?igField(html,'text'):'')||desc.replace(/^[\d.,]+\s*(likes?|me gusta)[^:]*:\s*/i,'').replace(/^.*?on Instagram:\s*/i,'').replace(/^.*?en Instagram:\s*/i,'').replace(/^["“]|["”]$/g,'').trim();
+ name=(fullName||(title.match(/^([^(@]+?)\s*\(@/)||[])[1]||'').trim().split(/\s+/)[0].replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g,'$1 $2').split(/\s+/)[0]||'';
+ if(!name&&username){const first=username.replace(/[._]+/g,' ').replace(/\d+/g,'').trim().split(/\s+/)[0];if(first&&first.length>2)name=first[0].toUpperCase()+first.slice(1);}
  const found=commentDetailsFrom([alt,caption,location].join(' '));
  context=found.labels.join(' · ');
- let source=alt?'descripción de la imagen de Instagram':caption?'texto de la publicación':'';
- /* Visión real opcional: si Admin agrega el binding Workers AI (AI),
-    se analiza la imagen misma; sin binding manda la descripción que
-    Instagram genera de la foto + el texto de la publicación. */
+ let source=alt?'descripción de la imagen de Instagram':caption?'texto de la publicación':image?'foto de la publicación':'';
+ /* Visión real de la imagen cuando el binding Workers AI (AI) existe. */
  if(env&&env.AI&&image){
-  try{const ir=await fetch(image);const bytes=[...new Uint8Array(await ir.arrayBuffer())];
-   const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{image:bytes,prompt:'Describe en español, en una sola línea corta, qué se ve en esta foto: persona, ropa y colores, lugar y ambiente. Solo la descripción.',max_tokens:120});
-   const vision=decodeHtmlText(out?.response||'');
+  try{const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),9000);
+   const ir=await fetch(image,{signal:ctl.signal});clearTimeout(t);
+   const bytes=new Uint8Array(await ir.arrayBuffer());
+   const vision=bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
    if(vision){const vf=commentDetailsFrom(vision);for(const d of vf.details)if(!found.details.includes(d))found.details.unshift(d);
     if(vf.labels.length)context=vf.labels.join(' · ');alt=vision;source='visión de la imagen';}
   }catch(e){}
  }
  if(found.details.includes('ese vestido rojo')){found.details=found.details.filter(d=>d!=='ese vestido');const li=found.labels.indexOf('vestido');if(li>-1)found.labels.splice(li,1);context=found.labels.join(' · ');}
  const read=!!(image||caption||alt||name);
- return{read,name,username,context,details:found.details.slice(0,6),caption:caption.slice(0,280),image,alt:alt.slice(0,280),location,detected:[name,context].filter(Boolean).join(' · '),source};
+ return{read,name,username,context,details:found.details.slice(0,6),caption:caption.slice(0,280),image,alt:alt.slice(0,280),location,detected:[name,context].filter(Boolean).join(' · '),source,reason:read?'':'instagram_bloqueo',ai:!!(env&&env.AI)};
+}
+async function analyzeUploadedPhoto(env,dataUrl){
+ const m=String(dataUrl||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+ if(!m||m[2].length>2400000)return{read:false,reason:'foto_invalida',details:[],context:'',detected:'',source:'',ai:!!(env&&env.AI)};
+ if(!env||!env.AI)return{read:false,reason:'sin_vision',details:[],context:'',detected:'',source:'',ai:false};
+ const bin=atob(m[2]);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ const vision=await visionDescribe(env,bytes);
+ if(!vision)return{read:false,reason:'vision_fallo',details:[],context:'',detected:'',source:'',ai:true};
+ const found=commentDetailsFrom(vision);
+ return{read:true,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,6),caption:'',image:'',alt:vision.slice(0,280),location:'',detected:found.labels.join(' · '),source:'visión de la foto subida',reason:'',ai:true};
 }
 const commentCoreKey=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();
 function naturalComments(name,context,count,details=[],seed=1){
@@ -954,16 +983,16 @@ export default {
         if (pageKey) prep.pageCache.set(pageKey, text);
         return jsonRaw(env, req, 200, text);
       }
-      if(action==='analyze-link'||action==='generate-comments'){
+      if(action==='analyze-link'||action==='generate-comments'||action==='analyze-photo'){
         const link=String(input.link||'').trim();
-        if(!link)return json(env,req,400,{error:'Pega primero el enlace de la foto: KraveAI lo lee antes de generar los comentarios.'});
-        const analyzed=await analyzeIgLink(env,link);
+        if(!link&&action!=='analyze-photo')return json(env,req,400,{error:'Pega primero el enlace de la foto: KraveAI lo lee antes de generar los comentarios.'});
+        const analyzed=action==='analyze-photo'?await analyzeUploadedPhoto(env,input.image):await analyzeIgLink(env,link);
         const manualName=String(input.name||'').trim().slice(0,60),manualContext=String(input.context||'').trim().slice(0,160);
         const name=manualName||analyzed.name||'';
         const merged=commentDetailsFrom([analyzed.alt,analyzed.caption,analyzed.location].join(' '),manualContext);
         const details=[...new Set([...(analyzed.details||[]),...merged.details])].slice(0,6);
         const context=manualContext||analyzed.context||merged.labels.join(' · ');
-        if(action==='analyze-link'){
+        if(action==='analyze-link'||action==='analyze-photo'){
           const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
           const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now())):[];
           return json(env,req,200,{ok:true,...analyzed,name,context,details,comments,unique:new Set(comments.map(commentCoreKey)).size});

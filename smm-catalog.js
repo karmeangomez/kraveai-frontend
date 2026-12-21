@@ -261,7 +261,7 @@ function optionMeta(s){
 }
 function analysisHtml(a){
  if(!a)return '';
- if(!a.read)return '<small>🙈 No pude ver esa foto. Escribe abajo qué se ve 👇</small>';
+ if(!a.read)return '<small>🙈 Instagram no dejó ver esa foto desde el enlace. Sube la foto 📷 o escribe abajo qué se ve 👇</small>';
  return `${a.image?`<img class="smm-analysis-img" src="${esc(a.image)}" alt="Foto del enlace" loading="lazy" onerror="this.remove()">`:''}<span><b>✅ Foto analizada${a.seconds!=null?' en '+a.seconds+'s':''}</b>${a.detected?`<br><small>${esc(a.detected)}</small>`:''}</span>`;
 }
 function render(){
@@ -317,6 +317,7 @@ function render(){
       <label class="smm-field"><span>¿Cuántos comentarios?</span><input class="input" id="smmCustomCount" type="number" inputmode="numeric" min="${s.min}" max="${Math.min(s.max,1000)}" step="1" value="${Number(state.customCount||s.min)}"></label>
       <button type="button" class="btn smm-generate-comments" id="smmGenerateComments">✨ Otros comentarios</button>
      </div>
+     <div class="smm-photo-row"><label class="btn smm-photo-btn" for="smmPhotoUpload">📷 Subir foto</label><small>o pega el enlace arriba: leo la foto y genero los comentarios</small><input type="file" id="smmPhotoUpload" accept="image/*" hidden></div>
      <label class="smm-field smm-context-fallback" id="smmContextWrap" ${state.customAnalysis&&!state.customAnalysis.read?'':'hidden'}><span>¿Qué se ve en la foto?</span><input class="input" id="smmCustomContext" placeholder="Ej. vestido rojo · en la playa · cumpleaños" value="${esc(state.customContext)}" autocomplete="off"></label>
      <small class="smm-custom-hint" id="smmGenerateHint"></small>
     </div>
@@ -431,7 +432,7 @@ function render(){
    return d;
   }catch(e){
    if(seq===analyzeSeq){const wrap=document.getElementById('smmContextWrap');if(wrap)wrap.hidden=false;
-    if(boxEl)boxEl.innerHTML='<small>🙈 No pude ver esa foto. Escribe abajo qué se ve 👇</small>';}
+    if(boxEl)boxEl.innerHTML='<small>🙈 Instagram no dejó ver esa foto desde el enlace. Sube la foto 📷 o escribe abajo qué se ve 👇</small>';}
    return null;
   }finally{clearInterval(timer);}
  };
@@ -468,6 +469,32 @@ function render(){
   const d=await analyzeLink(true);
   genBtn.disabled=false;
   if(d&&!d.read&&!state.customContext.trim())ctxEl?.focus();
+ };
+ const photoInput=document.getElementById('smmPhotoUpload');
+ if(photoInput)photoInput.onchange=async()=>{
+  const file=photoInput.files&&photoInput.files[0];if(!file)return;
+  const boxEl=document.getElementById('smmAnalysis'),t0=Date.now(),seq=++analyzeSeq;
+  const tick=()=>{if(boxEl&&seq===analyzeSeq)boxEl.innerHTML=analyzingHtml(t0);};tick();const timer=setInterval(tick,250);
+  try{
+   const dataUrl=await new Promise((resolve,reject)=>{const img=new Image(),url=URL.createObjectURL(file);
+    img.onload=()=>{const max=900,sc=Math.min(1,max/Math.max(img.width,img.height)),cv=document.createElement('canvas');
+     cv.width=Math.max(1,Math.round(img.width*sc));cv.height=Math.max(1,Math.round(img.height*sc));
+     cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);URL.revokeObjectURL(url);resolve(cv.toDataURL('image/jpeg',0.82));};
+    img.onerror=reject;img.src=url;});
+   const count=Math.max(s.min,Math.min(Math.min(s.max,1000),wantedCount()||s.min));
+   const d=await api('analyze-photo',{image:dataUrl,name:state.customName,context:state.customContext,count,seed:Date.now()},30000);
+   if(seq!==analyzeSeq)return;
+   d.seconds=Math.max(1,Math.round((Date.now()-t0)/1000));d.image=dataUrl;
+   state.customAnalysis=d;state.customAnalysisLink='foto-subida';
+   if(d.context&&!state.customContext)state.customContext=d.context;
+   const wrap=document.getElementById('smmContextWrap');if(wrap)wrap.hidden=!!d.read;
+   if(boxEl)boxEl.innerHTML=d.read?analysisHtml(d):'<small>📷 Foto recibida, pero aún falta activar la visión. Escribe abajo qué se ve y genero sobre eso 👇</small>';
+   let comments=d.comments||[];
+   if(comments.length<count&&(d.read||state.customContext.trim()))comments=comments.concat(localComments(count-comments.length,comments));
+   if(comments.length)showComments(comments.slice(0,count));
+  }catch(e){if(seq===analyzeSeq&&boxEl)boxEl.innerHTML='<small>🙈 No pude analizar esa foto. Escribe abajo qué se ve 👇</small>';
+   const wrap=document.getElementById('smmContextWrap');if(wrap)wrap.hidden=false;}
+  finally{clearInterval(timer);photoInput.value='';}
  };
 const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,priceCoins:document.getElementById('smmSale').value});showToast('💰 Precio guardado');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
  const payBox=box.querySelector('.smm-pay');

@@ -170,3 +170,5 @@ html[data-krave-theme="night"] .smm-wallet-strip,html[data-krave-theme="night"] 
 @keyframes smm-bar{from{transform:translateX(-60%)}to{transform:translateX(210%)}}
 .smm-custom-generator .smm-row2{align-items:end}
 .smm-context-fallback[hidden]{display:none}
+
+.smm-photo-row{display:flex;gap:10px;align-items:center}.smm-photo-row small{opacity:.75;line-height:1.3}.smm-photo-btn{font-weight:800;cursor:pointer;white-space:nowrap}
