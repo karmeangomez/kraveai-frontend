@@ -365,7 +365,12 @@
 
   const FRASES = ["¡Hola! ¿Listo para crecer? 🚀", "Yo cuido tus redes 🐾",
     "Elige una red y a vender 💪", "¡Hoy crecemos! 🔥", "Tócame para cambiarme ✨"];
-  let fraseIdx = 0, hablandoTimer = null;
+  /* El crédito ya no va fijo en el header: lo dice la mascota al entrar,
+     se queda varios segundos, desaparece y se repite cada rato todo el día. */
+  const CREDITO = "Created by Karmean Gomez";
+  const CREDITO_VISIBLE_MS = 5500;   /* varios segundos en pantalla */
+  const CREDITO_CADA_MS = 45000;     /* se repite cada 45 s tras desaparecer */
+  let fraseIdx = 0, hablandoTimer = null, creditoTimer = null, creditoActivo = false;
 
   function pintar() {
     const c = cfg();
@@ -379,18 +384,49 @@
     if (nombre) nombre.textContent = "✦ " + porId(ESPECIES, c.especie).nombre;
   }
 
-  function hablar() {
+  function hablar(texto, duracionMs) {
     const cuadro = document.getElementById("kraveMascotaCuadro");
     const globo = document.getElementById("kraveMascotaGlobo");
-    if (!cuadro || !globo) return;
-    globo.textContent = FRASES[fraseIdx++ % FRASES.length];
+    if (!cuadro || !globo) return false;
+    globo.textContent = texto || FRASES[fraseIdx++ % FRASES.length];
     globo.classList.add("show");
     cuadro.innerHTML = figura(cfg(), "hablando");
     clearTimeout(hablandoTimer);
     hablandoTimer = setTimeout(() => {
       globo.classList.remove("show");
       cuadro.innerHTML = figura(cfg(), "normal");
-    }, 3400);
+    }, duracionMs || 3400);
+    return true;
+  }
+
+  function mascotaVisible() {
+    const cuadro = document.getElementById("kraveMascotaCuadro");
+    return !!(cuadro && !document.hidden && !document.body.classList.contains("locked") &&
+      cuadro.getClientRects().length);
+  }
+  function programarCredito(delayMs) {
+    clearTimeout(creditoTimer);
+    creditoTimer = setTimeout(decirCredito, delayMs);
+  }
+  function decirCredito() {
+    if (!creditoActivo) return;
+    /* Si está en otra vista, con la app en segundo plano o aún sin entrar,
+       espera un poco y lo dice en cuanto la mascota se vea. */
+    if (!mascotaVisible()) { programarCredito(8000); return; }
+    hablar(CREDITO, CREDITO_VISIBLE_MS);
+    programarCredito(CREDITO_VISIBLE_MS + CREDITO_CADA_MS);
+  }
+  function vigilarEntrada() {
+    const dentro = !document.body.classList.contains("locked");
+    if (dentro && !creditoActivo) {
+      creditoActivo = true;
+      programarCredito(700); /* al entrar a la app, lo dice de una vez */
+    } else if (!dentro && creditoActivo) {
+      creditoActivo = false;
+      clearTimeout(creditoTimer);
+      const globo = document.getElementById("kraveMascotaGlobo");
+      if (globo) globo.classList.remove("show");
+    }
   }
 
   /* Selector como Zapatería: especie, color de ropa y accesorio. */
@@ -483,5 +519,13 @@
     montar();
     if (document.getElementById("kraveMascotaCuadro") || ++intentos > 20) clearInterval(iv);
   }, 300);
-  window.kraveMascota = { figura, cfg, abrirSelector };
+  /* Al entrar (se quita "locked" al desbloquear Admin/cliente o con sesión
+     directa) la mascota dice el crédito; al cerrar sesión se detiene. */
+  new MutationObserver(vigilarEntrada).observe(document.body,
+    { attributes: true, attributeFilter: ["class"] });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) vigilarEntrada();
+  });
+  vigilarEntrada();
+  window.kraveMascota = { figura, cfg, abrirSelector, hablar, decirCredito };
 })();

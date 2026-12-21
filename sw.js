@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v46 — actualización automática.
+/* KraveAI Service Worker v48 — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v47";
+const CACHE_NAME = "kraveai-v48";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

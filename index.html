@@ -206,9 +206,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261220-comprobante-visible">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-comprobante-visible">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261220-comprobante-visible">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-created-mascota">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-created-mascota">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261220-created-mascota">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -218,7 +218,6 @@
     <div class="brand">
       <svg class="robot robot-live" viewBox="0 0 64 64" role="img" aria-label="Robot KraveAI"><defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#19c2ff"/><stop offset="1" stop-color="#0077ff"/></linearGradient></defs><rect x="2" y="10" width="60" height="44" rx="12" fill="url(#g)"/><rect x="8" y="16" width="48" height="32" rx="8" fill="#0b1220"/><g class="eyes"><circle class="eye" cx="22" cy="32" r="6" fill="#19c2ff"/><circle class="eye" cx="42" cy="32" r="6" fill="#19c2ff"/></g><rect class="mouth" x="28" y="40" width="8" height="4" rx="2" fill="#19c2ff"/></svg>
       <span class="name">KraveAI</span>
-      <span class="created-by">Created by<br>Karmean Gomez</span>
     </div>
     <div class="right-head">
       <div class="pill"><span class="dot"></span> <span id="conn">Sin conexión</span></div>
@@ -302,9 +301,6 @@
     <div class="stat">Dispositivos activos: <span id="devices">4</span></div>
     <span class="close" onclick="document.getElementById('dashboard').classList.remove('active')">✕</span>
   </div>
-
-  <!-- BADGE -->
-  <div class="credit">Created by Karmean Gomez</div>
 
   <!-- NAV -->
   <nav class="nav" aria-label="Menú principal">
@@ -1447,8 +1443,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-comprobante-visible" defer></script>
-<script src="/krave-dashboard.js?v=20261220-comprobante-visible" defer></script>
-<script src="/krave-mascota.js?v=20261220-comprobante-visible" defer></script>
+<script src="/smm-catalog.js?v=20261220-created-mascota" defer></script>
+<script src="/krave-dashboard.js?v=20261220-created-mascota" defer></script>
+<script src="/krave-mascota.js?v=20261220-created-mascota" defer></script>
 </body>
 </html>
