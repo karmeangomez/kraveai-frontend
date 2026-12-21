@@ -57,13 +57,12 @@ document.body.insertAdjacentHTML('beforeend',`
  <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
  <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
- <div class="pricing-config krave-accounts"><b>👤 Cuentas de usuario</b><small>Crea la cuenta y dale usuario y contraseña. Entra en “Mi cuenta”; no ve costos ni ajustes Admin.</small>
- <label>Nombre<input class="input" id="newUserName" placeholder="Nombre del cliente" autocomplete="off"></label>
- <label>Usuario<input class="input" id="newUsername" placeholder="usuario" autocapitalize="none" autocomplete="off"></label>
- <label>Contraseña<input class="input" id="newUserPassword" type="text" placeholder="Mínimo 6 caracteres" autocomplete="off"></label>
- <button class="krave-primary" id="createUserBtn" type="button">Crear cuenta</button>
- <div id="adminUsersList" class="krave-users-list"><small>Cargando cuentas…</small></div></div>
+ <div class="pricing-config krave-accounts"><b>👥 Cuentas de clientes</b><small>Controla clientes como Jimena: saldo de coins, pagos por código esperando Sí/No y seguimiento de pedidos de cada cliente.</small>
+ <button class="krave-primary" id="adminAccountsOpen" type="button">Abrir Cuentas</button></div>
  </section></div>
+<div class="sheet-backdrop" id="decisionSheet" role="dialog" aria-modal="true" aria-labelledby="decisionTitle">
+ <section class="krave-sheet krave-decision-sheet"><div class="sheet-head"><div><h2 id="decisionTitle">Confirmar</h2><p id="decisionBody"></p></div><button class="sheet-close" id="decisionClose" aria-label="Cerrar">×</button></div>
+ <div class="krave-decision-actions"><button type="button" class="krave-decision-no" id="decisionNo">No, volver</button><button type="button" class="krave-decision-yes" id="decisionYes">Sí, confirmar</button></div></section></div>
 <div class="sheet-backdrop" id="profileSheet" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
  <section class="krave-sheet krave-profile-sheet">
   <div class="sheet-head"><div><h2 id="profileTitle">Admin</h2><p id="profileSubtitle">Tu perfil y ajustes de KraveAI.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
@@ -87,6 +86,7 @@ document.body.insertAdjacentHTML('beforeend',`
     <button type="button" data-profile="wallet"><span>🪙</span><b>Mis coins</b><small>Saldo y recarga en coins</small><i>›</i></button>
     <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
     <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
+    <button type="button" data-profile="accounts" data-admin-only><span>👥</span><b>Cuentas</b><small>Clientes · coins · pagos · pedidos</small><i>›</i></button>
     <button type="button" data-profile="payments" data-admin-only><span>🧾</span><b>Pagos / Métodos de recarga</b><small>Banco · tarjeta · Binance · USDT</small><i>›</i></button>
     <button type="button" data-profile="clients" data-admin-only><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
     <button type="button" data-profile="sync" data-admin-only><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios KraveAI en vivo</small><i>›</i></button>
@@ -110,7 +110,7 @@ function refreshAccessUI(){
   $$('[data-client-only]').forEach(el=>{el.hidden=id.admin;});
   if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter();
   if(!id.admin&&typeof showView==='function'){
-    const forbidden=['view-clients','view-farm','view-accounts'].some(viewId=>document.getElementById(viewId)?.classList.contains('active'));
+    const forbidden=['view-clients','view-accounts'].some(viewId=>document.getElementById(viewId)?.classList.contains('active'));
     if(forbidden)showView('home');
   }
   return id;
@@ -163,6 +163,7 @@ $$('[data-profile]').forEach(b=>b.addEventListener('click',()=>{
   if(k==='mascot'&&window.kraveMascota)window.kraveMascota.abrirSelector();
   if(k==='aa')openSheet('aaSheet');
   if(k==='admin')window.kraveOpenAdmin();
+  if(k==='accounts'&&window.kraveOpenAccountsPanel)window.kraveOpenAccountsPanel(true);
   if(k==='payments'&&window.openPayments)window.openPayments();
   if(k==='orders'&&window.openOrders)window.openOrders(true);
   if(k==='wallet'&&window.openWallet)window.openWallet();
@@ -228,7 +229,7 @@ async function kraveRefreshCoinMeter(force=false){
   meter.hidden=!client;
   if(!client){kraveCoinBalance=null;return;}
   const now=Date.now();
-  if(kraveCoinFetching||(!force&&now-kraveCoinLastFetch<9000))return;
+  if(kraveCoinFetching||(!force&&now-kraveCoinLastFetch<6000))return;
   kraveCoinFetching=true;kraveCoinLastFetch=now;
   try{
     const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'wallet'})});
@@ -240,7 +241,7 @@ async function kraveRefreshCoinMeter(force=false){
 window.kraveRefreshCoinMeter=kraveRefreshCoinMeter;
 $('#kraveCoinMeter')?.addEventListener('click',()=>{if(window.openWallet)window.openWallet();});
 kraveRefreshCoinMeter(true);
-setInterval(()=>{if(!document.hidden)kraveRefreshCoinMeter();},12000);
+setInterval(()=>{if(!document.hidden)kraveRefreshCoinMeter();},8000);
 addEventListener('focus',()=>kraveRefreshCoinMeter(true));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)kraveRefreshCoinMeter(true);});
 /* Inicio: todas las redes en una pantalla; al tocar entra directo a su pedido.
@@ -299,6 +300,7 @@ if(!$('.krave-sidebar')){
    <button type="button" data-side="coins" data-client-only hidden>🪙 Mis coins</button>
    <button type="button" data-side="services" data-admin-only hidden>▦ Servicios</button>
    <button type="button" data-side="clients" data-admin-only hidden>👥 Clientes</button>
+   <button type="button" data-side="accounts" data-admin-only hidden>🪙 Cuentas</button>
    <button type="button" data-side="admin" data-admin-only hidden>👑 Precios Premium</button>
    <button type="button" data-side="aa">Aa&nbsp; Tamaño de letra</button>
    <button type="button" data-side="profile">⚙️ Perfil y ajustes</button>
@@ -310,6 +312,7 @@ if(!$('.krave-sidebar')){
     if(k==='orders'&&window.openOrders)window.openOrders(true);
     if(k==='coins'&&window.openWallet)window.openWallet();
     if(k==='clients'&&currentIdentity().admin&&typeof showView==='function')showView('clients');
+    if(k==='accounts'&&window.kraveOpenAccountsPanel)window.kraveOpenAccountsPanel(true);
     if(k==='services'&&window.openSmmCatalog)window.openSmmCatalog(null,'');
     if(k==='admin')window.kraveOpenAdmin();
     if(k==='aa')openSheet('aaSheet');
@@ -339,8 +342,8 @@ fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:J
  .catch(()=>{const el=$('#metricServices');if(el)el.textContent='—';});
 /* Menú según cuenta:
    Cliente: Inicio · Pedidos · Mis coins · Perfil.
-   Admin: Inicio · Pedidos · Clientes · Farm · Cuentas. */
-const navLabels={home:['⌂','Inicio'],orders:['📦','Pedidos'],coins:['🪙','Mis coins'],profile:['👤','Perfil'],clients:['👥','Clientes'],farm:['▦','Farm'],accounts:['👥','Cuentas']};
+   Admin: Inicio · Pedidos · Clientes · Cuentas. */
+const navLabels={home:['⌂','Inicio'],orders:['📦','Pedidos'],coins:['🪙','Mis coins'],profile:['👤','Perfil'],clients:['👥','Clientes'],accounts:['🪙','Cuentas']};
 $$('.nav .item').forEach(el=>{const label=navLabels[el.dataset.go];if(label)el.innerHTML='<span class="nav-ic">'+label[0]+'</span><span>'+label[1]+'</span>';});
 refreshAccessUI();
 /* Precios: usa la misma sesión Admin de la entrada, sin pedir otra clave */
@@ -348,21 +351,170 @@ async function adminApi(action,token,body={}){
   const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action,...body})});
   const d=await r.json().catch(()=>({})); if(!r.ok)throw new Error(d.error||'Error '+r.status); return d;
 }
-async function refreshUsers(){
-  const token=sessionStorage.getItem('krave_admin')||'',box=$('#adminUsersList');if(!token||!box)return;
-  try{const d=await adminApi('admin-list-users',token);
-   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));box.innerHTML=d.users.length?d.users.map(u=>`<div class="krave-user-row"><span><b>${esc(u.name)}</b><small>@${esc(u.username)} · ${u.active?'Activa':'Desactivada'} · 🪙 ${Number(u.coins||0).toLocaleString('es-MX')} coins</small></span><button type="button" data-user-coins="${u.username}">Coins</button><button type="button" data-user-toggle="${u.username}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-reset="${u.username}">Clave</button><button type="button" data-user-delete="${u.username}">Borrar</button></div>`).join(''):'<small>Aún no hay cuentas creadas.</small>';
-   box.querySelectorAll('[data-user-coins]').forEach(b=>b.onclick=async()=>{const coins=prompt('Coins a sumar a @'+b.dataset.userCoins+' (usa negativo para restar). $1 MXN = 10 coins','1000');if(coins==null)return;try{const r=await adminApi('admin-adjust-coins',token,{username:b.dataset.userCoins,coins:Number(coins),note:'Ajuste Admin'});showToast('🪙 Saldo @'+b.dataset.userCoins+': '+Number(r.wallet.coins).toLocaleString('es-MX')+' coins');refreshUsers();}catch(e){showToast('❌ '+e.message);}});
-   box.querySelectorAll('[data-user-toggle]').forEach(b=>b.onclick=async()=>{await adminApi('admin-update-user',token,{username:b.dataset.userToggle,active:b.dataset.active==='1'});refreshUsers();});
-   box.querySelectorAll('[data-user-reset]').forEach(b=>b.onclick=async()=>{const password=prompt('Nueva contraseña para @'+b.dataset.userReset+' (mínimo 6)');if(!password)return;try{await adminApi('admin-update-user',token,{username:b.dataset.userReset,password});showToast('🔐 Contraseña actualizada');}catch(e){showToast('❌ '+e.message);}});
-   box.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('¿Borrar la cuenta @'+b.dataset.userDelete+'?'))return;await adminApi('admin-update-user',token,{username:b.dataset.userDelete,delete:true});refreshUsers();});
-  }catch(e){box.innerHTML='<small>No se pudieron cargar las cuentas.</small>';}
+const escHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtCoins=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
+const fmtDateTime=v=>{if(!v)return'—';const d=new Date(v);return isNaN(d)?String(v):d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'numeric',minute:'2-digit'});};
+let decisionResolver=null;
+function kraveConfirmDecision({title,body,yes='Sí, confirmar',no='No, volver',danger=false}={}){
+ return new Promise(resolve=>{
+  decisionResolver=resolve;
+  $('#decisionTitle').textContent=title||'Confirmar';
+  $('#decisionBody').innerHTML=body||'';
+  const y=$('#decisionYes'),n=$('#decisionNo');
+  y.textContent=yes;n.textContent=no;y.classList.toggle('danger',!!danger);
+  openSheet('decisionSheet');
+ });
 }
+function settleDecision(value){closeSheets();const r=decisionResolver;decisionResolver=null;if(r)r(!!value);}
+$('#decisionYes')?.addEventListener('click',()=>settleDecision(true));
+$('#decisionNo')?.addEventListener('click',()=>settleDecision(false));
+$('#decisionClose')?.addEventListener('click',()=>settleDecision(false));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&decisionResolver)settleDecision(false);});
+window.kraveConfirmDecision=kraveConfirmDecision;
+let accountsLoading=false,accountsSignature='',accountsCycle=0;
+const accountsExpanded=new Set();
+function orderStatusLabel(o){
+ const raw=String(o.providerStatus||o.status||'').toLowerCase();
+ if(/completed/.test(raw))return['✅ Completado','done'];
+ if(/partial/.test(raw))return['🟡 Parcial','warn'];
+ if(/cancel|refund|reject/.test(raw))return['❌ Cancelado / regresado','bad'];
+ if(/progress|processing|in progress/.test(raw))return['🔵 En proceso','live'];
+ if(/pending|sent/.test(raw)||o.providerOrder)return['🟠 Pendiente','warn'];
+ if(/receipt/.test(raw)||o.paymentStatus==='receipt_uploaded')return['🧾 Comprobante recibido','warn'];
+ if(/await|pending_payment|esperando/.test(raw)||o.paymentStatus==='pending')return['⏳ Esperando pago','warn'];
+ return['📦 '+(o.status||'Registrado'),'live'];
+}
+function accountOrderCard(o){
+ const[st,cls]=orderStatusLabel(o),pct=o.percent;
+ return `<article class="krave-account-order">
+  <div class="krave-account-order-top"><span class="krave-order-status ${cls}">${escHtml(st)}</span><small>${escHtml(fmtDateTime(o.createdAt))}</small></div>
+  <b>${escHtml(String(o.serviceName||'Servicio KraveAI').replace(/\bSMM\w*\b/gi,'KraveAI'))}</b>
+  <div class="krave-account-order-grid"><span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span><span><small>Entregado</small><b>${o.delivered==null?'—':Number(o.delivered).toLocaleString('es-MX')}</b></span><span><small>Faltan</small><b>${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</b></span><span><small>Coins</small><b>🪙 ${fmtCoins(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*10)}</b></span></div>
+  ${pct!=null?`<div class="krave-order-progress"><i style="width:${Math.max(0,Math.min(100,pct))}%"></i></div><small>${pct}% entregado</small>`:''}
+  <p>${o.link?`<a href="${escHtml(o.link)}" target="_blank" rel="noopener">${escHtml(o.link)}</a><br>`:''}${o.providerOrder?`Pedido KraveAI #${escHtml(o.providerOrder)} · `:''}Servicio #${escHtml(o.service||'—')} · Última consulta ${escHtml(fmtDateTime(o.lastCheckedAt||o.updatedAt))}${o.coinsRefunded?`<br>Regresados: 🪙 ${fmtCoins(o.coinsRefunded)} coins`:''}${o.lastError?`<br><span class="krave-order-error">⚠️ ${escHtml(String(o.lastError).replace(/\bSMM\w*\b/gi,'KraveAI'))}</span>`:''}</p>
+  ${o.providerOrder?`<button type="button" class="krave-mini-btn" data-account-order-refresh="${escHtml(o.id)}">↻ Consultar</button>`:''}
+ </article>`;
+}
+async function refreshAccountsPanel(opts={}){
+ const token=sessionStorage.getItem('krave_admin')||'',box=$('#adminAccountsPanel');
+ if(!box)return;
+ if(!token){box.innerHTML='<div class="svc">Entra como Admin para ver Cuentas.</div>';return;}
+ if(accountsLoading)return;
+ accountsLoading=true;
+ const refreshBtn=$('#accountsRefresh');if(refreshBtn)refreshBtn.disabled=true;
+ const scrollY=window.scrollY;
+ const coinInputs={};box.querySelectorAll('[data-coin-input]').forEach(i=>{if(i.value)coinInputs[i.dataset.coinInput]=i.value;});
+ try{
+  const refreshOrders=opts.refreshOrders!=null?!!opts.refreshOrders:(accountsCycle%3===0);accountsCycle++;
+  const[usersData,rechargeData,ordersData]=await Promise.all([
+   adminApi('admin-list-users',token),
+   adminApi('recharges',token).catch(()=>({recharges:[]})),
+   adminApi('orders',token,{refresh:refreshOrders}).catch(()=>({orders:[]}))
+  ]);
+  const users=usersData.users||[],recharges=rechargeData.recharges||[],orders=ordersData.orders||[];
+  const signature=JSON.stringify({users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
+  const liveLabel=$('#accountsLiveAt');
+  if(opts.silent&&signature===accountsSignature&&liveLabel){liveLabel.textContent='En vivo · actualizado '+fmtDateTime(new Date().toISOString());return;}
+  accountsSignature=signature;
+  const byUser=new Map(users.map(u=>[u.username,u]));
+  const pending=recharges.filter(r=>['pending','receipt_uploaded'].includes(r.status)).sort((a,b)=>((b.status==='receipt_uploaded')-(a.status==='receipt_uploaded'))||String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+  const decided=recharges.filter(r=>['approved','rejected'].includes(r.status)).sort((a,b)=>String(b.approvedAt||b.rejectedAt||b.createdAt||'').localeCompare(String(a.approvedAt||a.rejectedAt||a.createdAt||'')));
+  const ordersByUser=new Map();orders.forEach(o=>{const k=o.username||'Admin';if(!ordersByUser.has(k))ordersByUser.set(k,[]);ordersByUser.get(k).push(o);});
+  const pendingCoins=pending.reduce((a,r)=>a+Number(r.coinsToCredit||r.coins||0),0);
+  const dueText=r=>r.amountDue!=null?Number(r.amountDue).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:4})+' '+(r.currencyDue||'MXN'):'$'+Number(r.amountMXN||0).toFixed(2)+' MXN';
+  const pendingHtml=pending.length?pending.map(r=>{
+   const u=byUser.get(r.username),current=Number(r.accountCoins??u?.coins??0),coins=Number(r.coinsToCredit||r.coins||0),after=Number(r.balanceAfterCoins??(current+coins));
+   return `<article class="krave-pending-payment ${r.status==='receipt_uploaded'?'has-receipt':''}">
+    <div class="krave-pending-top"><span>${r.status==='receipt_uploaded'?'🧾 Comprobante recibido':'⏳ Código generado · esperando pago'}</span><small>${escHtml(fmtDateTime(r.createdAt))}</small></div>
+    <h3>${escHtml(r.accountName||u?.name||r.username)} <small>@${escHtml(r.username)}</small></h3>
+    <div class="krave-payment-code">${escHtml(r.code)}</div>
+    <p><b>Método:</b> ${escHtml(r.methodLabel||r.method||'Pago')}<br><b>Debe haber pagado:</b> ${escHtml(dueText(r))}${r.currencyDue==='USDT'?' (= $'+Number(r.amountMXN||0).toFixed(2)+' MXN)':''}<br><b>Le corresponden:</b> <span class="krave-coins-big">🪙 ${fmtCoins(coins)} coins</span><br><b>Saldo:</b> ${fmtCoins(current)} → <b>${fmtCoins(after)} coins</b></p>
+    ${r.receipt?.dataUrl?`<a class="krave-mini-btn" target="_blank" rel="noopener" href="${escHtml(r.receipt.dataUrl)}">Ver comprobante</a>`:'<p class="krave-payment-warning">Sin comprobante en la app. Confirma primero que el pago llegó a tu Binance/banco con este código.</p>'}
+    <div class="krave-yesno"><button type="button" class="krave-no-btn" data-recharge-no="${escHtml(r.code)}">No</button><button type="button" class="krave-yes-btn" data-recharge-yes="${escHtml(r.code)}">Sí, acreditar</button></div>
+   </article>`;}).join(''):'<div class="krave-empty">No hay pagos por código esperando tu decisión.</div>';
+  const userCard=(u,isAdmin=false)=>{
+   const list=ordersByUser.get(u.username)||[],expanded=accountsExpanded.has(u.username),visible=expanded?list:list.slice(0,3);
+   const active=list.filter(o=>o.providerOrder&&!/completed|cancel|refund/i.test(o.providerStatus||o.status||'')).length;
+   const spent=list.reduce((a,o)=>a+Number(o.coinsCharged||o.amountCoins||0)-Number(o.coinsRefunded||0),0);
+   return `<article class="krave-client-account">
+    <div class="krave-client-head"><span><b>${escHtml(u.name||u.username)}</b><small>@${escHtml(u.username)} · ${isAdmin?'Admin':(u.active?'Activa':'Desactivada')}</small></span>${isAdmin?'':`<span class="krave-client-balance"><small>Saldo</small><b>🪙 ${fmtCoins(u.coins)} coins</b></span>`}</div>
+    ${isAdmin?'':`<div class="krave-manual-coins"><input class="input" type="number" step="1" inputmode="numeric" placeholder="Coins a sumar o restar" data-coin-input="${escHtml(u.username)}" value="${escHtml(coinInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-apply-coins="${escHtml(u.username)}">Aplicar</button></div>
+    <div class="krave-client-actions"><button type="button" data-user-toggle="${escHtml(u.username)}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-reset="${escHtml(u.username)}">Clave</button><button type="button" data-user-delete="${escHtml(u.username)}">Borrar</button></div>`}
+    <div class="krave-client-orders-head"><span><b>📦 Pedidos de ${escHtml(u.name||u.username)}</b><small>${list.length} en historial · ${active} activo(s) · 🪙 ${fmtCoins(spent)} coins usados</small></span></div>
+    ${list.length?visible.map(accountOrderCard).join(''):'<div class="krave-empty">Todavía no tiene pedidos.</div>'}
+    ${list.length>3?`<button type="button" class="krave-history-toggle" data-history-toggle="${escHtml(u.username)}" aria-expanded="${expanded}">${expanded?'Ocultar historial':'Ver más historial ('+(list.length-3)+' más)'}</button>`:''}
+   </article>`;
+  };
+  const adminOrders=ordersByUser.get('Admin')||[];
+  box.innerHTML=`
+   <div class="krave-live-bar"><span class="krave-live-dot"></span><b>En vivo</b><small id="accountsLiveAt">Actualizado ${escHtml(fmtDateTime(new Date().toISOString()))} · pedidos, coins y pagos se actualizan solos</small></div>
+   <div class="krave-accounts-summary"><span><small>Clientes</small><b>${users.length}</b></span><span><small>Pagos por decidir</small><b>${pending.length}</b></span><span><small>Coins por acreditar</small><b>🪙 ${fmtCoins(pendingCoins)}</b></span><span><small>Pedidos</small><b>${orders.length}</b></span></div>
+   <section class="krave-accounts-section"><h2>🧾 Pagos por código</h2><p class="krave-section-note">Aquí aparece el cliente, el código y los coins que le corresponden. Nada se acredita hasta que confirmes Sí.</p>${pendingHtml}
+   ${decided.length?`<details class="krave-decided"><summary>Ver pagos ya decididos (${decided.length})</summary>${decided.slice(0,10).map(r=>`<div class="krave-decided-row"><span><b>${escHtml(r.code)}</b><small>${escHtml(r.accountName||r.username)} · @${escHtml(r.username)}</small></span><b>${r.status==='approved'?'✅ 🪙 '+fmtCoins(r.coinsCredited||r.coins)+' coins':'❌ Rechazado'}</b></div>`).join('')}</details>`:''}</section>
+   <section class="krave-accounts-section"><h2>👥 Clientes y sus pedidos</h2>
+    <div class="krave-create-client"><b>Crear cliente</b><div><input class="input" id="newUserName" placeholder="Nombre" autocomplete="off"><input class="input" id="newUsername" placeholder="usuario" autocapitalize="none" autocomplete="off"><input class="input" id="newUserPassword" type="text" placeholder="Contraseña (mín. 6)" autocomplete="off"><button class="krave-yes-btn" id="createUserBtn" type="button">Crear cuenta</button></div></div>
+    ${users.length?users.map(u=>userCard(u)).join(''):'<div class="krave-empty">Aún no hay clientes creados.</div>'}
+    ${adminOrders.length?userCard({username:'Admin',name:'Admin',active:true,coins:0},true):''}
+   </section>`;
+  const rechargeByCode=new Map(pending.map(r=>[r.code,r]));
+  box.querySelectorAll('[data-recharge-yes]').forEach(b=>b.onclick=async()=>{
+   const r=rechargeByCode.get(b.dataset.rechargeYes);if(!r)return;
+   const u=byUser.get(r.username),current=Number(r.accountCoins??u?.coins??0),coins=Number(r.coinsToCredit||r.coins||0),after=Number(r.balanceAfterCoins??(current+coins));
+   const ok=await kraveConfirmDecision({title:'¿Sí llegó este pago?',body:`Cliente: <b>${escHtml(r.accountName||u?.name||r.username)} (@${escHtml(r.username)})</b><br>Código: <b>${escHtml(r.code)}</b><br>Pago: <b>${escHtml(dueText(r))}</b> por ${escHtml(r.methodLabel||r.method||'pago')}<br><br>Le corresponden <b>🪙 ${fmtCoins(coins)} coins</b>.<br>Su saldo pasará de <b>${fmtCoins(current)}</b> a <b>${fmtCoins(after)} coins</b>.`,yes:'Sí, acreditar coins',no:'No, volver'});
+   if(!ok)return;
+   b.disabled=true;try{const d=await adminApi('approve-recharge',token,{code:r.code,confirm:true});showToast('✅ 🪙 '+fmtCoins(coins)+' coins acreditados a @'+r.username+' · Saldo '+fmtCoins(d.wallet.coins));accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
+  });
+  box.querySelectorAll('[data-recharge-no]').forEach(b=>b.onclick=async()=>{
+   const r=rechargeByCode.get(b.dataset.rechargeNo);if(!r)return;
+   const ok=await kraveConfirmDecision({title:'¿No llegó este pago?',body:`Se rechazará el código <b>${escHtml(r.code)}</b> de <b>${escHtml(r.accountName||r.username)} (@${escHtml(r.username)})</b> y <b>no</b> se acreditarán los 🪙 ${fmtCoins(r.coinsToCredit||r.coins)} coins.`,yes:'Sí, rechazar',no:'No, volver',danger:true});
+   if(!ok)return;
+   b.disabled=true;try{await adminApi('reject-recharge',token,{code:r.code,confirm:true});showToast('❌ Pago rechazado · no se acreditaron coins');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
+  });
+  box.querySelectorAll('[data-user-apply-coins]').forEach(b=>b.onclick=async()=>{
+   const username=b.dataset.userApplyCoins,u=byUser.get(username),input=box.querySelector(`[data-coin-input="${CSS.escape(username)}"]`),coins=Math.round(Number(input?.value||0));
+   if(!coins){showToast('Escribe cuántos coins sumar o restar');input?.focus();return;}
+   const current=Number(u?.coins||0),after=current+coins;
+   if(after<0){showToast('❌ El saldo no puede quedar negativo');return;}
+   const ok=await kraveConfirmDecision({title:coins>0?'¿Sumar coins?':'¿Restar coins?',body:`Cliente: <b>${escHtml(u?.name||username)} (@${escHtml(username)})</b><br>${coins>0?'Sumar':'Restar'}: <b>🪙 ${fmtCoins(Math.abs(coins))} coins</b><br>Saldo: <b>${fmtCoins(current)} → ${fmtCoins(after)} coins</b>`,yes:coins>0?'Sí, sumar':'Sí, restar',no:'No, volver',danger:coins<0});
+   if(!ok)return;
+   b.disabled=true;try{const d=await adminApi('admin-adjust-coins',token,{username,coins,confirm:true,note:'Ajuste Admin desde Cuentas'});showToast('🪙 Saldo @'+username+': '+fmtCoins(d.wallet.coins)+' coins');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
+  });
+  box.querySelectorAll('[data-history-toggle]').forEach(b=>b.onclick=()=>{const u=b.dataset.historyToggle;accountsExpanded.has(u)?accountsExpanded.delete(u):accountsExpanded.add(u);accountsSignature='';refreshAccountsPanel({refreshOrders:false,silent:true});});
+  box.querySelectorAll('[data-account-order-refresh]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando…';try{await adminApi('order-status',token,{id:b.dataset.accountOrderRefresh});accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar';}});
+  box.querySelectorAll('[data-user-toggle]').forEach(b=>b.onclick=async()=>{await adminApi('admin-update-user',token,{username:b.dataset.userToggle,active:b.dataset.active==='1'});accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
+  box.querySelectorAll('[data-user-reset]').forEach(b=>b.onclick=async()=>{const password=prompt('Nueva contraseña para @'+b.dataset.userReset+' (mínimo 6)');if(!password)return;try{await adminApi('admin-update-user',token,{username:b.dataset.userReset,password});showToast('🔐 Contraseña actualizada');}catch(e){showToast('❌ '+e.message);}});
+  box.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{const ok=await kraveConfirmDecision({title:'¿Borrar esta cuenta?',body:'Se borrará <b>@'+escHtml(b.dataset.userDelete)+'</b>.',yes:'Sí, borrar',no:'No, volver',danger:true});if(!ok)return;await adminApi('admin-update-user',token,{username:b.dataset.userDelete,delete:true});accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
+  const createBtn=$('#createUserBtn');
+  if(createBtn)createBtn.onclick=async()=>{createBtn.disabled=true;try{const d=await adminApi('admin-create-user',token,{name:$('#newUserName').value,username:$('#newUsername').value,password:$('#newUserPassword').value});showToast('✅ Cuenta creada: @'+d.user.username);accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);createBtn.disabled=false;}};
+  if(opts.silent)window.scrollTo(0,scrollY);
+ }catch(e){
+  if(!opts.silent)box.innerHTML='<div class="svc">No se pudo cargar Cuentas. <button class="btn" type="button" onclick="window.kraveOpenAccountsPanel()">Reintentar</button><br><small>'+escHtml(e.message)+'</small></div>';
+ }finally{accountsLoading=false;if(refreshBtn)refreshBtn.disabled=false;}
+}
+function openAccountsPanel(navigate=false){
+ if(!sessionStorage.getItem('krave_admin')){if(typeof showToast==='function')showToast('Solo Admin');return;}
+ const view=$('#view-accounts');
+ if(navigate&&view&&!view.classList.contains('active')&&typeof showView==='function'){showView('accounts');return;}
+ refreshAccountsPanel({refreshOrders:true});
+}
+window.kraveOpenAccountsPanel=openAccountsPanel;
+window.kraveRefreshAccountsPanel=refreshAccountsPanel;
+$('#accountsRefresh')?.addEventListener('click',()=>refreshAccountsPanel({refreshOrders:true}));
+setInterval(()=>{
+ const view=$('#view-accounts');
+ if(document.hidden||!view?.classList.contains('active')||!sessionStorage.getItem('krave_admin'))return;
+ if($('#decisionSheet')?.classList.contains('open'))return;
+ const active=document.activeElement;
+ if(active&&view.contains(active)&&['INPUT','TEXTAREA','SELECT'].includes(active.tagName))return;
+ if([...view.querySelectorAll('input')].some(i=>i.value))return;
+ refreshAccountsPanel({silent:true});
+},12000);
+async function refreshUsers(){return refreshAccountsPanel({silent:true,refreshOrders:false});}
 function refreshAdminUI(){
   const token=sessionStorage.getItem('krave_admin')||'';
   const m=$('#metricAdmin'); if(m)m.textContent=token?'Activo ✓':'—';
   if(token){adminApi('pricing-config',token).then(c=>{if($('#priceAnchor'))$('#priceAnchor').value=c.anchorMXN;if($('#priceFx'))$('#priceFx').value=c.fxMXN;if($('#priceMargin'))$('#priceMargin').value=c.minMargin;}).catch(()=>{});adminApi('balance',token).then(d=>{$('#adminBalance').textContent='$'+Number(d.balance).toFixed(2)+' '+(d.currency||'USD');})
-    .catch(()=>{$('#adminBalance').textContent='Revisar conexión';});refreshUsers();}
+    .catch(()=>{$('#adminBalance').textContent='Revisar conexión';});}
 }
 $('#adminPrices').addEventListener('click',()=>{closeSheets();if(window.openSmmCatalog)window.openSmmCatalog(null,'');});
 $('#adminClients')?.addEventListener('click',()=>{closeSheets();if(typeof showView==='function')showView('clients');});
@@ -378,11 +530,6 @@ $('#priceCfgSave')?.addEventListener('click',async()=>{
    if(typeof showToast==='function')showToast('💰 Precios automáticos guardados');}
   catch(e){if(typeof showToast==='function')showToast('❌ '+e.message);}
 });
-$('#createUserBtn')?.addEventListener('click',async()=>{
-  const token=sessionStorage.getItem('krave_admin')||'';
-  try{const d=await adminApi('admin-create-user',token,{name:$('#newUserName').value,username:$('#newUsername').value,password:$('#newUserPassword').value});
-   showToast('✅ Cuenta creada: @'+d.user.username);$('#newUserName').value='';$('#newUsername').value='';$('#newUserPassword').value='';refreshUsers();}
-  catch(e){showToast('❌ '+e.message);}
-});
+$('#adminAccountsOpen')?.addEventListener('click',()=>{closeSheets();openAccountsPanel(true);});
 refreshAdminUI();refreshAccessUI();
 })();

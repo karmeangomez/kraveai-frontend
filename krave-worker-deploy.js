@@ -572,10 +572,11 @@ async function walletMove(env,username,amountCents,type,note,ref){
 function rechargeCode(coins){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(6);crypto.getRandomValues(b);return `KRAVE-${Math.round(Number(coins)||0)}-${[...b].map(x=>a[x%a.length]).join('')}`;}
 async function getRecharge(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('recharge:'+code,'json').catch(()=>null):null;}
 async function saveRecharge(env,r){await env.KRAVE_SMM.put('recharge:'+r.code,JSON.stringify(r),{expirationTtl:60*60*24*180});const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];if(!idx.includes(r.code)){idx.unshift(r.code);await env.KRAVE_SMM.put('recharge-index',JSON.stringify(idx.slice(0,300)));}return r;}
+function correspondingCoins(r){return r.status==='approved'&&r.coinsCredited!=null?(r.coinScaleVersion===COIN_SCALE_VERSION?Number(r.coinsCredited):mxnToCoins(r.approvedMXN||r.coinsCredited)):mxnToCoins(r.amountMXN||coinsToMXN(r.coins||0));}
 function publicRecharge(r,admin=false){
  const{receipt,...rest}=r;const out={...rest,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};
  /* Recargas v1: el depósito MXN es el mismo, los coins se muestran x10. */
- out.coins=mxnToCoins(r.approvedMXN||r.amountMXN||coinsToMXN(r.coins||0));
+ out.coins=correspondingCoins(r);out.coinsToCredit=correspondingCoins(r);out.needsDecision=['pending','receipt_uploaded'].includes(r.status);
  if(r.coinsCredited!=null)out.coinsCredited=r.coinScaleVersion===COIN_SCALE_VERSION?r.coinsCredited:mxnToCoins(r.approvedMXN||r.coinsCredited);
  out.coinsPerMXN=COINS_PER_MXN;
  if(!admin){delete out.amountMXN;delete out.approvedMXN;} /* cliente solo coins */
@@ -661,7 +662,7 @@ export default {
           const username=admin&&input.username?normUsername(input.username):account.username;
           if(username==='Admin')return json(env,req,200,{ok:true,wallet:{username:'Admin',coins:null,coinsPerMXN:COINS_PER_MXN,transactions:[]},bank:await paymentConfig(env),recharges:[]});
           const [w,rs,bank]=await Promise.all([getWallet(env,username),listRecharges(env,username),paymentConfig(env)]);await cleanupRecharges(env,rs,bank);
-          return json(env,req,200,{ok:true,wallet:publicWallet(w,admin),bank,bankConfigured:Object.keys(RECHARGE_METHODS).some(m=>methodConfigured(bank,m)),methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),recharges:(admin?rs.filter(r=>r.status!=='cancelled').slice(0,30):visibleClientRecharges(rs,bank)).map(r=>publicRecharge(r,admin))});
+          return json(env,req,200,{ok:true,wallet:publicWallet(w,admin),bank,bankConfigured:Object.keys(RECHARGE_METHODS).some(m=>methodConfigured(bank,m)),methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),recharges:(admin?rs.filter(r=>r.status!=='cancelled').slice(0,30):visibleClientRecharges(rs,bank)).map(r=>{const out=publicRecharge(r,admin);if(admin&&r.username===username){out.accountCoins=centsCoins(w.balanceCents);out.balanceAfterCoins=out.accountCoins+out.coinsToCredit;}return out;})});
         }
         if(action==='create-recharge'){
           if(admin)return json(env,req,400,{error:'Admin no recarga coins: entra como cliente'});
@@ -693,11 +694,16 @@ export default {
         if(action==='recharges'){
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
           const rs=await listRecharges(env,admin?null:account.username),bank=await paymentConfig(env);await cleanupRecharges(env,rs,bank);
-          return json(env,req,200,{ok:true,recharges:(admin?rs.filter(r=>r.status!=='cancelled').slice(0,100):visibleClientRecharges(rs,bank)).map(r=>publicRecharge(r,admin)),bank,pendingReceipts:admin?rs.filter(r=>r.status==='receipt_uploaded').length:0});
+          const visible=admin?rs.filter(r=>r.status!=='cancelled').slice(0,100):visibleClientRecharges(rs,bank);
+          const balances=new Map();
+          if(admin)for(const name of [...new Set(visible.map(r=>r.username).filter(Boolean))])balances.set(name,centsCoins((await getWallet(env,name)).balanceCents));
+          const pending=rs.filter(r=>['pending','receipt_uploaded'].includes(r.status));
+          return json(env,req,200,{ok:true,recharges:visible.map(r=>{const out=publicRecharge(r,admin);if(admin){out.accountCoins=balances.get(r.username)??0;out.balanceAfterCoins=out.accountCoins+out.coinsToCredit;}return out;}),bank,pendingReceipts:admin?rs.filter(r=>r.status==='receipt_uploaded').length:0,pendingRecharges:admin?pending.length:0,pendingCoins:admin?pending.reduce((a,r)=>a+correspondingCoins(r),0):0});
         }
         if(action==='approve-recharge'||action==='reject-recharge'){
           if(!admin)return json(env,req,401,{error:'Admin requerido'});
           const r=await getRecharge(env,String(input.code||'').toUpperCase());if(!r)return json(env,req,404,{error:'Recarga no encontrada'});
+          if(input.confirm!==true)return json(env,req,400,{error:'Confirma Sí o No antes de decidir este pago'});
           if(action==='reject-recharge'){
             if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
             if(r.status==='cancelled'||r.status==='rejected')return json(env,req,200,{ok:true,duplicate:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
@@ -706,14 +712,15 @@ export default {
           }
           if(r.status==='approved')return json(env,req,200,{ok:true,duplicate:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
           if(r.status==='cancelled'||r.status==='rejected')return json(env,req,409,{error:'Esta recarga ya no está activa'});
-          const approvedMXN=Math.round(Number(input.amountMXN||r.amountMXN)*100)/100;
-          if(!(approvedMXN>0)||approvedMXN>100000)return json(env,req,400,{error:'Monto aprobado inválido'});
-          const moved=await walletMove(env,r.username,coinCents(mxnToCoins(approvedMXN)),'recharge',`Recarga aprobada ${r.code}`,'recharge:'+r.code);
-          r.status='approved';r.approvedMXN=approvedMXN;r.coins=mxnToCoins(approvedMXN);r.coinsCredited=mxnToCoins(approvedMXN);r.coinScaleVersion=COIN_SCALE_VERSION;r.approvedAt=new Date().toISOString();r.approvedBy='Admin';await saveRecharge(env,r);
+          const coins=correspondingCoins(r),approvedMXN=Math.round(Number(r.amountMXN||coinsToMXN(coins))*100)/100;
+          if(!(coins>0)||coins>1000000)return json(env,req,400,{error:'Coins de la recarga inválidos'});
+          const moved=await walletMove(env,r.username,coinCents(coins),'recharge',`Recarga aprobada ${r.code}`,'recharge:'+r.code);
+          r.status='approved';r.approvedMXN=approvedMXN;r.coins=coins;r.coinsCredited=coins;r.coinScaleVersion=COIN_SCALE_VERSION;r.approvedAt=new Date().toISOString();r.approvedBy='Admin';r.confirmedByAdmin=true;await saveRecharge(env,r);
           return json(env,req,200,{ok:true,recharge:publicRecharge(r,true),wallet:publicWallet(moved.wallet,true)});
         }
         if(action==='admin-adjust-coins'){
           if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          if(input.confirm!==true)return json(env,req,400,{error:'Confirma Sí antes de ajustar coins'});
           const username=normUsername(input.username);const u=await getUser(env,username);if(!u)return json(env,req,404,{error:'Usuario no existe'});
           const coins=Math.round(Number(input.coins||0)*100)/100;if(!coins||Math.abs(coins)>1000000)return json(env,req,400,{error:'Cantidad de coins inválida'});
           const moved=await walletMove(env,username,coinCents(coins),'admin_adjust',String(input.note||'Ajuste Admin').slice(0,160),null);
@@ -788,7 +795,7 @@ export default {
           return json(env,req,200,{ok:true,order:publicOrder(o,admin),checkedAt:new Date().toISOString()});
         }
         if(input.refresh!==false){
-          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')).slice(0,30);
+          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>15000)).slice(0,30);
           for(let i=0;i<active.length;i+=5)await Promise.all(active.slice(i,i+5).map(o=>refreshOrder(env,o)));
           list=await listOrders(env);if(!admin)list=list.filter(o=>o.username===account.username);
         }

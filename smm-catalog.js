@@ -325,7 +325,8 @@ async function openOrders(refresh=true){
  state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
  if(typeof showView==='function')showView('orders');
  const box=document.getElementById('ordersResults');if(!box)return;
- box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">${'Cargando tu seguimiento KraveAI…'}</div></section>`;
+ const scrollY=window.scrollY,hadOrders=!!box.querySelector('.smm-order-card');
+ if(!hadOrders)box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">${'Cargando tu seguimiento KraveAI…'}</div></section>`;
  try{
   const d=await api('orders',{refresh},30000);
   const list=d.orders||[];
@@ -355,6 +356,7 @@ async function openOrders(refresh=true){
      ${o.providerOrder?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}
     </article>`;}).join(''):'<p class="muted">Aún no hay pedidos. Cuando envíes uno aparecerá aquí con su seguimiento.</p>'}
   </section>`;
+  if(hadOrders)window.scrollTo(0,scrollY);
   document.getElementById('ordersRefresh').onclick=()=>openOrders(true);
   box.querySelectorAll('.smm-order-refresh').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando KraveAI…';try{await api('order-status',{id:b.dataset.order},30000);openOrders(false);}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar este pedido';}});
  }catch(e){
@@ -362,7 +364,7 @@ async function openOrders(refresh=true){
   document.getElementById('ordersRetry').onclick=()=>openOrders(true);
  }
  clearInterval(ordersTimer);
- ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active'))openOrders(true);else clearInterval(ordersTimer);},45000);
+ ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active'))openOrders(true);else clearInterval(ordersTimer);},20000);
 }
 window.openOrders=openOrders;
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-go="orders"]'))setTimeout(()=>openOrders(true),0);});
@@ -395,7 +397,7 @@ async function openWallet(prefill=''){
  state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
  const box=ensureResultsView('Mis coins','Saldo y recarga en coins');
  if(!box)return;
- if(state.admin){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Coins de clientes</b><p>Admin aprueba recargas en 🧾 Pagos y ajusta coins en Cuentas de usuario.</p><button class="btn" id="walletBack">← Volver</button></section>';document.getElementById('walletBack').onclick=()=>showView('home');return;}
+ if(state.admin){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Coins de clientes</b><p>Admin controla clientes, coins, pagos por código y pedidos en Cuentas.</p><button class="btn" id="walletBack">← Volver</button></section>';document.getElementById('walletBack').onclick=()=>showView('home');return;}
  if(!state.user){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Mis coins</b><p>Inicia sesión con tu cuenta para recargar.</p></section>';return;}
  box.innerHTML='<section class="smm-easy smm-one"><div class="muted">Cargando tu saldo…</div></section>';
  try{
@@ -405,7 +407,7 @@ async function openWallet(prefill=''){
   const txLabel={recharge:'Recarga aprobada',order:'Pedido',refund:'Reembolso',admin_adjust:'Ajuste Admin'};
   box.innerHTML=`<section class="smm-easy smm-one smm-wallet">
    <button class="btn" id="walletBack">← Volver</button>
-   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b>${coinsFmt(d.wallet.coins)} coins</b></div></div>
+   <div class="smm-wallet-hero"><span>🪙</span><div><small>Saldo Krave Coins</small><b id="walletBalanceCoins">${coinsFmt(d.wallet.coins)} coins</b></div></div>
    <b>Recargar coins</b><p class="muted">Elige método y coins, paga el monto exacto, sube tu comprobante y Admin aprueba tus coins.</p>
    <label class="smm-field"><span>Método de pago</span><select class="input" id="rechargeMethod">${configuredMethods.length?configuredMethods.map(([v,l])=>`<option value="${v}">${l}</option>`).join(''):'<option value="">Sin métodos disponibles</option>'}</select></label>
    <div class="smm-payment" id="rechargeDest"></div>
@@ -451,6 +453,23 @@ async function openWallet(prefill=''){
  }catch(e){box.innerHTML=`<section class="smm-easy smm-one"><b>🪙 Mis coins</b><p>${esc(e.message)}</p><button class="btn primary" id="walletRetry">Reintentar</button></section>`;document.getElementById('walletRetry').onclick=()=>openWallet(prefill);}
 }
 window.openWallet=openWallet;
+let walletLiveBusy=false,walletLiveSignature='';
+setInterval(async()=>{
+ if(document.hidden||walletLiveBusy||sessionStorage.getItem('krave_admin')||!localStorage.getItem('krave_user_session'))return;
+ const box=document.getElementById('smmResults'),balance=document.getElementById('walletBalanceCoins');
+ if(!box||!balance||!document.getElementById('view-network')?.classList.contains('active'))return;
+ if(box.contains(document.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;
+ if([...box.querySelectorAll('.recharge-file')].some(i=>i.files?.length))return;
+ walletLiveBusy=true;
+ try{
+  const d=await api('wallet',{},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);
+  balance.textContent=coinsFmt(d.wallet.coins)+' coins';
+  const signature=JSON.stringify({coins:d.wallet.coins,tx:(d.wallet.transactions||[]).slice(0,3),r:(d.recharges||[]).map(r=>[r.code,r.status,r.coins])});
+  const generated=document.getElementById('rechargeBox')?.textContent.trim();
+  if(walletLiveSignature&&signature!==walletLiveSignature&&!generated)openWallet(document.getElementById('rechargeAmount')?.value||'');
+  walletLiveSignature=signature;
+ }catch(e){}finally{walletLiveBusy=false;}
+},12000);
 
 async function openPayments(){
  state.admin=sessionStorage.getItem('krave_admin')||state.admin;
@@ -463,7 +482,8 @@ async function openPayments(){
   [cfg,d,rd]=await Promise.all([api('payment-config',{},20000),api('payments',{includeReceipt:true},20000),api('recharges',{},20000).catch(()=>({recharges:[]}))]);
  }catch(e){
   box.innerHTML=`<section class="smm-easy smm-one"><button class="btn" id="payBack">← Volver</button><b>🧾 Pagos / Métodos de recarga</b><p>${esc(e.message)}</p><button class="btn primary" id="payRetry" type="button">Reintentar</button></section>`;
-  document.getElementById('payBack').onclick=()=>showView('home');
+  box.querySelectorAll('.smm-payform input').forEach(i=>i.addEventListener('input',()=>{box.dataset.payDirty='1';}));
+ document.getElementById('payBack').onclick=()=>showView('home');
   document.getElementById('payRetry').onclick=()=>openPayments();
   return;
  }
@@ -476,8 +496,9 @@ async function openPayments(){
  document.getElementById('paySave').onclick=async e=>{e.target.disabled=true;try{const saved=bankCfg(await api('set-payment-config',{bank:payBank.value,holder:payHolder.value,clabe:payClabe.value,account:payAccount.value,cardLink:payCardLink.value,card:payCardLink.value,binancePayId:payBinance.value.trim(),binanceId:payBinance.value.trim(),usdtAddress:payUsdt.value,usdtNetwork:payUsdtNet.value,usdtRateMXN:Number(payUsdtRate.value),usdtRate:Number(payUsdtRate.value)}));payBank.value=saved.bank||'';payHolder.value=saved.holder||'';payClabe.value=saved.clabe||'';payAccount.value=saved.account||'';payCardLink.value=saved.cardLink||'';payBinance.value=saved.binancePayId||'';payUsdt.value=saved.usdtAddress||'';payUsdtNet.value=saved.usdtNetwork||'';payUsdtRate.value=saved.usdtRateMXN||19;showToast('💳 Métodos guardados');openPayments();}catch(err){showToast('❌ '+err.message);e.target.disabled=false;}};
  box.querySelectorAll('.pay-confirm').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('confirm-payment',{code:b.dataset.code,createOrder:true});showToast('✅ Pago registrado · Pedido #'+r.payment.order);openPayments();}catch(e){showToast('❌ '+e.message);b.disabled=false;}});
  box.querySelectorAll('.pay-reject').forEach(b=>b.onclick=async()=>{await api('reject-payment',{code:b.dataset.code});openPayments();});
- box.querySelectorAll('.recharge-approve').forEach(b=>b.onclick=async()=>{const amount=prompt('Equivalente recibido en MXN (se acreditan x10 coins). Si pagó USDT/Binance, confirma el equivalente en pesos.',b.dataset.amount);if(amount==null)return;b.disabled=true;try{const r=await api('approve-recharge',{code:b.dataset.code,amountMXN:Number(amount)});showToast('🪙 Coins acreditados · Saldo '+coinsFmt(r.wallet.coins));openPayments();}catch(e){showToast('❌ '+e.message);b.disabled=false;}});
- box.querySelectorAll('.recharge-reject').forEach(b=>b.onclick=async()=>{if(!confirm('¿Rechazar esta recarga?'))return;await api('reject-recharge',{code:b.dataset.code});openPayments();});
+ const rechargeByCode=new Map((rd.recharges||[]).map(r=>[r.code,r]));
+ box.querySelectorAll('.recharge-approve').forEach(b=>b.onclick=async()=>{const r=rechargeByCode.get(b.dataset.code)||{};const coins=Number(r.coinsToCredit||r.coins||0),current=Number(r.accountCoins||0),after=Number(r.balanceAfterCoins??(current+coins));const body=`Cliente: <b>${esc(r.accountName||r.username||'')} (@${esc(r.username||'')})</b><br>Código: <b>${esc(r.code||b.dataset.code)}</b><br>Le corresponden <b>🪙 ${coinsFmt(coins)} coins</b>.<br>Saldo: <b>${coinsFmt(current)} → ${coinsFmt(after)} coins</b>`;const ok=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'¿Sí llegó este pago?',body,yes:'Sí, acreditar coins',no:'No, volver'}):confirm('¿Sí llegó este pago y acreditas '+coinsFmt(coins)+' coins?');if(!ok)return;b.disabled=true;try{const d=await api('approve-recharge',{code:b.dataset.code,confirm:true});showToast('✅ 🪙 '+coinsFmt(coins)+' coins acreditados · Saldo '+coinsFmt(d.wallet.coins));openPayments();}catch(e){showToast('❌ '+e.message);b.disabled=false;}});
+ box.querySelectorAll('.recharge-reject').forEach(b=>b.onclick=async()=>{const r=rechargeByCode.get(b.dataset.code)||{};const ok=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'¿No llegó este pago?',body:`Se rechazará <b>${esc(r.code||b.dataset.code)}</b> y no se acreditarán 🪙 ${coinsFmt(r.coinsToCredit||r.coins)} coins.`,yes:'Sí, rechazar',no:'No, volver',danger:true}):confirm('¿Rechazar esta recarga?');if(!ok)return;await api('reject-recharge',{code:b.dataset.code,confirm:true});openPayments();});
 }
 window.openPayments=openPayments;
 async function checkAdminRechargeAlerts(){
@@ -486,15 +507,22 @@ async function checkAdminRechargeAlerts(){
  if(!state.admin){if(bell)bell.title='';return;}
  try{
   const rd=await api('recharges',{},15000);
-  const pending=(rd.recharges||[]).filter(r=>r.status==='receipt_uploaded');
-  if(bell){bell.title=pending.length?pending.length+' comprobante(s) de recarga esperando aprobación':'Sin recargas pendientes';bell.style.cursor='pointer';bell.onclick=()=>openPayments();const dot=bell.querySelector('i');if(dot)dot.style.background=pending.length?'#ff3b30':'#087cff';}
+  const pending=(rd.recharges||[]).filter(r=>['pending','receipt_uploaded'].includes(r.status));
+  if(bell){bell.title=pending.length?pending.length+' pago(s) por código esperando tu Sí/No en Cuentas':'Sin pagos pendientes';bell.style.cursor='pointer';bell.onclick=()=>window.kraveOpenAccountsPanel?window.kraveOpenAccountsPanel(true):openPayments();const dot=bell.querySelector('i');if(dot)dot.style.background=pending.length?'#ff3b30':'#087cff';}
   const seen=new Set(JSON.parse(sessionStorage.getItem('krave_recharge_seen')||'[]'));
   const fresh=pending.filter(r=>!seen.has(r.code));
-  if(fresh.length)showToast('🔔 Nueva recarga por aprobar: '+fresh.map(r=>r.code+' · '+coinsFmt(r.coins)+' coins').join(', '));
+  if(fresh.length)showToast('🔔 Pago por código en Cuentas: '+fresh.map(r=>(r.accountName||r.username)+' · '+r.code+' · 🪙 '+coinsFmt(r.coinsToCredit||r.coins)+' coins').join(', '));
   sessionStorage.setItem('krave_recharge_seen',JSON.stringify(pending.map(r=>r.code)));
  }catch(e){}
 }
-setInterval(checkAdminRechargeAlerts,60000);setTimeout(checkAdminRechargeAlerts,4000);
+setInterval(checkAdminRechargeAlerts,10000);setTimeout(checkAdminRechargeAlerts,2000);
+setInterval(()=>{
+ const box=document.getElementById('smmResults');
+ if(document.hidden||!state.admin||!box||!document.getElementById('paySave')||box.dataset.payDirty)return;
+ if(box.contains(document.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;
+ if(document.getElementById('decisionSheet')?.classList.contains('open'))return;
+ openPayments();
+},15000);
 window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);if(document.getElementById('smmResults'))load();checkAdminRechargeAlerts();};
 window.kraveGroups=async function(){
  state.admin=sessionStorage.getItem('krave_admin')||'';

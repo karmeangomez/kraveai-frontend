@@ -133,9 +133,9 @@ button{font-size:calc(14px * var(--font-scale))}
 .client-card .avatar{width:2.2rem!important;height:2.2rem!important}
 .client-title{font-size:.82rem}.client-sub,.client-meta{font-size:.7rem}
 #clientSearch{margin:.2rem 0 .55rem!important;padding:.6rem .8rem}
-/* Farm y cuentas compactos */
-#view-farm h1,#view-accounts h1,#view-network h1{font-size:1.25rem;margin:.2rem 0}
-#view-farm .sub,#view-accounts .sub,#view-network .sub{font-size:.8rem;margin-bottom:.55rem}
+/* Cuentas compacto */
+#view-accounts h1,#view-network h1{font-size:1.25rem;margin:.2rem 0}
+#view-accounts .sub,#view-network .sub{font-size:.8rem;margin-bottom:.55rem}
 .devices{grid-template-columns:repeat(3,1fr)!important;gap:.5rem!important}
 .device{padding:.5rem!important;border-radius:1rem!important;font-size:.75rem}
 .thumb{aspect-ratio:auto;height:5.2rem;border-radius:.9rem}
@@ -411,7 +411,7 @@ html[data-krave-theme="night"] .krave-sidebar .side-note{background:linear-gradi
 html[data-krave-theme="night"] .krave-user-row{background:rgba(13,32,58,.78)}
 
 /* Cliente: nunca ve otros clientes ni secciones Admin */
-body.krave-client [data-admin-only],body.krave-client #view-clients,body.krave-client #view-farm,body.krave-client #view-accounts,body.krave-client #view-home #recentList,body.krave-client #view-home #summaryFollowers,body.krave-client #addFromHome{display:none!important}
+body.krave-client [data-admin-only],body.krave-client #view-clients,body.krave-client #view-accounts,body.krave-client #view-home #recentList,body.krave-client #view-home #summaryFollowers,body.krave-client #addFromHome{display:none!important}
 body.krave-admin [data-client-only]{display:none!important}
 .nav .item[hidden],.krave-sidebar [hidden]{display:none!important}
 
@@ -460,3 +460,49 @@ html[data-krave-theme="night"] .krave-coin-track{background:rgba(255,255,255,.16
   .krave-masc-perfil-txt{max-width:3.5rem}
 }
 @media(prefers-reduced-motion:reduce){.krave-coin-meter:before,.krave-coin-meter.coin-up,.krave-coin-meter.coin-down{animation:none}.krave-coin-track i{transition:none}}
+
+/* ===== Cuentas Admin en vivo: clientes, coins, pagos Sí/No y pedidos ===== */
+.krave-accounts-head{display:flex;align-items:flex-start;justify-content:space-between;gap:.7rem;margin:.2rem 0 .65rem}
+.krave-accounts-head h1{margin:0;font-size:1.35rem}.krave-accounts-head .sub{font-size:.82rem;color:var(--muted2);font-weight:750}
+.krave-live-bar{display:flex;align-items:center;gap:.45rem;padding:.62rem .75rem;border:1px solid rgba(18,184,134,.35);border-radius:1rem;background:linear-gradient(145deg,rgba(220,255,240,.92),rgba(255,255,255,.82));margin-bottom:.6rem}
+.krave-live-dot{width:.62rem;height:.62rem;border-radius:50%;background:#12b886;box-shadow:0 0 0 .28rem rgba(18,184,134,.16);animation:kraveLivePulse 1.6s infinite}
+@keyframes kraveLivePulse{50%{box-shadow:0 0 0 .48rem rgba(18,184,134,.04)}}
+.krave-live-bar small{color:var(--muted2);font-weight:750}
+.krave-accounts-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:.45rem;margin-bottom:.75rem}
+.krave-accounts-summary span{padding:.62rem .45rem;text-align:center;border:1px solid var(--line2);border-radius:1rem;background:rgba(255,255,255,.78)}
+.krave-accounts-summary small,.krave-accounts-summary b{display:block}.krave-accounts-summary small{font-size:.66rem;color:var(--muted2);font-weight:850}.krave-accounts-summary b{font-size:.98rem;margin-top:.12rem}
+.krave-accounts-section{margin:1rem 0}.krave-accounts-section>h2{font-size:1.08rem;margin:.2rem 0 .35rem}.krave-section-note{color:var(--muted2);font-size:.82rem;font-weight:720;margin:.15rem 0 .65rem}
+.krave-pending-payment,.krave-client-account{border:1px solid var(--line2);border-radius:1.2rem;background:rgba(255,255,255,.86);padding:.8rem;margin:.65rem 0;box-shadow:0 10px 28px rgba(8,80,160,.08)}
+.krave-pending-payment.has-receipt{border-color:rgba(18,184,134,.55);background:linear-gradient(145deg,rgba(232,255,246,.96),rgba(255,255,255,.88))}
+.krave-pending-top,.krave-client-head,.krave-client-orders-head,.krave-account-order-top{display:flex;align-items:flex-start;justify-content:space-between;gap:.65rem}
+.krave-pending-top span{font-weight:950;color:#087cff}.krave-pending-top small,.krave-account-order-top small{color:var(--muted2);font-weight:750;white-space:nowrap}
+.krave-pending-payment h3{margin:.45rem 0 .25rem;font-size:1.05rem}.krave-pending-payment h3 small{color:var(--muted2)}
+.krave-payment-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:950;letter-spacing:.02em;background:#eaf4ff;border:1px dashed #35b6ff;border-radius:.8rem;padding:.55rem;text-align:center;overflow-wrap:anywhere}
+.krave-pending-payment p{line-height:1.5;margin:.65rem 0}.krave-coins-big{color:#b77900;font-size:1.05rem}.krave-payment-warning{color:#b45309;font-weight:800}
+.krave-yesno{display:grid;grid-template-columns:1fr 1.45fr;gap:.55rem;margin-top:.75rem}
+.krave-yes-btn,.krave-no-btn,.krave-mini-btn,.krave-history-toggle{border:0;border-radius:999px;padding:.72rem .9rem;font:inherit;font-weight:950;cursor:pointer}
+.krave-yes-btn{background:linear-gradient(135deg,#12b886,#087cff);color:#fff;box-shadow:0 10px 22px rgba(8,124,255,.22)}
+.krave-no-btn{background:#fff1f2;color:#e11d48;border:1px solid #fecdd3}
+.krave-mini-btn{display:inline-block;background:#eaf4ff;color:#087cff;text-decoration:none;padding:.5rem .75rem}
+.krave-empty{padding:.8rem;border:1px dashed var(--line2);border-radius:1rem;color:var(--muted2);font-weight:750;background:rgba(255,255,255,.55)}
+.krave-decided{margin-top:.65rem;border:1px solid var(--line2);border-radius:1rem;padding:.65rem .8rem;background:rgba(255,255,255,.62)}
+.krave-decided summary{font-weight:950;cursor:pointer}.krave-decided-row{display:flex;justify-content:space-between;gap:.7rem;padding:.55rem 0;border-top:1px solid var(--line2);margin-top:.5rem}.krave-decided-row small{display:block;color:var(--muted2)}
+.krave-create-client{border:1px solid var(--line2);border-radius:1.1rem;padding:.75rem;background:rgba(234,244,255,.72);margin-bottom:.65rem}
+.krave-create-client>div{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;margin-top:.5rem}.krave-create-client .input{padding:.62rem .7rem;min-width:0}
+.krave-client-head b,.krave-client-head small{display:block}.krave-client-head small{color:var(--muted2);font-weight:750}
+.krave-client-balance{text-align:right}.krave-client-balance b{color:#b77900;font-size:1.02rem}
+.krave-manual-coins{display:grid;grid-template-columns:1fr auto;gap:.45rem;margin:.7rem 0}.krave-manual-coins .input{padding:.65rem .75rem;min-width:0}
+.krave-client-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.75rem}.krave-client-actions button{border:0;border-radius:999px;padding:.45rem .65rem;background:#eaf4ff;color:#087cff;font-weight:900;cursor:pointer}
+.krave-client-orders-head{border-top:1px solid var(--line2);padding-top:.7rem;margin-top:.2rem}.krave-client-orders-head small{display:block;color:var(--muted2);font-weight:750;margin-top:.15rem}
+.krave-account-order{border:1px solid var(--line2);border-radius:1rem;padding:.68rem;margin:.55rem 0;background:rgba(248,252,255,.9)}
+.krave-account-order>b{display:block;margin:.4rem 0;line-height:1.3}.krave-account-order p{font-size:.8rem;line-height:1.45;color:var(--muted2);overflow-wrap:anywhere;margin:.55rem 0}
+.krave-order-status{font-size:.72rem;font-weight:950;border-radius:999px;padding:.28rem .55rem;background:#eaf4ff;color:#087cff}.krave-order-status.done{background:#dcfce7;color:#15803d}.krave-order-status.warn{background:#fef3c7;color:#b45309}.krave-order-status.bad{background:#ffe4e6;color:#be123c}
+.krave-account-order-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:.35rem}.krave-account-order-grid span{background:rgba(234,244,255,.75);border-radius:.75rem;padding:.42rem .25rem;text-align:center}.krave-account-order-grid small,.krave-account-order-grid b{display:block}.krave-account-order-grid small{font-size:.62rem;color:var(--muted2);font-weight:850}.krave-account-order-grid b{font-size:.82rem}
+.krave-order-progress{height:.48rem;background:#dbeafe;border-radius:999px;overflow:hidden;margin:.55rem 0 .25rem}.krave-order-progress i{display:block;height:100%;background:linear-gradient(90deg,#12b886,#087cff);border-radius:999px;transition:width .5s ease}
+.krave-history-toggle{width:100%;background:#eaf4ff;color:#087cff;margin-top:.35rem}
+.krave-order-error{color:#be123c;font-weight:800}
+.krave-decision-sheet{max-width:30rem}.krave-decision-sheet p{line-height:1.55}.krave-decision-actions{display:grid;grid-template-columns:1fr 1.35fr;gap:.6rem;margin-top:1rem}
+.krave-decision-yes,.krave-decision-no{border:0;border-radius:999px;padding:.85rem;font:inherit;font-weight:950;cursor:pointer}.krave-decision-yes{background:linear-gradient(135deg,#12b886,#087cff);color:#fff}.krave-decision-yes.danger{background:linear-gradient(135deg,#f43f5e,#e11d48)}.krave-decision-no{background:#eef2f7;color:var(--ink)}
+@media(max-width:560px){.krave-accounts-summary{grid-template-columns:repeat(2,1fr)}.krave-create-client>div{grid-template-columns:1fr}.krave-account-order-grid{grid-template-columns:repeat(2,1fr)}}
+html[data-krave-theme="night"] .krave-live-bar,html[data-krave-theme="night"] .krave-pending-payment,html[data-krave-theme="night"] .krave-client-account,html[data-krave-theme="night"] .krave-account-order,html[data-krave-theme="night"] .krave-decided,html[data-krave-theme="night"] .krave-create-client,html[data-krave-theme="night"] .krave-accounts-summary span{background:linear-gradient(145deg,rgba(16,48,92,.94),rgba(9,26,50,.94));border-color:rgba(125,180,240,.3)}
+html[data-krave-theme="night"] .krave-payment-code{background:rgba(8,47,92,.9);color:#fff}

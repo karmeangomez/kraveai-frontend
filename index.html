@@ -206,9 +206,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261220-recarga-minima-10000">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-recarga-minima-10000">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261220-recarga-minima-10000">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261220-cuentas-vivo">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261220-cuentas-vivo">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261220-cuentas-vivo">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -268,34 +268,13 @@
         <div class="clients-grid" id="clientsGrid" style="margin-bottom:12px"></div>
       </section>
 
-      <!-- Farm -->
-      <section id="view-farm" class="view">
-        <h1>Device Farm</h1>
-        <div class="sub">Streams: HLS .m3u8, MJPEG .mjpg o visor https.</div>
-        <div class="devices" id="farmGrid"></div>
-      </section>
-
-      <!-- Cuentas -->
+      <!-- Cuentas Admin: clientes, coins, pagos por código y pedidos -->
       <section id="view-accounts" class="view">
-        <h1>Cuentas</h1>
-        <div class="sub">Gestión de sesión y cuentas manuales</div>
-        <div class="stack" style="max-width:560px">
-          <div class="svc">
-            <h4>Iniciar sesión</h4>
-            <input class="input" placeholder="Usuario" />
-            <input class="input" placeholder="Contraseña" type="password"/>
-            <div style="display:flex;gap:10px">
-              <button class="btn primary">Iniciar sesión</button>
-              <button class="btn">Cerrar sesión</button>
-            </div>
-          </div>
-          <div class="svc">
-            <h4>Agregar cuenta manual</h4>
-            <input class="input" placeholder="@usuario"/>
-            <input class="input" placeholder="Token / Contraseña" type="password"/>
-            <button class="btn primary">Guardar cuenta</button>
-          </div>
+        <div class="krave-accounts-head">
+          <div><h1>Cuentas</h1><div class="sub">Clientes, coins, pagos y pedidos · en vivo</div></div>
+          <button class="btn" id="accountsRefresh" type="button">↻ Actualizar</button>
         </div>
+        <div id="adminAccountsPanel"><div class="svc">Cargando clientes, pagos y pedidos…</div></div>
       </section>
 
       <!-- Pedidos -->
@@ -334,7 +313,6 @@
     <div class="item" data-go="coins" data-client-only hidden>Mis coins</div>
     <div class="item" data-go="profile" data-client-only hidden>Perfil</div>
     <div class="item" data-go="clients" data-admin-only hidden>Clientes</div>
-    <div class="item" data-go="farm" data-admin-only hidden>Farm</div>
     <div class="item" data-go="accounts" data-admin-only hidden>Cuentas</div>
   </nav>
 
@@ -514,12 +492,14 @@ themeToggle.onclick=(e)=>{
 };
 
 /* ====== NAV ====== */
-const views={home:document.getElementById('view-home'),orders:document.getElementById('view-orders'),clients:document.getElementById('view-clients'),farm:document.getElementById('view-farm'),accounts:document.getElementById('view-accounts'),network:document.getElementById('view-network')};
+const views={home:document.getElementById('view-home'),orders:document.getElementById('view-orders'),clients:document.getElementById('view-clients'),accounts:document.getElementById('view-accounts'),network:document.getElementById('view-network')};
 function showView(key){
-  if(['clients','farm','accounts'].includes(key)&&!sessionStorage.getItem('krave_admin'))key='home';
+  if(!views[key])key='home';
+  if(['clients','accounts'].includes(key)&&!sessionStorage.getItem('krave_admin'))key='home';
   Object.entries(views).forEach(([k,v])=>{if(k===key){v.style.display='block';v.offsetHeight;v.classList.add('active')}else{v.classList.remove('active');v.style.display='none'}});
   document.querySelectorAll('.nav .item').forEach(i=>i.classList.toggle('active',i.getAttribute('data-go')===key));
   window.scrollTo({top:0,behavior:'smooth'});
+  if(key==='accounts'&&window.kraveOpenAccountsPanel)window.kraveOpenAccountsPanel();
 }
 document.querySelectorAll('.nav .item').forEach(el=>el.addEventListener('click',()=>{
   const key=el.getAttribute('data-go');
@@ -1030,20 +1010,6 @@ paintRecent(); paintClientsGrid(clients);
 setTimeout(()=>hydrateAllBatchRobust(), 600);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-(window.__kraveClientsUpdated||0)>60000) hydrateAllBatchRobust(); });
 
-/* ====== FARM (mock) ====== */
-const farmGrid=document.getElementById('farmGrid');
-const devices=[{name:'iPhone 14 Pro · iOS',id:'10.0.0.8'},{name:'Galaxy S23 · Android',id:'10.0.0.9'},{name:'iPhone 13 · iOS',id:'10.0.0.10'},{name:'Pixel 8 · Android',id:'10.0.0.11'},{name:'iPhone 12 mini · iOS',id:'10.0.0.12'},{name:'Galaxy A54 · Android',id:'10.0.0.13'}];
-farmGrid.innerHTML=devices.map(d=>`
-  <div class="device">
-    <div class="thumb"></div>
-    <div style="font-weight:700">${d.name}</div>
-    <div class="muted">${d.id}</div>
-    <div style="display:flex;gap:8px;margin-top:10px">
-      <button class="btn primary" onclick="alert('Asignar stream a ${d.name}')">Asignar stream</button>
-      <button class="btn" onclick="alert('Limpiar ${d.name}')">Limpiar</button>
-    </div>
-  </div>`).join('');
-
 /* ====== MODO BESTIA (efecto) ====== */
 let beastCanvas=null, beastRAF=null;
 function activateBeastMode(event, beastCard){
@@ -1452,8 +1418,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261220-recarga-minima-10000" defer></script>
-<script src="/krave-dashboard.js?v=20261220-recarga-minima-10000" defer></script>
-<script src="/krave-mascota.js?v=20261220-recarga-minima-10000" defer></script>
+<script src="/smm-catalog.js?v=20261220-cuentas-vivo" defer></script>
+<script src="/krave-dashboard.js?v=20261220-cuentas-vivo" defer></script>
+<script src="/krave-mascota.js?v=20261220-cuentas-vivo" defer></script>
 </body>
 </html>
