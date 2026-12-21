@@ -735,10 +735,11 @@ function naturalComments(name,context,count,details=[],seed=1){
  const display=String(name||'').replace(/^@/,'').trim().split(/\s+/)[0];const Name=display?display[0].toUpperCase()+display.slice(1):'';
  const det=[...new Set((details&&details.length?details:commentDetailsFrom(context,context).details).filter(Boolean))];
  if(!det.length)det.push('esta foto');
- const cores=new Set(),pool=[];
- const add=t=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);pool.push(t);}};
+ const cores=new Set(),pool=[],hot=new Set();let tagHot=true;
+ const add=t=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);pool.push(t);if(tagHot)hot.add(k);}};
  const detailFrames=[d=>`qué bonito se ve ${d}`,d=>`${d} te favorece muchísimo`,d=>`me encanta ${d}`,d=>`con ${d} te ves preciosísima`,d=>`${d} fue la mejor elección`,d=>`ese detalle de ${d} está increíble`,d=>`${d} combina perfecto contigo`,d=>`se nota lo bien que te queda ${d}`,d=>`${d} le da un toque preciosísimo a la foto`,d=>`qué bien se te ve ${d}`,d=>`${d} es lo primero que se nota y se ve increíble`,d=>`amé ${d} en esta foto`,d=>`${d} te hace ver radiante`,d=>`qué linda foto, sobre todo ${d}`,d=>`${d} quedó perfectísimo aquí`,d=>`de verdad que ${d} te queda de diez`];
  for(const d of det)for(const f of detailFrames)add(f(d));
+ tagHot=false;
  const adjs=['preciosísima','lindísima','radiante','felicísima','increíble','hermosísima','espectacular','guapísima','divina','bellísima','encantadora','fresquísima','elegantísima','natural y preciosa','súper bonita','de revista','perfectísima','con un brillo especial'];
  const personFrames=[a=>`te ves ${a} en esta foto`,a=>`qué ${a} te ves aquí`,a=>`saliste ${a}, de verdad`,a=>`en esta foto te ves ${a}`,a=>`esta foto te favorece, te ves ${a}`];
  add('te ves con mucha luz en esta foto');add('tienes una vibra increíble en esta foto');add('qué bonita, te ves con un brillo especial');
@@ -749,6 +750,7 @@ function naturalComments(name,context,count,details=[],seed=1){
  const moments=['esta foto quedó increíble','qué momento tan bonito capturaste','la foto tiene una vibra preciosísima','se nota que la estás pasando increíble','este momento se ve felicísimo','qué bonita energía transmite esta foto','la composición de la foto quedó perfecta','esta es de esas fotos que se quedan guardadas','se ve que fue un día bonito','qué buena foto, transmite muchísimo','el ambiente de la foto está preciosísimo','esta foto merece estar enmarcada','qué bonito recuerdo se ve aquí','la luz de esta foto te favorece muchísimo','se nota la felicidad en esta foto','este momento se ve de película'];
  moments.forEach(add);
 
+ tagHot=true;
  /* Estilo comentarios reales de IG México (famosas/conductoras):
     frases originales en ese registro, adaptadas al nombre/detalle,
     sin copiar comentarios exactos de nadie. */
@@ -757,11 +759,20 @@ function naturalComments(name,context,count,details=[],seed=1){
  const mxPerson=['reina, qué guapa te ves','diosa como siempre','muñeca, saliste preciosísima','amigaaa qué guapa','mana, te ves increíble','hermosa como siempre','la más guapa, sin discusión','icónica como siempre','main character total en esta foto','pelo, maquillaje, todo de diez','qué nivel de guapa','no puedo contigo, qué guapa','guapísima, como de portada','esa sonrisa de portada','amamos verte así de feliz','obsesionada con esta foto','qué guapa, pregunta seria: cómo le haces','serviste, reina','devoraste en esta foto','todo que ver esta foto','la foto, el look, tú: todo perfecto','qué vibra tan bonita, reina','hermosa por dentro y por fuera, se nota','esa actitud de reina me encanta','guapa, elegante y con mucha luz','amiga, ese glow es otro nivel','qué bonita te ves, de verdad amamos','sonrisa que ilumina todo, como siempre','qué porte, qué elegancia','preciosa, como salida de revista'];
  mxPerson.forEach(add);
  if(Name){add(`reina ${Name}, qué guapa`);add(`${Name} hermosa como siempre`);add(`amamos a ${Name} en esta foto`);add(`${Name}, serviste`);add(`qué guapa ${Name}, todo que ver`);}
+ if(Name){add(`nuestra ${Name}, hermosa como siempre`);add(`${Name} de portada, literal`);add(`qué guapa ${Name}, de pies a cabeza`);add(`${Name}, ese pelo y ese maquillaje de diez`);add(`la reina ${Name} serviste otra vez`);}
+ ['ese pelo espectacular, amamos','maquillaje perfecto, qué bonita','de pies a cabeza espectacular','qué porte tienes, reina','elegante como siempre, sin esfuerzo','ese glow de conductora, preciosísima','sonrisa que llena la pantalla','qué guapa saliste hoy','el outfit de hoy todo que ver','pelo, maquillaje y actitud: diez de diez'].forEach(add);
+ tagHot=false;
  const closers=['de verdad','en serio','tal cual','sin exagerar','100%','lo digo en serio','y se nota','como siempre'];
  const base=[...pool];
  for(const b of base)for(const c of closers)add(b+', '+c);
  let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
- for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
+ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+ shuffle(pool);
+ /* Mezcla: ~55% comentarios pegados a la foto/estilo IG México, resto variados. */
+ const hotPool=pool.filter(t=>hot.has(commentCoreKey(t))),restPool=pool.filter(t=>!hot.has(commentCoreKey(t)));
+ const picked=[...hotPool.slice(0,Math.ceil(count*.55)),...restPool].slice(0,count);
+ if(picked.length<count)for(const t of hotPool)if(!picked.includes(t))picked.push(t);
+ shuffle(picked);pool.length=0;pool.push(...picked.slice(0,count));
  const emojis=['😍','✨','❤️','🔥','🥹','💖','🌟','👏','🫶','💕'];
  const openers=['','¡','wow, ','oye, ','la verdad, ','uff, ','ok pero ','perdón pero ','no inventes, ','a ver, ',''];
  /* Escritura humana imperfecta: cada comentario con su propio estilo
@@ -782,8 +793,8 @@ function naturalComments(name,context,count,details=[],seed=1){
  };
  return pool.slice(0,count).map((core,i)=>{
   let text=core;
-  if(Name&&i%3===0)text=core+', '+Name;
-  else if(Name&&i%7===0)text=Name+', '+core;
+  if(Name&&i%3===0&&!core.includes(Name))text=core+', '+Name;
+  else if(Name&&i%7===0&&!core.includes(Name))text=Name+', '+core;
   text=openers[Math.floor(rnd()*openers.length)]+text;
   return humanize(text,i);
  });

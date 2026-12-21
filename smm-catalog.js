@@ -32,24 +32,29 @@ const commentCoreKey=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\
 function generateNaturalComments({name='',context='',count=100,details=[],seed=Date.now(),exclude=[]}={}){
  const display=String(name||'').replace(/^@/,'').trim().split(/\s+/)[0];const Name=display?display[0].toUpperCase()+display.slice(1):'';
  const det=[...new Set((details&&details.length?details:[context].filter(Boolean)).filter(Boolean))];if(!det.length)det.push('esta foto');
- const cores=new Set(exclude.map(commentCoreKey)),pool=[];const add=t=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);pool.push(t);}};
+ const cores=new Set(exclude.map(commentCoreKey)),pool=[],hot=new Set();let tagHot=true;const add=t=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);pool.push(t);if(tagHot)hot.add(k);}};
  const frames=[d=>`qué bonito se ve ${d}`,d=>`${d} te favorece muchísimo`,d=>`me encanta ${d}`,d=>`con ${d} te ves preciosísima`,d=>`${d} fue la mejor elección`,d=>`qué bien se te ve ${d}`,d=>`amé ${d} en esta foto`,d=>`${d} te hace ver radiante`,d=>`de verdad que ${d} te queda de diez`,d=>`${d} combina perfecto contigo`];
  for(const d of det)for(const fr of frames)add(fr(d));
+ tagHot=false;
  const adjs=['preciosísima','lindísima','radiante','felicísima','increíble','hermosísima','espectacular','guapísima','divina','bellísima','encantadora','elegantísima','súper bonita','de revista','perfectísima'];
  for(const a of adjs){add(`te ves ${a} en esta foto`);add(`qué ${a} te ves aquí`);add(`saliste ${a}, de verdad`);add(`en esta foto te ves ${a}`);}
  const nouns=['sonrisa','energía','vibra','mirada','actitud','presencia','luz','alegría','estilo','confianza'];
  for(const n of nouns)for(const a of ['preciosísima','contagiosa','increíble','única','hermosísima','especial','radiante','natural'])add(`tu ${n} se ve ${a}`);
  ['esta foto quedó increíble','qué momento tan bonito capturaste','se nota que la estás pasando increíble','qué bonita energía transmite esta foto','esta foto merece estar enmarcada','se nota la felicidad en esta foto','este momento se ve de película','la luz de esta foto te favorece muchísimo'].forEach(add);
 
+ tagHot=true;
  for(const d of det){add(`${d} todo que ver`);add(`serviste con ${d}`);add(`devoraste con ${d}`);add(`obsesionada con ${d}`);add(`amamos ${d}`);add(`pásame el tip de ${d}`);}
  ['reina, qué guapa te ves','diosa como siempre','muñeca, saliste preciosísima','amigaaa qué guapa','mana, te ves increíble','hermosa como siempre','la más guapa, sin discusión','icónica como siempre','main character total en esta foto','pelo, maquillaje, todo de diez','qué nivel de guapa','no puedo contigo, qué guapa','guapísima, como de portada','amamos verte así de feliz','obsesionada con esta foto','serviste, reina','devoraste en esta foto','todo que ver esta foto','qué vibra tan bonita, reina','esa actitud de reina me encanta','amiga, ese glow es otro nivel'].forEach(add);
  if(Name){add(`reina ${Name}, qué guapa`);add(`${Name} hermosa como siempre`);add(`amamos a ${Name} en esta foto`);add(`${Name}, serviste`);}
+ if(Name){add(`nuestra ${Name}, hermosa como siempre`);add(`${Name} de portada, literal`);add(`qué guapa ${Name}, de pies a cabeza`);add(`la reina ${Name} serviste otra vez`);}
+ ['ese pelo espectacular, amamos','maquillaje perfecto, qué bonita','de pies a cabeza espectacular','qué porte tienes, reina','elegante como siempre, sin esfuerzo','ese glow de conductora, preciosísima','sonrisa que llena la pantalla','qué guapa saliste hoy'].forEach(add);
+ tagHot=false;
  const base=[...pool];for(const b of base)for(const c of ['de verdad','en serio','tal cual','sin exagerar','100%','y se nota'])add(b+', '+c);
  let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
- for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
+ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};shuffle(pool);const hotPool=pool.filter(t=>hot.has(commentCoreKey(t))),restPool=pool.filter(t=>!hot.has(commentCoreKey(t)));const picked=[...hotPool.slice(0,Math.ceil(count*.55)),...restPool].slice(0,count);if(picked.length<count)for(const t of hotPool)if(!picked.includes(t))picked.push(t);shuffle(picked);pool.length=0;pool.push(...picked.slice(0,count));
  const emojis=['😍','✨','❤️','🔥','🥹','💖','🌟','👏','🫶','💕'],openers=['','¡','wow, ','oye, ','la verdad, ','uff, ','ok pero ','no inventes, ',''];
  return pool.slice(0,count).map((core,i)=>{
-  let text=core;if(Name&&i%3===0)text=core+', '+Name;else if(Name&&i%7===0)text=Name+', '+core;
+  let text=core;if(Name&&i%3===0&&!core.includes(Name))text=core+', '+Name;else if(Name&&i%7===0&&!core.includes(Name))text=Name+', '+core;
   text=openers[Math.floor(rnd()*openers.length)]+text;
   if(rnd()<.18)text=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   if(rnd()<.14)text=text.replace(/\bqué\b/gi,'q');
