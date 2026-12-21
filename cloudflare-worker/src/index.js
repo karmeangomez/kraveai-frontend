@@ -761,10 +761,15 @@ function naturalComments(name,context,count,details=[],seed=1){
  if(Name){add(`reina ${Name}, qué guapa`);add(`${Name} hermosa como siempre`);add(`amamos a ${Name} en esta foto`);add(`${Name}, serviste`);add(`qué guapa ${Name}, todo que ver`);}
  if(Name){add(`nuestra ${Name}, hermosa como siempre`);add(`${Name} de portada, literal`);add(`qué guapa ${Name}, de pies a cabeza`);add(`${Name}, ese pelo y ese maquillaje de diez`);add(`la reina ${Name} serviste otra vez`);}
  ['ese pelo espectacular, amamos','maquillaje perfecto, qué bonita','de pies a cabeza espectacular','qué porte tienes, reina','elegante como siempre, sin esfuerzo','ese glow de conductora, preciosísima','sonrisa que llena la pantalla','qué guapa saliste hoy','el outfit de hoy todo que ver','pelo, maquillaje y actitud: diez de diez'].forEach(add);
+
+ /* Frases cortas tal cual se comentan en IG, sin pulir. */
+ tagHot=true;
+ ['q linda','ame esta foto','super guapa','nooo q bonita','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','wow q guapa','lindisima como siempre','esa sonrisaaa','q bonita te ves','me encanto esta foto','guapisima','hermosa','preciosa','q nivel','amamos','reina','diosa','q guapa por dios','esta foto me encanto','te queda super bien','q linda sonrisa','siempre tan guapa','q bonitaaa','ameee','uff q guapa','ok pero q guapa','no inventes q linda'].forEach(add);
+ for(const d of det){add(`ame ${d}`);add(`q bonito ${d}`);add(`${d} 10 de 10`);add(`me encanto ${d}`);}
  tagHot=false;
  const closers=['de verdad','en serio','tal cual','sin exagerar','100%','lo digo en serio','y se nota','como siempre'];
  const base=[...pool];
- for(const b of base)for(const c of closers)add(b+', '+c);
+ for(const b of base)for(const c of closers)if(!b.toLowerCase().includes(c))add(b+', '+c);
  let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  shuffle(pool);
@@ -774,29 +779,37 @@ function naturalComments(name,context,count,details=[],seed=1){
  if(picked.length<count)for(const t of hotPool)if(!picked.includes(t))picked.push(t);
  shuffle(picked);pool.length=0;pool.push(...picked.slice(0,count));
  const emojis=['😍','✨','❤️','🔥','🥹','💖','🌟','👏','🫶','💕'];
- const openers=['','¡','wow, ','oye, ','la verdad, ','uff, ','ok pero ','perdón pero ','no inventes, ','a ver, ',''];
- /* Escritura humana imperfecta: cada comentario con su propio estilo
-    (minúsculas, sin acentos a veces, letras repetidas, abreviaturas,
-    emoji al inicio/final o sin emoji). El núcleo nunca se repite. */
- const humanize=(text,i)=>{
-  const r=rnd();
-  if(r<.18)text=text.normalize('NFD').replace(/[\u0300-\u036f]/g,''); /* sin acentos */
-  if(rnd()<.14)text=text.replace(/\bqué\b/gi,'q').replace(/\bque\b/gi,'q');
-  if(rnd()<.12)text=text.replace(/(linda|preciosa|hermosa|bonita|wow|amé|encanta)/i,m=>m+m.slice(-1).repeat(2)); /* lindaaa */
-  if(rnd()<.10)text=text.replace(/,\s*/,' ');
-  const end=rnd();text+=end<.12?'!!':end<.2?'...':end<.26?' 😍😍':'';
-  const em=!text.includes('😍😍')&&rnd()<.72?emojis[Math.floor(rnd()*emojis.length)]:'';
-  if(em)text=rnd()<.16?em+' '+text:text+' '+em;
-  if(rnd()<.38)text=text.charAt(0).toLowerCase()+text.slice(1);
+ const openers=['','','wow ','oye ','uff ','ok pero ','perdón pero ','no inventes ','a ver ',''];
+ const humanize=(text)=>{
+  /* Como escribe la gente normal: sin acentos muchas veces, minúsculas,
+     abreviaturas, comas que faltan, letras repetidas y algún error leve.
+     Nada de gramática perfecta en todos. */
+  const simple={'preciosísima':'preciosa','lindísima':'linda','hermosísima':'hermosa','guapísima':'guapa','felicísima':'feliz','elegantísima':'elegante','perfectísima':'perfecta','bellísima':'bella','muchísimo':'mucho','súper':'super','amé':'ame','qué':'q'};
+  for(const [a,b] of Object.entries(simple)) if(rnd()<.55) text=text.replace(new RegExp(a,'gi'),b);
+  if(rnd()<.45) text=text.replace(/\bque\b/gi,'q');
+  if(rnd()<.25) text=text.replace(/\btambién\b/gi,'tmb').replace(/\bporque\b/gi,'xq');
+  if(rnd()<.62) text=text.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
+  if(rnd()<.55) text=text.replace(/,\s*/g,' ');
+  text=text.replace(/^¡/,'');
+  if(rnd()<.22) text=text.replace(/\b(linda|preciosa|hermosa|guapa|bonita|wow|amo|encanta|reina)\b/i,m=>m+m.slice(-1).repeat(2));
+  if(rnd()<.07) text=text.replace(/preciosa/i,'presiosa').replace(/hermosa/i,'ermosa');
+  const end=rnd(); text+=end<.16?'!!':end<.27?'...':end<.42?'!':'';
+  const em=rnd()<.65?emojis[Math.floor(rnd()*emojis.length)]:'';
+  if(em) text=rnd()<.14?em+' '+text:text+' '+(rnd()<.14?em+em:em);
+  if(rnd()<.72) text=text.charAt(0).toLowerCase()+text.slice(1);
   else text=text.charAt(0).toUpperCase()+text.slice(1);
   return text.replace(/\s+/g,' ').trim();
  };
+ const finalSeen=new Set();
  return pool.slice(0,count).map((core,i)=>{
   let text=core;
-  if(Name&&i%3===0&&!core.includes(Name))text=core+', '+Name;
-  else if(Name&&i%7===0&&!core.includes(Name))text=Name+', '+core;
+  if(Name&&i%4===0&&!core.includes(Name))text=core+' '+Name;
+  else if(Name&&i%9===0&&!core.includes(Name))text=Name+' '+core;
   text=openers[Math.floor(rnd()*openers.length)]+text;
-  return humanize(text,i);
+  let out=humanize(text),tries=0;
+  while(finalSeen.has(commentCoreKey(out))&&tries++<8)out=humanize(text);
+  if(finalSeen.has(commentCoreKey(out)))out=out.replace(/[!\.\s]*$/,'')+' '+(tries%2?'en serio':'de verdad');
+  finalSeen.add(commentCoreKey(out));return out;
  });
 }
 export default {
@@ -950,7 +963,11 @@ export default {
         const merged=commentDetailsFrom([analyzed.alt,analyzed.caption,analyzed.location].join(' '),manualContext);
         const details=[...new Set([...(analyzed.details||[]),...merged.details])].slice(0,6);
         const context=manualContext||analyzed.context||merged.labels.join(' · ');
-        if(action==='analyze-link')return json(env,req,200,{ok:true,...analyzed,name,context,details});
+        if(action==='analyze-link'){
+          const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
+          const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now())):[];
+          return json(env,req,200,{ok:true,...analyzed,name,context,details,comments,unique:new Set(comments.map(commentCoreKey)).size});
+        }
         if(!analyzed.read&&!manualContext)return json(env,req,422,{error:'No pude leer esa foto desde el link (puede ser privada o Instagram bloqueó la lectura). Escribe qué se ve en la foto y genero los comentarios sobre eso, sin inventar.',analysis:analyzed});
         const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
         const comments=naturalComments(name,context,count,details,Number(input.seed||Date.now()));
