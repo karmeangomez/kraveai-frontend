@@ -12,19 +12,19 @@
 
 [[redirects]]
   from = "/icons/robot-180.png"
-  to = "/.netlify/functions/krave-icon?size=180"
+  to = "/.netlify/functions/krave-icon/180"
   status = 200
   force = true
 
 [[redirects]]
   from = "/icons/robot-192.png"
-  to = "/.netlify/functions/krave-icon?size=192"
+  to = "/.netlify/functions/krave-icon/192"
   status = 200
   force = true
 
 [[redirects]]
   from = "/icons/robot-512.png"
-  to = "/.netlify/functions/krave-icon?size=512"
+  to = "/.netlify/functions/krave-icon/512"
   status = 200
   force = true
 

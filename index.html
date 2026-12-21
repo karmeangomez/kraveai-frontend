@@ -489,8 +489,10 @@ themeToggle.onclick=(e)=>{
 
 /* ====== NAV ====== */
 const views={home:document.getElementById('view-home'),orders:document.getElementById('view-orders'),clients:document.getElementById('view-clients'),accounts:document.getElementById('view-accounts'),network:document.getElementById('view-network')};
+let kraveViewStack=['home'],kraveGoingBack=false;
 function showView(key){
   if(!views[key])key='home';
+  if(!kraveGoingBack&&kraveViewStack[kraveViewStack.length-1]!==key)kraveViewStack.push(key);
   if(['clients','accounts'].includes(key)&&!sessionStorage.getItem('krave_admin'))key='home';
   Object.entries(views).forEach(([k,v])=>{if(k===key){v.style.display='block';v.offsetHeight;v.classList.add('active')}else{v.classList.remove('active');v.style.display='none'}});
   document.querySelectorAll('.nav .item').forEach(i=>i.classList.toggle('active',i.getAttribute('data-go')===key));
@@ -504,6 +506,13 @@ document.querySelectorAll('.nav .item').forEach(el=>el.addEventListener('click',
   showView(key);
 }));
 showView('home');
+/* Deslizar desde borde izquierdo hacia derecha = volver */
+(()=>{let sx=0,sy=0,tracking=false;
+ addEventListener('touchstart',e=>{const t=e.touches[0];tracking=t.clientX<28||scrollY<=0;sx=t.clientX;sy=t.clientY},{passive:true});
+ addEventListener('touchend',e=>{if(!tracking)return;tracking=false;const t=e.changedTouches[0],dx=t.clientX-sx,dy=Math.abs(t.clientY-sy);
+  const dy2=t.clientY-sy; if(sy<120&&scrollY<=0&&dy2>90&&Math.abs(dx)<60){location.reload();return;} if(dx>70&&dy<60&&kraveViewStack.length>1){kraveViewStack.pop();kraveGoingBack=true;showView(kraveViewStack[kraveViewStack.length-1]||'home');kraveGoingBack=false;}
+ },{passive:true});
+})();
 
 /* ====== Ajuste badge ====== */
 const navEl=document.querySelector('.nav');
