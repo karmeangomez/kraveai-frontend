@@ -31,7 +31,7 @@ if (!Array.isArray(raw) || !raw.length) { console.error('Catálogo crudo inváli
 const cfg = W.mergePricing(process.env.KRAVE_PRICING_CFG ? JSON.parse(process.env.KRAVE_PRICING_CFG) : W.PRICING_DEFAULT);
 
 const services = raw.map(s => ({ id:Number(s.service), name:String(s.name||''), category:String(s.category||''),
-  min:Number(s.min||1), max:Number(s.max||0), refill:!!s.refill, cancel:!!s.cancel, dripfeed:!!s.dripfeed,
+  min:Number(s.min||1), max:Number(s.max||0), refill:!!s.refill, cancel:!!s.cancel, dripfeed:!!s.dripfeed, providerType:String(s.type||''),
   _rate:Number(s.rate||0), ...W.classify(s) })).filter(s => s.id > 0);
 W.enrichStats(services);
 W.applyPricing(services, cfg);

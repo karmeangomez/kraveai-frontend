@@ -143,3 +143,6 @@ html[data-krave-theme="night"] .smm-wallet-strip,html[data-krave-theme="night"] 
 @media(max-width:420px){.smm-coin-presets{grid-template-columns:repeat(3,1fr)}}
 .smm-send.is-blocked{opacity:.55;filter:saturate(.4)}
 .smm-confirm-row{display:flex;gap:10px;margin-top:12px}.smm-confirm-row .btn{flex:1;min-height:48px}
+
+.smm-custom-comments textarea{width:100%;min-height:9rem;resize:vertical;line-height:1.45;padding:.75rem .85rem}
+.smm-custom-hint{font-weight:700;color:#52627a;line-height:1.35}

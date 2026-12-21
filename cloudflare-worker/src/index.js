@@ -56,6 +56,17 @@ function classify(s, h) {
   h = h ?? norm(`${s.category} ${s.name}`);
   return { network: (NETWORKS.find(([,r]) => r.test(h)) || ['other'])[0], type: (TYPES.find(([,r]) => r.test(h)) || ['other'])[0] };
 }
+/* Comentarios personalizados Instagram: el campo comments lleva UN
+   comentario por línea y el número de líneas ES la cantidad. */
+function isCustomComments(s){return !!s&&s.network==='instagram'&&s.type==='comments'&&/custom|personaliz/i.test(String(s.providerType||s.rawType||'')+' '+String(s.name||'')+' '+String(s.category||''));}
+function parseCustomComments(s,input){
+  if(!isCustomComments(s))return null;
+  const lines=String(input?.comments||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  if(lines.length<Number(s.min||1)||lines.length>Number(s.max||0))throw Object.assign(new Error(`Comentarios personalizados: escribe un comentario por línea, mínimo ${s.min} y máximo ${s.max}; recibidos ${lines.length}. No se creó ningún pedido ni se descontó nada.`),{status:400});
+  if(lines.some(x=>x.length>500))throw Object.assign(new Error('Cada comentario personalizado puede tener máximo 500 caracteres. No se creó ningún pedido ni se descontó nada.'),{status:400});
+  if(lines.join('\n').length>50000)throw Object.assign(new Error('Los comentarios personalizados superan 50,000 caracteres en total. No se creó ningún pedido ni se descontó nada.'),{status:400});
+  return lines;
+}
 
 /* Estadísticas KraveAI: velocidad/inicio/garantía extraídos del panel original.
    Score interno por red+tipo; costo solo pondera, nunca se expone al cliente. */
@@ -223,7 +234,7 @@ async function preparedCatalog(env, force = false) {
   if (force || !fresh) {
     const raw = await provider(env, 'services');
     if (!Array.isArray(raw)) throw Object.assign(new Error('Catálogo inválido'), { status: 502 });
-    const services = raw.map(s => ({ id:Number(s.service), name:String(s.name||''), category:String(s.category||''), min:Number(s.min||1), max:Number(s.max||0), refill:!!s.refill, cancel:!!s.cancel, dripfeed:!!s.dripfeed, _rate:Number(s.rate||0), ...classify(s) })).filter(s => s.id > 0);
+    const services = raw.map(s => ({ id:Number(s.service), name:String(s.name||''), category:String(s.category||''), min:Number(s.min||1), max:Number(s.max||0), refill:!!s.refill, cancel:!!s.cancel, dripfeed:!!s.dripfeed, providerType:String(s.type||''), _rate:Number(s.rate||0), ...classify(s) })).filter(s => s.id > 0);
     enrichStats(services);
     cache = { at: Date.now(), services, byId: new Map(services.map(x => [x.id, x])),
       categories: [...new Set(services.map(x => brandText(x.category)))].sort(),
@@ -351,7 +362,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
 
 function publicService(s, p, admin) {
   const eff = effectivePrice(s, p);
-  const out = { id:s.id, name:brandText(s.name), category:brandText(s.category), network:s.network, type:s.type, min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price==null?null:mxnToCoins(eff.price), currency:'COINS', coinsPerMXN:COINS_PER_MXN, enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, minChargeCoins:minChargeFor(s)||null, defaultQuantity:defaultQuantityFor(s), stats:s._stats||null };
+  const out = { id:s.id, name:brandText(s.name), category:brandText(s.category), network:s.network, type:s.type, customComments:isCustomComments(s), min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price==null?null:mxnToCoins(eff.price), currency:'COINS', coinsPerMXN:COINS_PER_MXN, enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, minChargeCoins:minChargeFor(s)||null, defaultQuantity:defaultQuantityFor(s), stats:s._stats||null };
   if (admin) { out.salePriceMXNPer1000 = eff.price; out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.autoPriceCoinsPer1000 = mxnToCoins(s._autoPrice); out.minSafePricePer1000 = s._minSafePrice; out.minSafeCoinsPer1000 = mxnToCoins(s._minSafePrice); out.profitPer1000MXN = s._profitPer1000MXN ?? null; out.profitCoinsPer1000 = s._profitPer1000MXN==null?null:mxnToCoins(s._profitPer1000MXN); out.marginRatio = s._marginRatio ?? null; }
   return out;
 }
@@ -438,7 +449,7 @@ function rechargeDue(cfg,method,amountMXN){const crypto=method==='binance'||meth
 function payCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(8);crypto.getRandomValues(b);return 'KRAVE-'+[...b].map(x=>a[x%a.length]).join('');}
 async function getPayment(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('payment:'+code,'json').catch(()=>null):null;}
 async function savePayment(env,pay){await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
-function publicPayment(pay,admin=false){const{receipt,...rest}=pay;const out={...rest,serviceName:brandText(pay.serviceName),lastError:pay.lastError?brandText(pay.lastError):pay.lastError,amountCoins:mxnToCoins(pay.amountMXN),coinsPerMXN:COINS_PER_MXN,hasReceipt:!!receipt};if(!admin)delete out.amountMXN;return out;}
+function publicPayment(pay,admin=false){const{receipt,...rest}=pay;const out={...rest,serviceName:brandText(pay.serviceName),lastError:pay.lastError?brandText(pay.lastError):pay.lastError,amountCoins:mxnToCoins(pay.amountMXN),coinsPerMXN:COINS_PER_MXN,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};if(!admin)delete out.amountMXN;return out;}
 
 /* Pedidos KraveAI: registro propio + seguimiento real KraveAI.
    Cliente ve su pedido; Admin ve todos. Costo/cargo interno solo Admin. */
@@ -791,11 +802,11 @@ export default {
         if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para pedir'});
         const prep=await preparedCatalog(env),svc=prep.byId.get(Number(input.service));if(!svc)return json(env,req,400,{error:'Servicio no existe'});
         const sale=effectivePrice(svc,prep.prices);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});if(sale.price<svc._minSafePrice)return json(env,req,409,{error:'Precio bajo costo seguro: no se cobra para no perder'}); // cargo = precio premium, jamás costo API
-        const quantity=Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
+        let customLines;try{customLines=parseCustomComments(svc,input);}catch(e){return json(env,req,e.status||400,{error:e.message});}const quantity=customLines?customLines.length:Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
         let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
         const cfg=await paymentConfig(env);const bankConfigured=!!(cfg.clabe||cfg.account);
         let code=payCode();while(await getPayment(env,code))code=payCode();
-        const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN:orderAmountMXN(svc,sale.price,quantity),amountCoins:mxnToCoins(orderAmountMXN(svc,sale.price,quantity)),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+        const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{comments:customLines.join('\n'),customComments:customLines.length}:{}) ,amountMXN:orderAmountMXN(svc,sale.price,quantity),amountCoins:mxnToCoins(orderAmountMXN(svc,sale.price,quantity)),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
         await savePayment(env,pay);const order=await syncPaymentOrder(env,pay,svc);return json(env,req,200,{ok:true,payment:publicPayment(pay,admin),order:publicOrder(order,admin),bank:cfg,bankConfigured,instructions:bankConfigured?`Transfiere exactamente $${pay.amountMXN.toFixed(2)} MXN (pesos mexicanos) a ${cfg.bank||'la cuenta indicada'}${cfg.clabe?' CLABE '+cfg.clabe:cfg.account?' cuenta '+cfg.account:''} y pon como concepto ${code}. Total: ${mxnToCoins(pay.amountMXN).toLocaleString('es-MX')} coins.`:'Pedido registrado. Admin aún debe configurar la cuenta bancaria para pagar.'});
       }
       if(action==='upload-receipt'){const code=String(input.code||'').toUpperCase(),pay=await getPayment(env,code);if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});
@@ -807,7 +818,7 @@ export default {
         if(pay.status!=='paid'&&input.createOrder!==false&&!pay.order){const prep=await preparedCatalog(env);const svc=prep.byId.get(pay.service);if(!svc)return json(env,req,409,{error:'Servicio ya no existe: no se ordenó'});const minTotal=svc._minSafePrice*pay.quantity/1000;if(pay.amountMXN<minTotal)return json(env,req,409,{error:'El costo subió y el pago ya no deja ganancia mínima: no se ordenó, revisar con Admin',minTotalMXN:+minTotal.toFixed(2)});}
         if(pay.status!=='paid'){
           if(input.createOrder!==false&&!pay.order){
-            try{const sent=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity)});
+            try{const sent=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity),...(pay.comments?{comments:String(pay.comments)}:{})});
               if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
               pay.order=sent.order;pay.orderedAt=new Date().toISOString();
             }catch(e){pay.lastError=e.message||'No se pudo enviar con KraveAI';await savePayment(env,pay);const failed=await syncPaymentOrder(env,pay);failed.status='send_failed';failed.lastError=pay.lastError;await saveOrder(env,failed);throw e;}
@@ -862,18 +873,19 @@ export default {
         const sale = effectivePrice(svc, prep.prices);
         if (!sale.enabled || !(sale.price>0)) return json(env, req, 409, { error:'Precio a consultar' });
         if (sale.price < svc._minSafePrice) return json(env, req, 409, { error:'Precio bajo costo seguro: no se ordena para no perder' });
-        const quantity = Number(input.quantity), link = String(input.link||'').trim();
+        let customLines; try { customLines = parseCustomComments(svc, input); } catch(e) { return json(env, req, e.status || 400, { error:e.message }); }
+        const quantity = customLines ? customLines.length : Number(input.quantity), link = String(input.link||'').trim();
         if (!Number.isInteger(quantity) || quantity < svc.min || (svc.max && quantity > svc.max)) return json(env, req, 400, { error:`Cantidad debe estar entre ${svc.min} y ${svc.max}` });
         let u; try { u = new URL(link.startsWith('http') ? link : `https://${link}`); } catch { return json(env, req, 400, { error:'Enlace inválido' }); }
         if (!['http:','https:'].includes(u.protocol)) return json(env, req, 400, { error:'Enlace inválido' });
         const extra = { service:String(svc.id), link:u.toString(), quantity:String(quantity) };
-        if (input.comments) extra.comments = String(input.comments).slice(0,2000);
+        if (customLines) extra.comments = customLines.join('\n');
         if (input.runs && svc.dripfeed) { extra.runs=String(Math.max(1,Number(input.runs))); extra.interval=String(Math.max(1,Number(input.interval||60))); }
         const requestId=String(input.requestId||'').slice(0,80);
         if(!admin&&!requestId)return json(env,req,400,{error:'Falta identificador del pedido'});
         if(requestId&&env.KRAVE_SMM){const existing=(await listOrders(env)).find(o=>o.requestId===requestId&&o.username===account.username);if(existing){await retryPendingRefunds(env,[existing]);return json(env,req,200,{ok:true,order:existing.providerOrder,record:publicOrder(existing,admin),duplicate:true,wallet:admin?null:publicWallet(await getWallet(env,account.username))});}}
         const amountMXN=orderAmountMXN(svc,sale.price,quantity),amountCoins=mxnToCoins(amountMXN);
-        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,amountMXN,amountCoins,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length}:{}) ,amountMXN,amountCoins,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
         let debit=null;
         if(!admin){
           /* ESTRICTO: saldo menor que el cargo = no se guarda pedido, no se
