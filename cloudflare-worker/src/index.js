@@ -853,6 +853,7 @@ function naturalComments(name,context,count,details=[],seed=1){
    por cuenta (diario + espera entre comentarios); lo que no cabe queda
    en cola y se procesa solo. Nunca se comenta sin sesión verificada. */
 const OWN_IG_DAILY_DEFAULT=8,OWN_IG_COOLDOWN_MIN_DEFAULT=18;
+const OWN_IG_SERVICE_ID=-1001,OWN_IG_PRICE_COINS=500,OWN_IG_MAX_COMMENTS=200;
 /* Modo GRATIS sin proxy: la cola del panel la procesa el navegador de
    Muse, donde la cuenta ya inició sesión una vez y la sesión persiste.
    El servidor NO guarda contraseña ni sessionid de esas cuentas y NO
@@ -885,6 +886,29 @@ function ownIgHumanNextAt(a,tasks,baseDelayMs=null){
  if(mine.filter(t=>igMexicoParts(Date.parse(t.completedAt||t.createdAt||now)).date===day).length>=OWN_IG_DAILY_DEFAULT){
   const{hour}=igMexicoParts(now);at=Math.max(at,now+(((7-hour+24)%24)||24)*3600000);
  }
+ at+=igQuietWaitMs(at);
+ return new Date(at).toISOString();
+}
+function ownIgReady(a){const muse=a.mode==='muse';const fresh=!!(a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000);return !!(a.active!==false&&a.autoComment!==false&&(muse?(fresh&&a.museStatus!=='vencida'):(a.sessionEnc&&a.sessionStatus==='verified')));}
+function ownIgServiceBase(a,tasks){
+ const now=Date.now();let start=now+igRandMs(45000,180000);
+ if(a.nextAllowedAt)start=Math.max(start,Date.parse(a.nextAllowedAt)||0);
+ if(a.museBlockedUntil)start=Math.max(start,Date.parse(a.museBlockedUntil)||0);
+ const last=tasks.filter(t=>t.accountId===a.id&&t.status==='done').reduce((m,t)=>Math.max(m,Date.parse(t.completedAt||t.createdAt||0)||0),0);
+ if(last)start=Math.max(start,last+12*60000);
+ return start;
+}
+function ownIgServiceNextAt(a,tasks,seq,baseStart){
+ /* Hasta 200 comentarios sin saturar: cada cuenta ocupa lugares en su
+    propia fila. Máximo 8/día, separación humana dentro del día y pausa
+    nocturna al reclamar. Una sola cuenta con 2 comentarios: el primero
+    arranca en 1-3 min y el segundo queda unos 19 min después; al
+    publicar, la espera real entre comentarios es de 12-25 min. */
+ const now=Date.now(),day=igMexicoParts(now).date;
+ const doneToday=tasks.filter(t=>t.accountId===a.id&&t.status==='done'&&igMexicoParts(Date.parse(t.completedAt||t.createdAt||now)).date===day).length;
+ const queued=tasks.filter(t=>t.accountId===a.id&&['queued','posting'].includes(t.status)).length;
+ const slot=doneToday+queued+seq,dayOffset=Math.floor(slot/OWN_IG_DAILY_DEFAULT),within=slot%OWN_IG_DAILY_DEFAULT;
+ let at=(baseStart||ownIgServiceBase(a,tasks))+dayOffset*24*3600000+within*19*60000;
  at+=igQuietWaitMs(at);
  return new Date(at).toISOString();
 }
@@ -1101,7 +1125,26 @@ async function loadOwnIg(env){
 }
 async function saveOwnIg(env,accounts,tasks){
  await env.KRAVE_SMM.put('own-ig-accounts',JSON.stringify(accounts.slice(0,50)));
- await env.KRAVE_SMM.put('own-ig-tasks',JSON.stringify(tasks.slice(0,300)));
+ await env.KRAVE_SMM.put('own-ig-tasks',JSON.stringify(tasks.slice(0,1000)));
+}
+async function syncOwnServiceOrders(env,orders){
+ const own=(orders||[]).filter(o=>o&&o.ownService);if(!own.length||!env.KRAVE_SMM)return orders;
+ const{tasks}=await loadOwnIg(env);
+ for(const o of own){
+  const mine=tasks.filter(t=>t.orderId===o.id),done=mine.filter(t=>t.status==='done').length,failed=mine.filter(t=>t.status==='failed').length,active=mine.filter(t=>['queued','posting'].includes(t.status)).length;
+  o.delivered=done;o.remains=Math.max(0,Number(o.quantity||0)-done);
+  o.ownTasks={done,failed,queued:active,nextAttemptAt:mine.filter(t=>t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null};
+  if(done>=Number(o.quantity||0)){o.status='Completed';o.providerStatus='Completed';}
+  else if(failed&&!active){o.status=done?'Partial':'send_failed';o.providerStatus=done?'Partial':'No se envió';}
+  else if(done){o.status='In progress';o.providerStatus='In progress';}
+  else{o.status='queued';o.providerStatus='En cola · cuentas propias';}
+  if(failed&&o.coinsCharged&&o.username&&o.username!=='Admin'){
+   const due=coinCents(failed*OWN_IG_PRICE_COINS),already=coinCents(o.coinsRefunded||0);
+   if(due>already){try{await refundOrderCoins(env,o,due-already,'Reembolso automático: comentario de cuenta propia no publicado','own-failed:'+o.id+':'+due);}catch{}}
+  }
+  await saveOrder(env,o).catch(()=>{});
+ }
+ return orders;
 }
 function publicOwnIg(accounts,tasks){
  return{ok:true,
@@ -1175,6 +1218,8 @@ async function processOwnIgQueue(env,{forceTaskId=null}={}){
    await ownIgPostWithAccount(env,accounts,tasks,a,task,{force:!!forceTaskId});processed++;
   }
   await saveOwnIg(env,accounts,tasks);
+  const ownOrders=[...new Set(due.filter(t=>t.source==='own_service'&&t.orderId).map(t=>t.orderId))];
+  if(ownOrders.length){const os=[];for(const id of ownOrders){const o=await getOrder(env,id);if(o)os.push(o);}await syncOwnServiceOrders(env,os).catch(()=>null);}
   return{accounts,tasks,processed};
  });
 }
@@ -1347,6 +1392,7 @@ export default {
             if(a)a.lastError=t.error;
           }
           await saveOwnIg(env,accounts,tasks);
+          if(t.orderId){const o=await getOrder(env,t.orderId);if(o)await syncOwnServiceOrders(env,[o]).catch(()=>null);}
           return json(env,req,200,{ok:true,task:{id:t.id,status:t.status,nextAttemptAt:t.nextAttemptAt||null}});
         });
       }
@@ -1620,6 +1666,14 @@ export default {
           return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(moved.wallet.balanceCents)},wallet:publicWallet(moved.wallet,true)});
         }
       }
+      if(action==='own-ig-service-accounts'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver las cuentas propias activas'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+        const{accounts,tasks}=await loadOwnIg(env),pub=publicOwnIg(accounts,tasks);
+        const list=pub.accounts.filter(a=>admin||a.ready).map(a=>({id:a.id,username:a.username,ready:a.ready,statusText:a.statusText,mode:a.mode,tasksDone:a.tasksDone,nextAllowedAt:a.nextAllowedAt}));
+        return json(env,req,200,{ok:true,accounts:list,readyAccounts:list.filter(a=>a.ready).length,priceCoins:OWN_IG_PRICE_COINS,maxComments:OWN_IG_MAX_COMMENTS,limits:{perAccountPerDay:OWN_IG_DAILY_DEFAULT,cooldownMinutes:'12-25 aleatorio',quietHours:'23:00-07:00 America/Mexico_City'}});
+      }
       if (action === 'catalog') {
         const snap = await snapshotCatalog(env, req, input, admin, ctx);
         if (snap) return snap;
@@ -1700,12 +1754,13 @@ export default {
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Pedidos no configurados'});
         let list=await listOrders(env);
         if(!admin)list=list.filter(o=>o.username===account.username);
+        list=await syncOwnServiceOrders(env,list);
         await retryPendingRefunds(env,list);
         if(action==='order-status'){
           const wanted=String(input.id||input.code||input.order||'');
           let o=list.find(x=>x.id===wanted||String(x.providerOrder||'')===wanted||x.paymentCode===wanted);
           if(!o)return json(env,req,404,{error:'Pedido no encontrado'});
-          if(o.providerOrder)o=await refreshOrder(env,o);
+          if(o.ownService)o=(await syncOwnServiceOrders(env,[o]))[0];else if(o.providerOrder)o=await refreshOrder(env,o);
           return json(env,req,200,{ok:true,order:publicOrder(o,admin),checkedAt:new Date().toISOString()});
         }
         if(admin&&ctx?.waitUntil)ctx.waitUntil(processOwnIgQueue(env).catch(()=>null));
@@ -1734,6 +1789,63 @@ export default {
       if (action === 'add') {
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
         if (!account) return json(env, req, 401, { error:'Inicia sesión con tu cuenta para pedir' });
+        if(Number(input.service)===OWN_IG_SERVICE_ID){
+          if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+          const requestId=String(input.requestId||'').slice(0,80);
+          if(!admin&&!requestId)return json(env,req,400,{error:'Falta identificador del pedido'});
+          if(requestId){const existing=(await listOrders(env)).find(o=>o.requestId===requestId&&o.username===account.username);if(existing){await syncOwnServiceOrders(env,[existing]);return json(env,req,200,{ok:true,order:existing.id,record:publicOrder(existing,admin),duplicate:true,coinsCharged:existing.coinsCharged||0,wallet:admin?null:publicWallet(await getWallet(env,account.username))});}}
+          const lines=String(input.comments||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+          const quantity=Number(input.quantity);
+          if(!Number.isInteger(quantity)||quantity<1||quantity>OWN_IG_MAX_COMMENTS||lines.length!==quantity)return json(env,req,400,{error:`Cuentas propias: escribe de 1 a ${OWN_IG_MAX_COMMENTS} comentarios, uno por línea, y que la cantidad coincida. Llevas ${lines.length}. No se descontó nada.`});
+          if(new Set(lines.map(commentCoreKey)).size!==lines.length)return json(env,req,400,{error:'Hay comentarios repetidos: cada uno debe ser diferente. No se descontó nada.'});
+          if(lines.some(x=>x.length>500)||lines.join('\n').length>50000)return json(env,req,400,{error:'Cada comentario puede tener máximo 500 caracteres. No se descontó nada.'});
+          const link=igCanonicalLink(String(input.link||'').trim()),shortcode=igShortcode(link);
+          if(!link||!shortcode)return json(env,req,400,{error:'Pega el URL exacto de una foto o reel de Instagram. No se descontó nada.'});
+          const selectedIds=[...new Set((Array.isArray(input.ownAccountIds)?input.ownAccountIds:[]).map(x=>String(x)).filter(Boolean))].slice(0,50);
+          if(!selectedIds.length)return json(env,req,400,{error:'Selecciona al menos una cuenta propia activa. No se descontó nada.'});
+          const beforeState=await loadOwnIg(env);
+          const selected=selectedIds.map(id=>beforeState.accounts.find(a=>a.id===id));
+          if(selected.some(a=>!a||!ownIgReady(a)))return json(env,req,409,{error:'Una cuenta seleccionada ya no está activa. Recarga la lista y elige una cuenta 🟢 ACTIVA. No se descontó nada.'});
+          if(selected.some(a=>String(input.link||'').toLowerCase().includes('/'+a.username+'/')))return json(env,req,400,{error:'Una cuenta propia no puede comentar su propia foto. Elige otra cuenta o otro enlace. No se descontó nada.'});
+          const amountCoins=quantity*OWN_IG_PRICE_COINS,amountMXN=coinsToMXN(amountCoins);
+          let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:OWN_IG_SERVICE_ID,serviceName:'Instagram Comentarios · Cuentas propias',network:'instagram',type:'comments',link,shortcode,quantity,customComments:quantity,ownService:true,ownAccountIds:selectedIds,ownUsernames:selected.map(a=>a.username),amountMXN,amountCoins,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'queued',providerStatus:'En cola · cuentas propias',providerOrder:null,delivered:0,remains:quantity,createdAt:new Date().toISOString()};
+          let debit=null;
+          if(!admin){
+            const before=await getWallet(env,account.username);
+            if(before.balanceCents<coinCents(amountCoins))return json(env,req,409,{error:`Coins insuficientes: tienes ${centsCoins(before.balanceCents)} y necesitas ${amountCoins}. Recarga ${Math.round((amountCoins-centsCoins(before.balanceCents))*100)/100} coins. No se creó ningún pedido.`,coins:centsCoins(before.balanceCents),needed:amountCoins,missing:Math.round((amountCoins-centsCoins(before.balanceCents))*100)/100});
+            try{debit=await walletMove(env,account.username,-coinCents(amountCoins),'order',`Pedido ${record.id} · Comentarios cuentas propias`,'order:'+requestId);}
+            catch(e){return json(env,req,e.status||409,{error:e.message,coins:e.coins??null,needed:e.needed??amountCoins,missing:e.missing??null});}
+            if(debit.duplicate)return json(env,req,409,{error:'Este pedido ya se está procesando. Revisa Pedidos.',wallet:publicWallet(debit.wallet)});
+            record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);
+          }
+          try{
+            record=await saveOrder(env,record);
+            const queued=await ownIgSerial(async()=>{
+              const{accounts,tasks}=await loadOwnIg(env);
+              const chosen=selectedIds.map(id=>accounts.find(a=>a.id===id));
+              if(chosen.some(a=>!a||!ownIgReady(a)))throw Object.assign(new Error('Una cuenta seleccionada dejó de estar activa antes de encolar'),{status:409});
+              const seqByAccount=new Map(),created=[],snapshotTasks=[...tasks],baseByAccount=new Map(chosen.map(a=>[a.id,ownIgServiceBase(a,snapshotTasks)]));
+              lines.forEach((comment,i)=>{
+                const a=chosen[i%chosen.length],seq=seqByAccount.get(a.id)||0;seqByAccount.set(a.id,seq+1);
+                const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link,shortcode,comment,status:'queued',processor:a.mode==='muse'?'muse':'session',source:'own_service',orderId:record.id,client:account.username,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:ownIgServiceNextAt(a,snapshotTasks,seq,baseByAccount.get(a.id)),error:null};
+                tasks.push(task);created.push(task);
+              });
+              await saveOwnIg(env,accounts,tasks);
+              return created;
+            });
+            const allocation=selected.map(a=>({id:a.id,username:a.username,count:queued.filter(t=>t.accountId===a.id).length})).filter(x=>x.count>0);
+            record.ownAccounts=allocation;record.ownTaskIds=queued.map(t=>t.id);
+            record.ownTasks={done:0,failed:0,queued:queued.length,nextAttemptAt:queued.map(t=>t.nextAttemptAt).sort()[0]||null};
+            record=await saveOrder(env,record);
+            return json(env,req,200,{ok:true,order:record.id,record:publicOrder(record,admin),service:OWN_IG_SERVICE_ID,quantity,saleTotalCoins:amountCoins,...(admin?{saleTotalMXN:amountMXN}:{}),coinsCharged:record.coinsCharged||0,queued:queued.length,accounts:allocation,nextAttemptAt:record.ownTasks.nextAttemptAt,wallet:admin?null:publicWallet(await getWallet(env,account.username))});
+          }catch(e){
+            record.status='send_failed';record.providerStatus='No se envió';record.lastError=e.message||'No se pudo encolar';
+            let refunded=false;
+            if(debit){try{await refundOrderCoins(env,record,coinCents(record.coinsCharged),'Reembolso automático: no se pudo encolar en cuentas propias','refund:'+record.id);refunded=coinCents(record.coinsRefunded)>=coinCents(record.coinsCharged);}catch{record.status='refund_pending';record.paymentStatus='refund_pending';}}
+            await saveOrder(env,record).catch(()=>{});
+            throw Object.assign(new Error('No se encoló: '+(e.message||'error')+(debit?(refunded?` · Se te regresaron ${record.coinsCharged} coins.`:' · Tus coins quedaron en reembolso automático, revisa Pedidos.'):'')),{status:e.status||502,orderRecord:publicOrder(record,admin),wallet:debit?publicWallet(await getWallet(env,account.username)):null});
+          }
+        }
         const prep = await preparedCatalog(env), svc = prep.byId.get(Number(input.service));
         if (!svc) return json(env, req, 400, { error:'Servicio no existe en catálogo sincronizado' });
         const sale = effectivePrice(svc, prep.prices);
