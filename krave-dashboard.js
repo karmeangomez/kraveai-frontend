@@ -371,6 +371,30 @@ $('#decisionNo')?.addEventListener('click',()=>settleDecision(false));
 $('#decisionClose')?.addEventListener('click',()=>settleDecision(false));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&decisionResolver)settleDecision(false);});
 window.kraveConfirmDecision=kraveConfirmDecision;
+
+/* Visor de comprobante dentro de la app: iOS deja en blanco los enlaces data: en pestaña nueva. */
+let receiptObjectUrl='';
+function receiptBlobUrl(dataUrl){
+ const m=String(dataUrl||'').match(/^data:(image\/(?:png|jpeg|webp)|application\/pdf);base64,([A-Za-z0-9+/=\s]+)$/);
+ if(!m)return'';
+ try{const bin=atob(m[2].replace(/\s/g,'')),bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([bytes],{type:m[1]}));}catch{return'';}
+}
+function kraveOpenReceipt(receipt,code=''){
+ const dataUrl=receipt?.dataUrl||'';if(!dataUrl){showToast('Comprobante no disponible');return;}
+ document.getElementById('receiptSheet')?.remove();
+ if(receiptObjectUrl)URL.revokeObjectURL(receiptObjectUrl);
+ receiptObjectUrl=receiptBlobUrl(dataUrl);
+ const isPdf=dataUrl.startsWith('data:application/pdf');
+ const src=receiptObjectUrl||dataUrl;
+ const wrap=document.createElement('div');wrap.className='sheet-backdrop open krave-receipt-backdrop';wrap.id='receiptSheet';wrap.setAttribute('role','dialog');wrap.setAttribute('aria-modal','true');
+ wrap.innerHTML=`<section class="krave-sheet krave-receipt-sheet"><div class="sheet-head"><div><h2>🧾 Comprobante</h2><p>${escHtml(code||receipt.name||'Pago recibido')}</p></div><button class="sheet-close" id="receiptClose" aria-label="Cerrar">×</button></div><div class="krave-receipt-view">${isPdf?`<iframe title="Comprobante PDF" src="${src}"></iframe>`:`<img alt="Comprobante de pago" src="${src}">`}</div><div class="krave-receipt-actions"><a class="krave-decision-yes" href="${src}" target="_blank" rel="noopener">Abrir completo</a><a class="krave-decision-no" href="${src}" download="${escHtml(receipt.name||(isPdf?'comprobante.pdf':'comprobante.jpg'))}">Descargar</a></div></section>`;
+ document.body.appendChild(wrap);
+ const close=()=>{wrap.remove();if(receiptObjectUrl){URL.revokeObjectURL(receiptObjectUrl);receiptObjectUrl='';}};
+ wrap.querySelector('#receiptClose').onclick=close;
+ wrap.addEventListener('click',e=>{if(e.target===wrap)close();});
+}
+window.kraveOpenReceipt=kraveOpenReceipt;
+
 let accountsLoading=false,accountsSignature='',accountsCycle=0;
 const accountsExpanded=new Set();
 function orderStatusLabel(o){
@@ -403,7 +427,7 @@ async function refreshAccountsPanel(opts={}){
  accountsLoading=true;
  const refreshBtn=$('#accountsRefresh');if(refreshBtn)refreshBtn.disabled=true;
  const scrollY=window.scrollY;
- const coinInputs={},balanceInputs={};box.querySelectorAll('[data-coin-input]').forEach(i=>{if(i.value)coinInputs[i.dataset.coinInput]=i.value;});box.querySelectorAll('[data-balance-input]').forEach(i=>{if(i.value)balanceInputs[i.dataset.balanceInput]=i.value;});
+ const coinInputs={},balanceInputs={},passwordInputs={};box.querySelectorAll('[data-coin-input]').forEach(i=>{if(i.value)coinInputs[i.dataset.coinInput]=i.value;});box.querySelectorAll('[data-balance-input]').forEach(i=>{if(i.value)balanceInputs[i.dataset.balanceInput]=i.value;});box.querySelectorAll('[data-password-input]').forEach(i=>{if(i.value)passwordInputs[i.dataset.passwordInput]=i.value;});
  try{
   const refreshOrders=opts.refreshOrders!=null?!!opts.refreshOrders:(accountsCycle%3===0);accountsCycle++;
   const[usersData,rechargeData,ordersData]=await Promise.all([
@@ -429,7 +453,7 @@ async function refreshAccountsPanel(opts={}){
     <h3>${escHtml(r.accountName||u?.name||r.username)} <small>@${escHtml(r.username)}</small></h3>
     <div class="krave-payment-code">${escHtml(r.code)}</div>
     <p><b>Método:</b> ${escHtml(r.methodLabel||r.method||'Pago')}<br><b>Debe haber pagado:</b> ${escHtml(dueText(r))}${r.currencyDue==='USDT'?' (= $'+Number(r.amountMXN||0).toFixed(2)+' MXN)':''}<br><b>Le corresponden:</b> <span class="krave-coins-big">🪙 ${fmtCoins(coins)} coins</span><br><b>Saldo:</b> ${fmtCoins(current)} → <b>${fmtCoins(after)} coins</b></p>
-    ${r.receipt?.dataUrl?`<a class="krave-mini-btn" target="_blank" rel="noopener" href="${escHtml(r.receipt.dataUrl)}">Ver comprobante</a>`:'<p class="krave-payment-warning">Sin comprobante en la app. Confirma primero que el pago llegó a tu Binance/banco con este código.</p>'}
+    ${r.receipt?.dataUrl?`<button type="button" class="krave-receipt-preview" data-receipt-code="${escHtml(r.code)}" aria-label="Ver comprobante completo">${r.receipt.dataUrl.startsWith('data:application/pdf')?'<span>📄 Comprobante PDF<br><b>Toca para verlo</b></span>':`<img alt="Comprobante de pago" src="${escHtml(r.receipt.dataUrl)}"><span>🔎 Toca para ampliar</span>`}</button>`:'<p class="krave-payment-warning">Sin comprobante en la app. Confirma primero que el pago llegó a tu Binance/banco con este código.</p>'}
     <div class="krave-yesno"><button type="button" class="krave-no-btn" data-recharge-no="${escHtml(r.code)}">No</button><button type="button" class="krave-yes-btn" data-recharge-yes="${escHtml(r.code)}">Sí, acreditar</button></div>
    </article>`;}).join(''):'<div class="krave-empty">No hay pagos por código esperando tu decisión.</div>';
   const userCard=(u,isAdmin=false)=>{
@@ -440,7 +464,8 @@ async function refreshAccountsPanel(opts={}){
     <div class="krave-client-head"><span><b>${escHtml(u.name||u.username)}</b><small>@${escHtml(u.username)} · ${isAdmin?'Admin':(u.active?'Activa':'Desactivada')}</small></span>${isAdmin?'':`<span class="krave-client-balance"><small>Saldo</small><b>🪙 ${fmtCoins(u.coins)} coins</b></span>`}</div>
     ${isAdmin?'':`<div class="krave-manual-coins"><input class="input" type="number" step="1" inputmode="numeric" placeholder="Coins a sumar o restar" data-coin-input="${escHtml(u.username)}" value="${escHtml(coinInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-apply-coins="${escHtml(u.username)}">Aplicar</button></div>
     <div class="krave-exact-coins"><label>Saldo exacto</label><div class="krave-manual-coins"><input class="input" type="number" min="0" max="1000000" step="any" inputmode="decimal" placeholder="Escribe el saldo final" data-balance-input="${escHtml(u.username)}" value="${escHtml(balanceInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-set-balance="${escHtml(u.username)}">Guardar saldo</button></div><button type="button" class="krave-cancel-coins" data-user-cancel-coins="${escHtml(u.username)}" ${Number(u.coins||0)>0?'':'disabled'}>Cancelar coins (dejar en 0)</button></div>
-    <div class="krave-client-actions"><button type="button" data-user-toggle="${escHtml(u.username)}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-reset="${escHtml(u.username)}">Clave</button><button type="button" data-user-delete="${escHtml(u.username)}">Borrar</button></div>`}
+    <div class="krave-client-password"><label>Nueva clave del cliente</label><div class="krave-manual-coins"><input class="input" type="text" placeholder="Escribe la nueva contraseña (mín. 6)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-password-input="${escHtml(u.username)}" value="${escHtml(passwordInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-reset="${escHtml(u.username)}">Guardar clave</button></div><small>Se ve lo que escribes. Al guardarla, la cuenta queda activa y entra con esa clave.</small></div>
+    <div class="krave-client-actions"><button type="button" data-user-toggle="${escHtml(u.username)}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-delete="${escHtml(u.username)}">Borrar</button></div>`}
     <div class="krave-client-orders-head"><span><b>📦 Pedidos de ${escHtml(u.name||u.username)}</b><small>${list.length} en historial · ${active} activo(s) · 🪙 ${fmtCoins(spent)} coins usados</small></span></div>
     ${list.length?visible.map(accountOrderCard).join(''):'<div class="krave-empty">Todavía no tiene pedidos.</div>'}
     ${list.length>3?`<button type="button" class="krave-history-toggle" data-history-toggle="${escHtml(u.username)}" aria-expanded="${expanded}">${expanded?'Ocultar historial':'Ver más historial ('+(list.length-3)+' más)'}</button>`:''}
@@ -453,11 +478,12 @@ async function refreshAccountsPanel(opts={}){
    <section class="krave-accounts-section"><h2>🧾 Pagos por código</h2><p class="krave-section-note">Aquí aparece el cliente, el código y los coins que le corresponden. Nada se acredita hasta que confirmes Sí.</p>${pendingHtml}
    ${decided.length?`<details class="krave-decided"><summary>Ver pagos ya decididos (${decided.length})</summary>${decided.slice(0,10).map(r=>`<div class="krave-decided-row"><span><b>${escHtml(r.code)}</b><small>${escHtml(r.accountName||r.username)} · @${escHtml(r.username)}</small></span><b>${r.status==='approved'?'✅ 🪙 '+fmtCoins(r.coinsCredited||r.coins)+' coins':'❌ Rechazado'}</b></div>`).join('')}</details>`:''}</section>
    <section class="krave-accounts-section"><h2>👥 Clientes y sus pedidos</h2>
-    <div class="krave-create-client"><b>Crear cliente</b><div><input class="input" id="newUserName" placeholder="Nombre" autocomplete="off"><input class="input" id="newUsername" placeholder="usuario" autocapitalize="none" autocomplete="off"><input class="input" id="newUserPassword" type="text" placeholder="Contraseña (mín. 6)" autocomplete="off"><button class="krave-yes-btn" id="createUserBtn" type="button">Crear cuenta</button></div></div>
+    <div class="krave-create-client"><b>Crear cliente</b><div><input class="input" id="newUserName" placeholder="Nombre" autocomplete="off"><input class="input" id="newUsername" placeholder="usuario" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"><input class="input" id="newUserPassword" type="text" placeholder="Contraseña visible (mín. 6)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="krave-yes-btn" id="createUserBtn" type="button">Crear cuenta activa</button></div><small class="krave-create-note">La cuenta nueva se crea <b>activa</b>: entra de inmediato con su usuario y esa clave.</small></div>
     ${users.length?users.map(u=>userCard(u)).join(''):'<div class="krave-empty">Aún no hay clientes creados.</div>'}
     ${adminOrders.length?userCard({username:'Admin',name:'Admin',active:true,coins:0},true):''}
    </section>`;
   const rechargeByCode=new Map(pending.map(r=>[r.code,r]));
+  box.querySelectorAll('[data-receipt-code]').forEach(b=>b.onclick=()=>{const r=rechargeByCode.get(b.dataset.receiptCode);if(r)kraveOpenReceipt(r.receipt,r.code);});
   box.querySelectorAll('[data-recharge-yes]').forEach(b=>b.onclick=async()=>{
    const r=rechargeByCode.get(b.dataset.rechargeYes);if(!r)return;
    const u=byUser.get(r.username),current=Number(r.accountCoins??u?.coins??0),coins=Number(r.coinsToCredit||r.coins||0),after=Number(r.balanceAfterCoins??(current+coins));
@@ -500,10 +526,21 @@ async function refreshAccountsPanel(opts={}){
   box.querySelectorAll('[data-history-toggle]').forEach(b=>b.onclick=()=>{const u=b.dataset.historyToggle;accountsExpanded.has(u)?accountsExpanded.delete(u):accountsExpanded.add(u);accountsSignature='';refreshAccountsPanel({refreshOrders:false,silent:true});});
   box.querySelectorAll('[data-account-order-refresh]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando…';try{await adminApi('order-status',token,{id:b.dataset.accountOrderRefresh});accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar';}});
   box.querySelectorAll('[data-user-toggle]').forEach(b=>b.onclick=async()=>{await adminApi('admin-update-user',token,{username:b.dataset.userToggle,active:b.dataset.active==='1'});accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
-  box.querySelectorAll('[data-user-reset]').forEach(b=>b.onclick=async()=>{const password=prompt('Nueva contraseña para @'+b.dataset.userReset+' (mínimo 6)');if(!password)return;try{await adminApi('admin-update-user',token,{username:b.dataset.userReset,password});showToast('🔐 Contraseña actualizada');}catch(e){showToast('❌ '+e.message);}});
+  box.querySelectorAll('[data-user-reset]').forEach(b=>b.onclick=async()=>{
+   const username=b.dataset.userReset,u=byUser.get(username),input=box.querySelector(`[data-password-input="${CSS.escape(username)}"]`),clave=input?.value||'';
+   if(clave.length<6){showToast('Escribe la nueva clave en el campo (mínimo 6 caracteres)');input?.focus();return;}
+   const ok=await kraveConfirmDecision({title:'¿Guardar esta clave?',body:`Cliente: <b>${escHtml(u?.name||username)} (@${escHtml(username)})</b><br>Clave nueva: <b>${escHtml(clave)}</b><br>La cuenta quedará <b>activa</b> y entrará con esa clave.`,yes:'Sí, guardar clave',no:'No, volver'});
+   if(!ok)return;
+   b.disabled=true;try{await adminApi('admin-update-user',token,{username,password:clave,active:true});showToast('🔐 Clave guardada · @'+username+' activa');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
+  });
   box.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{const ok=await kraveConfirmDecision({title:'¿Borrar esta cuenta?',body:'Se borrará <b>@'+escHtml(b.dataset.userDelete)+'</b>.',yes:'Sí, borrar',no:'No, volver',danger:true});if(!ok)return;await adminApi('admin-update-user',token,{username:b.dataset.userDelete,delete:true});accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
   const createBtn=$('#createUserBtn');
-  if(createBtn)createBtn.onclick=async()=>{createBtn.disabled=true;try{const d=await adminApi('admin-create-user',token,{name:$('#newUserName').value,username:$('#newUsername').value,password:$('#newUserPassword').value});showToast('✅ Cuenta creada: @'+d.user.username);accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);createBtn.disabled=false;}};
+  if(createBtn)createBtn.onclick=async()=>{
+   const name=$('#newUserName').value.trim(),username=$('#newUsername').value.trim().toLowerCase().replace(/^@/,''),clave=$('#newUserPassword').value;
+   if(!username){showToast('Escribe el usuario del cliente');$('#newUsername').focus();return;}
+   if(clave.length<6){showToast('Escribe su contraseña en el campo visible (mínimo 6)');$('#newUserPassword').focus();return;}
+   createBtn.disabled=true;try{const d=await adminApi('admin-create-user',token,{name:name||username,username,password:clave,active:true});showToast('✅ Cuenta activa creada: @'+d.user.username);accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);createBtn.disabled=false;}
+  };
   if(opts.silent)window.scrollTo(0,scrollY);
  }catch(e){
   if(!opts.silent)box.innerHTML='<div class="svc">No se pudo cargar Cuentas. <button class="btn" type="button" onclick="window.kraveOpenAccountsPanel()">Reintentar</button><br><small>'+escHtml(e.message)+'</small></div>';
