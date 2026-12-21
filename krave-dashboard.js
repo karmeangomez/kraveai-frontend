@@ -47,12 +47,12 @@ document.body.insertAdjacentHTML('beforeend',`
 <div class="sheet-backdrop" id="adminSheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
  <section class="krave-sheet"><div class="sheet-head"><div><h2 id="adminTitle">👑 Precios Premium</h2><p>Ya entraste como Admin. Aquí ves tu saldo y pones tu precio premium; el cliente nunca ve tu costo.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
  <div class="admin-balance"><span>Saldo KraveAI</span><br><b id="adminBalance">—</b></div>
- <div class="pricing-config"><b>Precios automáticos premium</b><small>Instagram: Seguidores 3,000 coins/1,000 · mínimo 10,000; Me gusta 2,000 coins/1,000 · permite menos de 5,000 con cargo mínimo 10,000 coins/post; Vistas 100 coins/1,000 · mínimo 10,000. Demás tipos IG con piso premium y precio proporcional por costo/calidad, sin bajar del costo seguro. Puedes editar cualquier servicio.</small>
+ <div class="pricing-config"><b>Precios automáticos · 73.2% ganancia</b><small>Todo KraveAI usa la ganancia de Instagram Seguidores: venta 3,000 coins/1,000 contra costo aprox. $80.26 MXN/1,000. Cada servicio se adapta proporcional a su costo: costo mayor = más coins, misma ganancia % y nunca a pérdida.</small>
  <label>Ancla interna MXN / 1,000 (cliente x10 coins)<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
  <label>Dólar seguro MXN<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
- <label>Margen mínimo ×<input class="input" id="priceMargin" type="number" min="1.1" max="10" step="0.1" value="2.3"></label>
+ <label>Multiplicador ganancia × (73.2%)<input class="input" id="priceMargin" type="number" min="3.738" max="10" step="0.001" value="3.738"></label>
  <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
- <small>Coins: $1 MXN = 10 coins · IG Seguidores 3,000 coins/1,000 (10k=30,000) · Me gusta 2,000 coins/1,000 (cargo mín. 10,000/post · 5k=10,000) · Vistas 100 coins/1,000 (10k=1,000) · Comentarios desde 10,000 coins/1,000 · Compartidos desde 2,500 · Guardados desde 2,000 · En vivo desde 5,000</small></div>
+ <small>Coins: $1 MXN = 10 coins · IG Seguidores recomendado 3,000 coins/1,000 (10k=30,000) · todos los demás servicios al mismo 73.2% según su costo</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
@@ -403,7 +403,7 @@ async function refreshAccountsPanel(opts={}){
  accountsLoading=true;
  const refreshBtn=$('#accountsRefresh');if(refreshBtn)refreshBtn.disabled=true;
  const scrollY=window.scrollY;
- const coinInputs={};box.querySelectorAll('[data-coin-input]').forEach(i=>{if(i.value)coinInputs[i.dataset.coinInput]=i.value;});
+ const coinInputs={},balanceInputs={};box.querySelectorAll('[data-coin-input]').forEach(i=>{if(i.value)coinInputs[i.dataset.coinInput]=i.value;});box.querySelectorAll('[data-balance-input]').forEach(i=>{if(i.value)balanceInputs[i.dataset.balanceInput]=i.value;});
  try{
   const refreshOrders=opts.refreshOrders!=null?!!opts.refreshOrders:(accountsCycle%3===0);accountsCycle++;
   const[usersData,rechargeData,ordersData]=await Promise.all([
@@ -439,6 +439,7 @@ async function refreshAccountsPanel(opts={}){
    return `<article class="krave-client-account">
     <div class="krave-client-head"><span><b>${escHtml(u.name||u.username)}</b><small>@${escHtml(u.username)} · ${isAdmin?'Admin':(u.active?'Activa':'Desactivada')}</small></span>${isAdmin?'':`<span class="krave-client-balance"><small>Saldo</small><b>🪙 ${fmtCoins(u.coins)} coins</b></span>`}</div>
     ${isAdmin?'':`<div class="krave-manual-coins"><input class="input" type="number" step="1" inputmode="numeric" placeholder="Coins a sumar o restar" data-coin-input="${escHtml(u.username)}" value="${escHtml(coinInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-apply-coins="${escHtml(u.username)}">Aplicar</button></div>
+    <div class="krave-exact-coins"><label>Saldo exacto</label><div class="krave-manual-coins"><input class="input" type="number" min="0" max="1000000" step="any" inputmode="decimal" placeholder="Escribe el saldo final" data-balance-input="${escHtml(u.username)}" value="${escHtml(balanceInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-set-balance="${escHtml(u.username)}">Guardar saldo</button></div><button type="button" class="krave-cancel-coins" data-user-cancel-coins="${escHtml(u.username)}" ${Number(u.coins||0)>0?'':'disabled'}>Cancelar coins (dejar en 0)</button></div>
     <div class="krave-client-actions"><button type="button" data-user-toggle="${escHtml(u.username)}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-reset="${escHtml(u.username)}">Clave</button><button type="button" data-user-delete="${escHtml(u.username)}">Borrar</button></div>`}
     <div class="krave-client-orders-head"><span><b>📦 Pedidos de ${escHtml(u.name||u.username)}</b><small>${list.length} en historial · ${active} activo(s) · 🪙 ${fmtCoins(spent)} coins usados</small></span></div>
     ${list.length?visible.map(accountOrderCard).join(''):'<div class="krave-empty">Todavía no tiene pedidos.</div>'}
@@ -478,6 +479,23 @@ async function refreshAccountsPanel(opts={}){
    const ok=await kraveConfirmDecision({title:coins>0?'¿Sumar coins?':'¿Restar coins?',body:`Cliente: <b>${escHtml(u?.name||username)} (@${escHtml(username)})</b><br>${coins>0?'Sumar':'Restar'}: <b>🪙 ${fmtCoins(Math.abs(coins))} coins</b><br>Saldo: <b>${fmtCoins(current)} → ${fmtCoins(after)} coins</b>`,yes:coins>0?'Sí, sumar':'Sí, restar',no:'No, volver',danger:coins<0});
    if(!ok)return;
    b.disabled=true;try{const d=await adminApi('admin-adjust-coins',token,{username,coins,confirm:true,note:'Ajuste Admin desde Cuentas'});showToast('🪙 Saldo @'+username+': '+fmtCoins(d.wallet.coins)+' coins');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
+  });
+  box.querySelectorAll('[data-user-set-balance]').forEach(b=>b.onclick=async()=>{
+   const username=b.dataset.userSetBalance,u=byUser.get(username),input=box.querySelector(`[data-balance-input="${CSS.escape(username)}"]`);
+   const balanceCoins=Math.round(Number(input?.value)*100)/100;
+   if(input?.value===''||!Number.isFinite(balanceCoins)||balanceCoins<0||balanceCoins>1000000){showToast('Escribe el saldo exacto final (0 a 1,000,000 coins)');input?.focus();return;}
+   const current=Number(u?.coins||0),delta=Math.round((balanceCoins-current)*100)/100;
+   if(!delta){showToast('Ese ya es su saldo exacto');return;}
+   const ok=await kraveConfirmDecision({title:'¿Guardar saldo exacto?',body:`Cliente: <b>${escHtml(u?.name||username)} (@${escHtml(username)})</b><br>Saldo: <b>🪙 ${fmtCoins(current)} → ${fmtCoins(balanceCoins)} coins</b><br>Cambio: <b>${delta>0?'+':'−'}${fmtCoins(Math.abs(delta))} coins</b>`,yes:'Sí, guardar saldo',no:'No, volver',danger:delta<0});
+   if(!ok)return;
+   b.disabled=true;try{const d=await adminApi('admin-set-coins',token,{username,balanceCoins,mode:'set',confirm:true,note:'Saldo exacto fijado por Admin desde Cuentas'});showToast('🪙 Saldo exacto @'+username+': '+fmtCoins(d.wallet.coins)+' coins');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
+  });
+  box.querySelectorAll('[data-user-cancel-coins]').forEach(b=>b.onclick=async()=>{
+   const username=b.dataset.userCancelCoins,u=byUser.get(username),current=Number(u?.coins||0);
+   if(!(current>0)){showToast('Ya tiene 0 coins');return;}
+   const ok=await kraveConfirmDecision({title:'¿Cancelar sus coins?',body:`Cliente: <b>${escHtml(u?.name||username)} (@${escHtml(username)})</b><br>Se cancelarán <b>🪙 ${fmtCoins(current)} coins</b>.<br>Saldo: <b>${fmtCoins(current)} → 0 coins</b>`,yes:'Sí, cancelar coins',no:'No, volver',danger:true});
+   if(!ok)return;
+   b.disabled=true;try{const d=await adminApi('admin-set-coins',token,{username,mode:'cancel',confirm:true,note:'Coins cancelados por Admin desde Cuentas'});showToast('🪙 Coins cancelados @'+username+' · Saldo '+fmtCoins(d.wallet.coins));accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
   });
   box.querySelectorAll('[data-history-toggle]').forEach(b=>b.onclick=()=>{const u=b.dataset.historyToggle;accountsExpanded.has(u)?accountsExpanded.delete(u):accountsExpanded.add(u);accountsSignature='';refreshAccountsPanel({refreshOrders:false,silent:true});});
   box.querySelectorAll('[data-account-order-refresh]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando…';try{await adminApi('order-status',token,{id:b.dataset.accountOrderRefresh});accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar';}});

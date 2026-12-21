@@ -574,6 +574,18 @@ async function walletMoveUnlocked(env,username,amountCents,type,note,ref){
  const tx={id:payCode().replace('KRAVE-','KRAVE-TX-'),type,amountCents,balanceAfterCents:w.balanceCents,note:String(note||'').slice(0,160),ref:ref||null,createdAt:new Date().toISOString()};
  w.transactions.unshift(tx);await saveWallet(env,w);return{wallet:w,transaction:tx,duplicate:false};
 }
+async function walletSetBalance(env,username,targetCents,type,note){
+ /* Saldo exacto/cancelar coins: el delta se calcula DENTRO del candado
+    del cliente, así nunca pisa un pedido/recarga simultáneo. */
+ const prev=walletLocks.get(username)||Promise.resolve();let release;const gate=new Promise(r=>release=r),queued=prev.then(()=>gate);walletLocks.set(username,queued);await prev;
+ try{
+  if(!env.KRAVE_SMM)throw Object.assign(new Error('Wallet no configurada'),{status:503});
+  const w=await getWallet(env,username),beforeCents=w.balanceCents,deltaCents=Math.round(targetCents)-beforeCents;
+  if(!deltaCents)return{wallet:w,transaction:null,duplicate:false,beforeCents,deltaCents:0};
+  const moved=await walletMoveUnlocked(env,username,deltaCents,type,note,null);
+  return{...moved,beforeCents,deltaCents};
+ }finally{release();if(walletLocks.get(username)===queued)walletLocks.delete(username);}
+}
 function rechargeCode(coins){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(6);crypto.getRandomValues(b);return `KRAVE-${Math.round(Number(coins)||0)}-${[...b].map(x=>a[x%a.length]).join('')}`;}
 async function getRecharge(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('recharge:'+code,'json').catch(()=>null):null;}
 async function saveRecharge(env,r){await env.KRAVE_SMM.put('recharge:'+r.code,JSON.stringify(r),{expirationTtl:60*60*24*180});const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];if(!idx.includes(r.code)){idx.unshift(r.code);await env.KRAVE_SMM.put('recharge-index',JSON.stringify(idx.slice(0,300)));}return r;}
@@ -669,7 +681,7 @@ export default {
       if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
 
-      if(action==='wallet'||action==='create-recharge'||action==='upload-recharge-receipt'||action==='recharges'||action==='approve-recharge'||action==='reject-recharge'||action==='admin-adjust-coins'){
+      if(action==='wallet'||action==='create-recharge'||action==='upload-recharge-receipt'||action==='recharges'||action==='approve-recharge'||action==='reject-recharge'||action==='admin-adjust-coins'||action==='admin-set-coins'){
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Wallet no configurada'});
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
         if(action==='wallet'){
@@ -732,6 +744,16 @@ export default {
           const moved=await walletMove(env,r.username,coinCents(coins),'recharge',`Recarga aprobada ${r.code}`,'recharge:'+r.code);
           r.status='approved';r.approvedMXN=approvedMXN;r.coins=coins;r.coinsCredited=coins;r.coinScaleVersion=COIN_SCALE_VERSION;r.approvedAt=new Date().toISOString();r.approvedBy='Admin';r.confirmedByAdmin=true;await saveRecharge(env,r);
           return json(env,req,200,{ok:true,recharge:publicRecharge(r,true),wallet:publicWallet(moved.wallet,true)});
+        }
+        if(action==='admin-set-coins'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          if(input.confirm!==true)return json(env,req,400,{error:'Confirma Sí antes de cambiar el saldo'});
+          const username=normUsername(input.username);const u=await getUser(env,username);if(!u)return json(env,req,404,{error:'Usuario no existe'});
+          const cancel=input.mode==='cancel';
+          const balanceCoins=cancel?0:Math.round(Number(input.balanceCoins)*100)/100;
+          if(!Number.isFinite(balanceCoins)||balanceCoins<0||balanceCoins>1000000)return json(env,req,400,{error:'Saldo exacto inválido: escribe de 0 a 1,000,000 coins'});
+          const moved=await walletSetBalance(env,username,coinCents(balanceCoins),cancel?'admin_cancel_coins':'admin_set_balance',String(input.note||(cancel?'Coins cancelados por Admin desde Cuentas':'Saldo exacto fijado por Admin desde Cuentas')).slice(0,160));
+          return json(env,req,200,{ok:true,mode:cancel?'cancel':'set',beforeCoins:centsCoins(moved.beforeCents),deltaCoins:centsCoins(moved.deltaCents),user:{...publicUser(u),coins:centsCoins(moved.wallet.balanceCents)},wallet:publicWallet(moved.wallet,true)});
         }
         if(action==='admin-adjust-coins'){
           if(!admin)return json(env,req,401,{error:'Admin requerido'});
