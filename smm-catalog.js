@@ -2,7 +2,7 @@
 (function(){
 const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={'Me gusta':'likes',Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Vistas Shorts':'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares',Republicaciones:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Vistas en vivo':'live','Live Views':'live','Chat en vivo':'live',Chatters:'live','Oyentes mensuales':'views'};
-let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,group:'',expanded:false,wallet:null,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
+let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,wallet:null,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brandText=s=>String(s??'').normalize('NFKC').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');
 async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){let msg=d.error||'Error '+r.status;msg=brandText(msg);if(/api key|invalid key|unauthorized/i.test(msg))msg='KraveAI no pudo completar la acción. Inténtalo de nuevo.';const e=new Error(msg);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);}}
@@ -28,28 +28,35 @@ function commentTheme(ctx){const c=String(ctx||'').toLowerCase();
  if(/perro|gato|mascota/.test(c))return{detail:ctx||'esa compañía',emojis:['🐾','❤️','🥹','✨'],lines:['qué ternura de foto','se ven preciosísimos juntos','esa compañía es lo mejor','qué bonito momento capturaste','la ternura de esta foto no tiene precio','se nota el cariño en esta foto']};
  return{detail:ctx||'esta foto',emojis:['✨','❤️','😍','🔥','🥹'],lines:['te ves preciosísima en esta foto','qué bonita te ves aquí','tu sonrisa ilumina toda la foto','esta foto quedó increíble','qué vibra tan bonita transmites','se te ve felicísima y eso se contagia','qué linda foto, de verdad','tienes una energía preciosísima']};
 }
-function generateNaturalComments({name='',context='',count=100,link=''}={}){
- const cleanName=String(name||'').replace(/^@/,'').trim().split(/\s+/)[0];
- const display=cleanName?cleanName[0].toUpperCase()+cleanName.slice(1):'';
- const theme=commentTheme(context);
- const starts=['','¡','Wow, ','Oye, ','La verdad, ','Uff, ','Qué bonito, ','Me encanta, '];
- const ends=['',' 😍',' ✨',' ❤️',' 🔥',' 🥹','!!',' 😍✨',' ❤️✨'];
- const nameBits=display?[`, ${display}`,` ${display}`,`, ${display} 😍`,''] :[''];
- const details=context?[String(context).trim()]:[];
- const out=[],seen=new Set();let i=0;
- while(out.length<count&&i<count*30){i++;
-  const line=pick(theme.lines,i*7+out.length);
-  let text;
-  if(i%5===0&&details.length)text=`Qué lindo ${details[0]}${display?', '+display:''}`;
-  else if(i%7===0&&display)text=`Qué linda, ${display}`;
-  else text=pick(starts,i)+line+pick(nameBits,i*3);
-  text=(text+pick(ends,i*11)).replace(/\s+/g,' ').trim();
-  if(i%4===0)text=text.replace(/¡/,'').toLowerCase();
-  if(!seen.has(text.toLowerCase())){seen.add(text.toLowerCase());out.push(text);}
- }
- return out;
+const commentCoreKey=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();
+function generateNaturalComments({name='',context='',count=100,details=[],seed=Date.now(),exclude=[]}={}){
+ const display=String(name||'').replace(/^@/,'').trim().split(/\s+/)[0];const Name=display?display[0].toUpperCase()+display.slice(1):'';
+ const det=[...new Set((details&&details.length?details:[context].filter(Boolean)).filter(Boolean))];if(!det.length)det.push('esta foto');
+ const cores=new Set(exclude.map(commentCoreKey)),pool=[];const add=t=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);pool.push(t);}};
+ const frames=[d=>`qué bonito se ve ${d}`,d=>`${d} te favorece muchísimo`,d=>`me encanta ${d}`,d=>`con ${d} te ves preciosísima`,d=>`${d} fue la mejor elección`,d=>`qué bien se te ve ${d}`,d=>`amé ${d} en esta foto`,d=>`${d} te hace ver radiante`,d=>`de verdad que ${d} te queda de diez`,d=>`${d} combina perfecto contigo`];
+ for(const d of det)for(const fr of frames)add(fr(d));
+ const adjs=['preciosísima','lindísima','radiante','felicísima','increíble','hermosísima','espectacular','guapísima','divina','bellísima','encantadora','elegantísima','súper bonita','de revista','perfectísima'];
+ for(const a of adjs){add(`te ves ${a} en esta foto`);add(`qué ${a} te ves aquí`);add(`saliste ${a}, de verdad`);add(`en esta foto te ves ${a}`);}
+ const nouns=['sonrisa','energía','vibra','mirada','actitud','presencia','luz','alegría','estilo','confianza'];
+ for(const n of nouns)for(const a of ['preciosísima','contagiosa','increíble','única','hermosísima','especial','radiante','natural'])add(`tu ${n} se ve ${a}`);
+ ['esta foto quedó increíble','qué momento tan bonito capturaste','se nota que la estás pasando increíble','qué bonita energía transmite esta foto','esta foto merece estar enmarcada','se nota la felicidad en esta foto','este momento se ve de película','la luz de esta foto te favorece muchísimo'].forEach(add);
+ const base=[...pool];for(const b of base)for(const c of ['de verdad','en serio','tal cual','sin exagerar','100%','y se nota'])add(b+', '+c);
+ let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
+ for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
+ const emojis=['😍','✨','❤️','🔥','🥹','💖','🌟','👏','🫶','💕'],openers=['','¡','wow, ','oye, ','la verdad, ','uff, ','ok pero ','no inventes, ',''];
+ return pool.slice(0,count).map((core,i)=>{
+  let text=core;if(Name&&i%3===0)text=core+', '+Name;else if(Name&&i%7===0)text=Name+', '+core;
+  text=openers[Math.floor(rnd()*openers.length)]+text;
+  if(rnd()<.18)text=text.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if(rnd()<.14)text=text.replace(/\bqué\b/gi,'q');
+  if(rnd()<.12)text=text.replace(/(linda|preciosa|hermosa|bonita|wow|encanta)/i,m=>m+m.slice(-1).repeat(2));
+  const end=rnd();text+=end<.12?'!!':end<.2?'...':'';
+  const em=rnd()<.72?emojis[Math.floor(rnd()*emojis.length)]:'';
+  if(em)text=rnd()<.16?em+' '+text:text+' '+em;
+  text=rnd()<.38?text.charAt(0).toLowerCase()+text.slice(1):text.charAt(0).toUpperCase()+text.slice(1);
+  return text.replace(/\s+/g,' ').trim();
+ });
 }
-
 const chargeText=(s,qty)=>s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins'+(state.admin?' · $'+(orderTotal(s,qty)/COINS_PER_MXN).toFixed(2)+' MXN':'');
 async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
 
@@ -221,6 +228,11 @@ function optionMeta(s){
  parts.push(s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(s.salePricePer1000)+' coins / 1,000');
  return parts.join(' · ');
 }
+function analysisHtml(a){
+ if(!a)return '';
+ if(!a.read)return '<small>⚠️ No pude leer esa foto desde el link (puede ser privada). Escribe abajo qué se ve y genero sobre eso, sin inventar.</small>';
+ return `${a.image?`<img class="smm-analysis-img" src="${esc(a.image)}" alt="Foto del enlace" loading="lazy" onerror="this.remove()">`:''}<span><b>✅ Foto leída${a.seconds!=null?' en '+a.seconds+'s':''}:</b> ${esc(a.detected||a.name||'publicación detectada')}${a.details?.length?`<br><small>Se ve: ${esc(a.details.join(' · '))}</small>`:''}${a.caption?`<br><small>“${esc(String(a.caption).slice(0,140))}”</small>`:''}</span>`;
+}
 function render(){
  const box=document.getElementById('smmResults');if(!box)return;
  const groups=serviceGroups().filter(g=>!state.q||groupServices(g.key).length);
@@ -229,7 +241,7 @@ function render(){
  let s=options.find(x=>x.id===state.selected)||options.find(x=>x.stats?.badges?.includes('recommended'))||options.find(x=>x.stats?.badges?.includes('best'))||options[0];
  if(s)state.selected=s.id;
  const customComments=isCustomIgComments(s),commentLines=customComments?customCommentLines(state.customComments):[];
- const qty=customComments?commentLines.length:(state.quantity??defaultQty(s)??'');
+ const qty=customComments?(commentLines.length||Number(state.customCount||s.min)):(state.quantity??defaultQty(s)??'');
  const group=groups.find(g=>g.key===state.group);
  const totalCoins=s?orderTotal(s,qty):0,balanceCoins=state.wallet?Number(state.wallet.coins||0):null,missingCoins=(!state.admin&&balanceCoins!=null)?Math.max(0,Math.round((totalCoins-balanceCoins)*100)/100):0;
  const networkGroups=state.network?groups.filter(g=>g.network===state.network):groups;
@@ -264,22 +276,24 @@ function render(){
    </div>`:''}
    <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="Pega el enlace o @usuario" value="${esc(state.link)}"></label>
    <div class="smm-row2">
-   <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}" ${customComments?'readonly aria-readonly="true" title="La cantidad es el número de líneas"':''}></label>
+   <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${s.min}" max="${s.max}" value="${qty}"></label>
    <label class="smm-field"><span>Cargo en coins</span><input class="input smm-charge" id="smmCharge" readonly value="${chargeText(s,qty)}"></label>
    </div>
    <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>Mín. ${s.min.toLocaleString('es-MX')} · Máx. ${s.max.toLocaleString('es-MX')}${s.minChargeCoins?' · Cargo mínimo '+coinsFmt(s.minChargeCoins)+' coins/post':''}</span></div>
    ${customComments?`<div class="smm-custom-generator">
-     <b>✨ Surtido natural según la foto</b>
-     <small>Pega el enlace arriba, escribe quién es y qué se ve. KraveAI genera comentarios variados y humanos; puedes editarlos antes de pagar.</small>
+     <b>✨ Comentarios según la foto del link</b>
+     <small>1) Pega el enlace arriba: KraveAI lee la foto en segundos. 2) Elige cuántos comentarios quieres. 3) Genera: cada comentario distinto, con escritura humana. Los ves todos antes de pagar.</small>
+     <div class="smm-analysis" id="smmAnalysis">${state.customAnalysis?analysisHtml(state.customAnalysis):'<small>👀 Pega el enlace de la foto y la leo automáticamente…</small>'}</div>
      <div class="smm-row2">
-      <label class="smm-field"><span>Nombre de la persona</span><input class="input" id="smmCustomName" placeholder="Ej. Jimena" value="${esc(state.customName)}" autocomplete="off"></label>
-      <label class="smm-field"><span>¿Cuántos comentarios?</span><select class="input" id="smmCustomCount">${[...new Set([s.min,100,150,200,300,500].filter(x=>x>=s.min&&x<=s.max))].map(x=>`<option value="${x}" ${Number(state.customCount||s.min)===x?'selected':''}>${x.toLocaleString('es-MX')} comentarios</option>`).join('')}</select></label>
+      <label class="smm-field"><span>¿Cuántos comentarios? (escribe el número)</span><input class="input" id="smmCustomCount" type="number" inputmode="numeric" min="${s.min}" max="${Math.min(s.max,1000)}" step="1" value="${Number(state.customCount||s.min)}"></label>
+      <label class="smm-field"><span>Nombre de la persona</span><input class="input" id="smmCustomName" placeholder="Se detecta del link" value="${esc(state.customName)}" autocomplete="off"></label>
      </div>
-     <label class="smm-field"><span>¿Qué se ve en la foto?</span><input class="input" id="smmCustomContext" placeholder="Ej. vestido rojo · en la ducha · en la playa · cumpleaños" value="${esc(state.customContext)}" autocomplete="off"></label>
-     <button type="button" class="btn smm-generate-comments" id="smmGenerateComments">✨ Generar surtido natural</button>
-     <small class="smm-custom-hint" id="smmGenerateHint">Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} comentarios.</small>
+     <div class="smm-count-chips">${[100,150,200,300,500].filter(x=>x>=s.min&&x<=s.max).map(x=>`<button type="button" data-count="${x}">${x}</button>`).join('')}</div>
+     <label class="smm-field"><span>¿Qué se ve en la foto? (solo si no se detectó)</span><input class="input" id="smmCustomContext" placeholder="Ej. vestido rojo · en la ducha · en la playa" value="${esc(state.customContext)}" autocomplete="off"></label>
+     <button type="button" class="btn smm-generate-comments" id="smmGenerateComments">✨ Generar comentarios de esta foto</button>
+     <small class="smm-custom-hint" id="smmGenerateHint">Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} comentarios; puedes escribir cualquier cantidad desde ahí.</small>
     </div>
-    <label class="smm-field smm-custom-comments"><span>Comentarios personalizados</span><textarea class="input" id="smmCustomComments" rows="7" maxlength="50000" placeholder="Genera el surtido o escribe un comentario por línea" autocomplete="off">${esc(state.customComments)}</textarea><small class="smm-custom-hint" id="smmCustomHint">${commentLines.length.toLocaleString('es-MX')} comentario${commentLines.length===1?'':'s'} · uno por línea · mínimo ${s.min.toLocaleString('es-MX')} · máximo ${s.max.toLocaleString('es-MX')} · la cantidad y el cargo se calculan por líneas</small><div class="smm-comments-preview" id="smmCommentsPreview"></div></label>`:''}
+    <label class="smm-field smm-custom-comments"><span>Comentarios personalizados (editables)</span><textarea class="input" id="smmCustomComments" rows="7" maxlength="50000" placeholder="Aquí aparecen los comentarios generados, uno por línea" autocomplete="off">${esc(state.customComments)}</textarea><small class="smm-custom-hint" id="smmCustomHint"></small><div class="smm-comments-preview" id="smmCommentsPreview"></div></label>`:''}
     ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b id="smmWalletBalance">${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small id="smmWalletNote">${balanceCoins==null?'Verificando saldo…':missingCoins>0?'Te faltan '+coinsFmt(missingCoins)+' coins para este pedido':'Saldo después: '+coinsFmt(balanceCoins-totalCoins)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
    ${state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
      ${s.providerCostPer1000USD!=null?`<small>Costo oculto: $${s.providerCostPer1000USD} USD / 1,000 · Automático: 🪙 ${coinsFmt(s.autoPriceCoinsPer1000??Number(s.autoPricePer1000||0)*COINS_PER_MXN)} coins ($${s.autoPricePer1000} MXN) · Mínimo seguro: 🪙 ${coinsFmt(s.minSafeCoinsPer1000??Number(s.minSafePricePer1000||0)*COINS_PER_MXN)} coins ($${s.minSafePricePer1000} MXN)${s.profitPer1000MXN!=null?` · Ganancia aprox.: $${s.profitPer1000MXN} MXN / 1,000`:''}</small>`:''}
@@ -326,22 +340,104 @@ function render(){
  const sync=document.getElementById('smmSync');if(sync)sync.onclick=async()=>{try{await api('catalog',{refresh:true,limit:1});showToast('🔄 Catálogo sincronizado');state.services=[];load();}catch(e){showToast('❌ '+e.message);}};
  if(!s)return;
  const link=document.getElementById('smmLink'),qtyEl=document.getElementById('smmQty'),customEl=document.getElementById('smmCustomComments');
- link.oninput=e=>{state.link=e.target.value;state.orderRequestId=null;};
  const updateCoinGate=()=>{const total=orderTotal(s,qtyEl.value),bal=state.wallet?Number(state.wallet.coins||0):null,missing=bal==null?0:Math.max(0,Math.round((total-bal)*100)/100),btn=document.getElementById('smmOrder'),balEl=document.getElementById('smmWalletBalance'),note=document.getElementById('smmWalletNote');if(balEl)balEl.textContent=bal==null?'Mis coins':coinsFmt(bal)+' coins';if(note)note.textContent=bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para este pedido':'Saldo después: '+coinsFmt(bal-total)+' coins';if(btn&&s.enabled&&!state.admin&&!state.orderSending){btn.disabled=false;btn.classList.toggle('is-blocked',missing>0);btn.textContent=missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):'Pagar con coins y enviar';}return{total,bal,missing};};
- qtyEl.oninput=e=>{if(customComments)return;state.quantity=Number(e.target.value);state.orderRequestId=null;document.getElementById('smmTime').textContent=avgTime(s,state.quantity);document.getElementById('smmCharge').value=chargeText(s,state.quantity);updateCoinGate();};
- if(customEl)customEl.oninput=e=>{state.customComments=e.target.value;state.orderRequestId=null;const lines=customCommentLines(state.customComments);state.quantity=lines.length;qtyEl.value=lines.length;document.getElementById('smmTime').textContent=avgTime(s,lines.length);document.getElementById('smmCharge').value=chargeText(s,lines.length);const hint=document.getElementById('smmCustomHint');if(hint)hint.textContent=lines.length.toLocaleString('es-MX')+' comentario'+(lines.length===1?'':'s')+' · uno por línea · mínimo '+s.min.toLocaleString('es-MX')+' · máximo '+s.max.toLocaleString('es-MX')+' · la cantidad y el cargo se calculan por líneas';updateCoinGate();};
- 
+ const syncCharge=n=>{document.getElementById('smmTime').textContent=avgTime(s,n);document.getElementById('smmCharge').value=chargeText(s,n);updateCoinGate();};
+ const renderPreview=()=>{
+  const prev=document.getElementById('smmCommentsPreview'),hint=document.getElementById('smmCustomHint');if(!customEl)return;
+  const lines=customCommentLines(customEl.value),unique=new Set(lines.map(commentCoreKey)).size,dup=lines.length-unique;
+  if(hint)hint.textContent=lines.length?`${lines.length.toLocaleString('es-MX')} comentarios · ${unique.toLocaleString('es-MX')} distintos${dup?' · ⚠️ '+dup+' repetido'+(dup===1?'':'s')+' (edítalos o genera otro surtido)':' · ✅ ninguno repetido'} · mínimo ${s.min.toLocaleString('es-MX')}`:'Todavía no hay comentarios: pega el link, elige cuántos y genera.';
+  if(prev)prev.innerHTML=lines.length?`<b>Vista previa · los ${lines.length.toLocaleString('es-MX')} comentarios que se enviarán</b>`+lines.map((x,i)=>`<span>${i+1}. ${esc(x)}</span>`).join(''):'';
+ };
+ const setCount=(n,fromQty=false)=>{
+  n=Math.round(Number(n)||0);state.customCount=n;state.quantity=n;state.orderRequestId=null;
+  const countEl=document.getElementById('smmCustomCount');if(countEl&&document.activeElement!==countEl)countEl.value=n||'';
+  if(!fromQty)qtyEl.value=n||'';
+  const hint=document.getElementById('smmGenerateHint');
+  if(hint&&customComments)hint.textContent=n<s.min?`⚠️ Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} comentarios; escribe ${s.min.toLocaleString('es-MX')} o más.`:`Cantidad libre: ${n.toLocaleString('es-MX')} comentarios distintos. Genera para verlos todos antes de pagar.`;
+  syncCharge(Math.max(n,0));
+ };
+ /* Análisis automático al pegar el enlace: en segundos, con contador. */
+ let analyzeTimer=null,analyzeSeq=0;
+ const analyzeLink=async()=>{
+  if(!customComments)return null;
+  const value=link.value.trim();if(!value||!/instagram\.com|@/i.test(value))return null;
+  if(state.customAnalysis&&state.customAnalysisLink===value)return state.customAnalysis;
+  const seq=++analyzeSeq,boxEl=document.getElementById('smmAnalysis'),t0=Date.now();
+  const tick=()=>{if(boxEl&&seq===analyzeSeq)boxEl.innerHTML=`<small>👀 Leyendo la foto del link… ${Math.floor((Date.now()-t0)/1000)}s</small>`;};
+  tick();const timer=setInterval(tick,500);
+  try{
+   const d=await api('analyze-link',{link:value},20000);
+   if(seq!==analyzeSeq)return null;
+   d.seconds=Math.max(1,Math.round((Date.now()-t0)/1000));
+   state.customAnalysis=d;state.customAnalysisLink=value;
+   if(d.name&&!state.customName){state.customName=d.name;const n=document.getElementById('smmCustomName');if(n)n.value=d.name;}
+   if(d.context&&!state.customContext){state.customContext=d.context;const c=document.getElementById('smmCustomContext');if(c)c.value=d.context;}
+   if(boxEl)boxEl.innerHTML=analysisHtml(d);
+   return d;
+  }catch(e){
+   if(seq===analyzeSeq&&boxEl)boxEl.innerHTML='<small>⚠️ No pude leer la foto todavía. Escribe abajo qué se ve, o revisa que el link sea de una foto pública.</small>';
+   return null;
+  }finally{clearInterval(timer);}
+ };
+ link.oninput=e=>{
+  const value=e.target.value;state.orderRequestId=null;
+  if(customComments&&value.trim()!==state.customAnalysisLink){
+   state.link=value;state.customAnalysis=null;state.customName='';state.customContext='';state.customComments='';
+   const n=document.getElementById('smmCustomName'),c=document.getElementById('smmCustomContext'),boxEl=document.getElementById('smmAnalysis');
+   if(n)n.value='';if(c)c.value='';if(customEl){customEl.value='';renderPreview();}
+   if(boxEl)boxEl.innerHTML=value.trim()?'<small>👀 Leyendo la foto del link…</small>':'<small>👀 Pega el enlace de la foto y la leo automáticamente…</small>';
+   clearTimeout(analyzeTimer);analyzeTimer=setTimeout(analyzeLink,500);
+  }else state.link=value;
+ };
+ link.onpaste=()=>{if(customComments){clearTimeout(analyzeTimer);analyzeTimer=setTimeout(analyzeLink,350);}};
+ if(customComments&&state.link&&!state.customAnalysis)analyzeTimer=setTimeout(analyzeLink,400);
+ qtyEl.oninput=e=>{
+  state.orderRequestId=null;
+  if(customComments){setCount(e.target.value,true);return;}
+  state.quantity=Number(e.target.value);syncCharge(state.quantity);
+ };
+ const countEl=document.getElementById('smmCustomCount');
+ if(countEl)countEl.oninput=e=>setCount(e.target.value);
+ box.querySelectorAll('[data-count]').forEach(b=>b.onclick=()=>setCount(Number(b.dataset.count)));
+ if(customEl){customEl.oninput=e=>{state.customComments=e.target.value;state.orderRequestId=null;const lines=customCommentLines(state.customComments);state.quantity=lines.length;state.customCount=lines.length||state.customCount;qtyEl.value=lines.length||state.customCount;const ce=document.getElementById('smmCustomCount');if(ce&&document.activeElement!==ce)ce.value=lines.length||state.customCount;syncCharge(lines.length||state.customCount);renderPreview();};renderPreview();}
  const genBtn=document.getElementById('smmGenerateComments');
- if(genBtn)genBtn.onclick=async()=>{const nameEl=document.getElementById('smmCustomName'),ctxEl=document.getElementById('smmCustomContext'),countEl=document.getElementById('smmCustomCount'),hint=document.getElementById('smmGenerateHint');
-  state.customName=nameEl?.value||'';state.customContext=ctxEl?.value||'';state.customCount=Number(countEl?.value||s.min);
-  genBtn.disabled=true;genBtn.textContent='✨ Leyendo la foto y generando…';
-  let comments=[],detected='';
-  try{const d=await api('generate-comments',{link:link.value.trim(),name:state.customName,context:state.customContext,count:state.customCount},20000);comments=d.comments||[];detected=d.detected||'';if(d.name&&!state.customName){state.customName=d.name;if(nameEl)nameEl.value=d.name;}if(d.context&&!state.customContext){state.customContext=d.context;if(ctxEl)ctxEl.value=d.context;}}catch(e){}
-  if(!comments.length)comments=generateNaturalComments({name:state.customName,context:state.customContext,count:state.customCount,link:link.value.trim()});
-  state.customComments=comments.join('\n');state.quantity=comments.length;state.orderRequestId=null;
-  if(customEl){customEl.value=state.customComments;customEl.dispatchEvent(new Event('input',{bubbles:true}));}
-  if(hint)hint.textContent='✅ '+comments.length.toLocaleString('es-MX')+' comentarios variados generados'+(detected?' · detectado: '+detected:'')+'. Revísalos o edítalos antes de pagar.';
-  genBtn.disabled=false;genBtn.textContent='✨ Generar otro surtido';showToast('✨ Surtido natural generado');};
+ if(genBtn)genBtn.onclick=async()=>{
+  const nameEl=document.getElementById('smmCustomName'),ctxEl=document.getElementById('smmCustomContext'),hint=document.getElementById('smmGenerateHint');
+  const value=link.value.trim(),count=Math.round(Number(document.getElementById('smmCustomCount')?.value||qtyEl.value||0));
+  if(!value){if(hint)hint.textContent='⚠️ Pega primero el enlace de la foto: primero la leo y sobre eso genero los comentarios.';link.focus();return;}
+  if(!Number.isInteger(count)||count<s.min||count>Math.min(s.max,1000)){if(hint)hint.textContent=`⚠️ Escribe una cantidad libre entre ${s.min.toLocaleString('es-MX')} y ${Math.min(s.max,1000).toLocaleString('es-MX')} comentarios.`;document.getElementById('smmCustomCount')?.focus();return;}
+  state.customName=nameEl?.value||'';state.customContext=ctxEl?.value||'';setCount(count);
+  genBtn.disabled=true;genBtn.textContent='👀 Leyendo la foto del link…';
+  const analysis=await analyzeLink();
+  if(analysis&&!analysis.read&&!state.customContext.trim()){
+   genBtn.disabled=false;genBtn.textContent='✨ Generar comentarios de esta foto';
+   if(hint)hint.textContent='⚠️ No pude leer esa foto (puede ser privada). Escribe qué se ve en la foto y genero sobre eso, sin inventar.';
+   ctxEl?.focus();return;
+  }
+  genBtn.textContent='✨ Generando '+count.toLocaleString('es-MX')+' comentarios distintos…';
+  let comments=[];
+  try{
+   const d=await api('generate-comments',{link:value,name:state.customName,context:state.customContext,count,seed:Date.now()},25000);
+   comments=d.comments||[];
+   if(d.analysis){state.customAnalysis={...d.analysis,seconds:state.customAnalysis?.seconds};state.customAnalysisLink=value;const boxEl=document.getElementById('smmAnalysis');if(boxEl)boxEl.innerHTML=analysisHtml(state.customAnalysis);}
+   if(d.name&&!state.customName){state.customName=d.name;if(nameEl)nameEl.value=d.name;}
+   if(d.context&&!state.customContext){state.customContext=d.context;if(ctxEl)ctxEl.value=d.context;}
+  }catch(e){
+   if(!state.customContext.trim()&&!analysis?.read){genBtn.disabled=false;genBtn.textContent='✨ Generar comentarios de esta foto';if(hint)hint.textContent='⚠️ '+e.message;return;}
+  }
+  /* Garantía en pantalla: cero repetidos; si faltan, se completan únicos. */
+  const seen=new Set();comments=comments.filter(x=>{const k=commentCoreKey(x);if(seen.has(k))return false;seen.add(k);return true;});
+  if(comments.length<count){
+   const extra=generateNaturalComments({name:state.customName||analysis?.name||'',context:state.customContext||analysis?.context||'',details:analysis?.details||[],count:count-comments.length,seed:Date.now()+7,exclude:comments});
+   comments=comments.concat(extra);
+  }
+  comments=comments.slice(0,count);
+  state.customComments=comments.join('\n');state.quantity=comments.length;state.customCount=comments.length;state.orderRequestId=null;
+  if(customEl){customEl.value=state.customComments;renderPreview();}
+  qtyEl.value=comments.length;syncCharge(comments.length);
+  const unique=new Set(comments.map(commentCoreKey)).size;
+  if(hint)hint.textContent=`✅ ${comments.length.toLocaleString('es-MX')} comentarios generados sobre la foto · ${unique.toLocaleString('es-MX')} distintos, ninguno repetido. Revísalos abajo antes de pagar.`;
+  genBtn.disabled=false;genBtn.textContent='✨ Generar otro surtido distinto';showToast('✨ Comentarios de la foto generados');};
 const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try{await api('set-price',{service:s.id,priceCoins:document.getElementById('smmSale').value});showToast('💰 Precio guardado');state.services=[];load();}catch(err){showToast('❌ '+err.message);}};
  const payBox=box.querySelector('.smm-pay');
  const showPay=(html,scroll=true)=>{payBox.innerHTML=html;if(scroll)payBox.scrollIntoView({behavior:'smooth',block:'nearest'});};
@@ -355,6 +451,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
   if(!link.value.trim()){payError('Falta el enlace','Pega el enlace o @usuario y vuelve a tocar Pagar.');link.focus();return;}
   const commentLines=customComments?customCommentLines(customEl?.value??state.customComments):[];
   if(customComments&&(!commentLines.length||commentLines.length<s.min||commentLines.length>s.max)){payError('Comentarios personalizados',`Escribe un comentario por línea. Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} y máximo ${s.max.toLocaleString('es-MX')} comentarios; llevas ${commentLines.length.toLocaleString('es-MX')}. No se descontó nada.`);customEl?.focus();return;}
+  if(customComments&&new Set(commentLines.map(commentCoreKey)).size!==commentLines.length){payError('Comentarios repetidos','Hay comentarios repetidos: cada uno debe ser diferente. Genera otro surtido o edita los repetidos. No se descontó nada.');customEl?.focus();return;}
   if(customComments&&commentLines.some(x=>x.length>500)){payError('Comentario demasiado largo','Cada comentario puede tener máximo 500 caracteres. Revisa las líneas y vuelve a intentar. No se descontó nada.');customEl?.focus();return;}
   if(!Number.isInteger(Number(qtyEl.value))||Number(qtyEl.value)<s.min||Number(qtyEl.value)>s.max){payError('Cantidad no válida',`La cantidad debe estar entre ${s.min.toLocaleString('es-MX')} y ${s.max.toLocaleString('es-MX')}.`);qtyEl.focus();return;}
   let total=orderTotal(s,qtyEl.value);

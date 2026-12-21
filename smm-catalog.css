@@ -150,3 +150,11 @@ html[data-krave-theme="night"] .smm-wallet-strip,html[data-krave-theme="night"] 
 .smm-custom-generator{display:grid;gap:10px;padding:14px;border:1px solid rgba(59,130,246,.25);border-radius:18px;background:linear-gradient(135deg,rgba(59,130,246,.10),rgba(236,72,153,.08))}.smm-custom-generator>b{font-size:1rem}.smm-custom-generator>small{opacity:.78;line-height:1.35}.smm-generate-comments{width:100%;font-weight:800}
 
 .smm-comments-preview{display:grid;gap:6px;margin-top:10px;padding:12px;border-radius:14px;background:rgba(255,255,255,.55)}.smm-comments-preview span{font-size:.92rem;line-height:1.35}.smm-comments-preview small{opacity:.75}
+
+/* Comentarios según la foto: análisis del link + cantidad libre + vista previa completa */
+.smm-analysis{display:flex;gap:10px;align-items:center;padding:10px;border-radius:14px;background:rgba(255,255,255,.55);line-height:1.35}
+.smm-analysis-img{width:56px;height:56px;object-fit:cover;border-radius:12px;flex:0 0 auto}
+.smm-count-chips{display:flex;gap:6px;flex-wrap:wrap}
+.smm-count-chips button{border:1px solid rgba(59,130,246,.35);background:rgba(255,255,255,.6);border-radius:999px;padding:.35rem .8rem;font:inherit;font-weight:800;cursor:pointer}
+.smm-comments-preview{max-height:320px;overflow:auto}
+.smm-comments-preview:empty{display:none}

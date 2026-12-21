@@ -16,3 +16,8 @@ id = "REPLACE_WITH_KV_NAMESPACE_ID"
 # Secrets (dashboard or wrangler secret put; never commit values):
 # SMM_PROVIDER_API_KEY
 # KRAVE_ADMIN_TOKEN
+
+# Visión real de la foto para comentarios personalizados (opcional pero recomendado):
+# en el dashboard: Worker kraveai-smm > Settings > Bindings > Add > Workers AI, nombre AI.
+[ai]
+binding = "AI"
