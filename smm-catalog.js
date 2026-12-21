@@ -40,6 +40,10 @@ function generateNaturalComments({name='',context='',count=100,details=[],seed=D
  const nouns=['sonrisa','energía','vibra','mirada','actitud','presencia','luz','alegría','estilo','confianza'];
  for(const n of nouns)for(const a of ['preciosísima','contagiosa','increíble','única','hermosísima','especial','radiante','natural'])add(`tu ${n} se ve ${a}`);
  ['esta foto quedó increíble','qué momento tan bonito capturaste','se nota que la estás pasando increíble','qué bonita energía transmite esta foto','esta foto merece estar enmarcada','se nota la felicidad en esta foto','este momento se ve de película','la luz de esta foto te favorece muchísimo'].forEach(add);
+
+ for(const d of det){add(`${d} todo que ver`);add(`serviste con ${d}`);add(`devoraste con ${d}`);add(`obsesionada con ${d}`);add(`amamos ${d}`);add(`pásame el tip de ${d}`);}
+ ['reina, qué guapa te ves','diosa como siempre','muñeca, saliste preciosísima','amigaaa qué guapa','mana, te ves increíble','hermosa como siempre','la más guapa, sin discusión','icónica como siempre','main character total en esta foto','pelo, maquillaje, todo de diez','qué nivel de guapa','no puedo contigo, qué guapa','guapísima, como de portada','amamos verte así de feliz','obsesionada con esta foto','serviste, reina','devoraste en esta foto','todo que ver esta foto','qué vibra tan bonita, reina','esa actitud de reina me encanta','amiga, ese glow es otro nivel'].forEach(add);
+ if(Name){add(`reina ${Name}, qué guapa`);add(`${Name} hermosa como siempre`);add(`amamos a ${Name} en esta foto`);add(`${Name}, serviste`);}
  const base=[...pool];for(const b of base)for(const c of ['de verdad','en serio','tal cual','sin exagerar','100%','y se nota'])add(b+', '+c);
  let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
  for(let i=pool.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}

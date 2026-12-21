@@ -748,6 +748,15 @@ function naturalComments(name,context,count,details=[],seed=1){
  for(const n of nouns)for(const a of nounAdjs){add(`tu ${n} se ve ${a}`);add(`qué ${a} tu ${n} en esta foto`);}
  const moments=['esta foto quedó increíble','qué momento tan bonito capturaste','la foto tiene una vibra preciosísima','se nota que la estás pasando increíble','este momento se ve felicísimo','qué bonita energía transmite esta foto','la composición de la foto quedó perfecta','esta es de esas fotos que se quedan guardadas','se ve que fue un día bonito','qué buena foto, transmite muchísimo','el ambiente de la foto está preciosísimo','esta foto merece estar enmarcada','qué bonito recuerdo se ve aquí','la luz de esta foto te favorece muchísimo','se nota la felicidad en esta foto','este momento se ve de película'];
  moments.forEach(add);
+
+ /* Estilo comentarios reales de IG México (famosas/conductoras):
+    frases originales en ese registro, adaptadas al nombre/detalle,
+    sin copiar comentarios exactos de nadie. */
+ const mxDetail=[d=>`${d} todo que ver`,d=>`serviste con ${d}`,d=>`devoraste con ${d}`,d=>`obsesionada con ${d}`,d=>`amamos ${d}`,d=>`pásame el tip de ${d}`,d=>`de dónde es ${d}? necesito saber`,d=>`${d} de portada, literal`,d=>`qué nivel con ${d}`,d=>`${d} y esa actitud, combinación ganadora`];
+ for(const d of det)for(const fr of mxDetail)add(fr(d));
+ const mxPerson=['reina, qué guapa te ves','diosa como siempre','muñeca, saliste preciosísima','amigaaa qué guapa','mana, te ves increíble','hermosa como siempre','la más guapa, sin discusión','icónica como siempre','main character total en esta foto','pelo, maquillaje, todo de diez','qué nivel de guapa','no puedo contigo, qué guapa','guapísima, como de portada','esa sonrisa de portada','amamos verte así de feliz','obsesionada con esta foto','qué guapa, pregunta seria: cómo le haces','serviste, reina','devoraste en esta foto','todo que ver esta foto','la foto, el look, tú: todo perfecto','qué vibra tan bonita, reina','hermosa por dentro y por fuera, se nota','esa actitud de reina me encanta','guapa, elegante y con mucha luz','amiga, ese glow es otro nivel','qué bonita te ves, de verdad amamos','sonrisa que ilumina todo, como siempre','qué porte, qué elegancia','preciosa, como salida de revista'];
+ mxPerson.forEach(add);
+ if(Name){add(`reina ${Name}, qué guapa`);add(`${Name} hermosa como siempre`);add(`amamos a ${Name} en esta foto`);add(`${Name}, serviste`);add(`qué guapa ${Name}, todo que ver`);}
  const closers=['de verdad','en serio','tal cual','sin exagerar','100%','lo digo en serio','y se nota','como siempre'];
  const base=[...pool];
  for(const b of base)for(const c of closers)add(b+', '+c);
