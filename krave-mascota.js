@@ -417,7 +417,7 @@
     if (estado !== "idle" && duracionMs) estadoTimer = setTimeout(() => setEstadoMascota("idle"), duracionMs);
   }
   /* Ciclo visible: habla, esfera, laptop */
-  setInterval(()=>{const estados=["esfera","laptop","idle"];const i=estados.indexOf(estadoMascota);setEstadoMascota(estados[(i+1)%3],6500);if(estadoMascota==="idle")hablar();},7000);
+  setInterval(()=>{const estados=["esfera","laptop","idle"];const i=estados.indexOf(estadoMascota);estadoMascota=estados[(i+1)%3];pintarEstadoMascota();if(estadoMascota==="idle")hablar();},7000);
   setInterval(()=>{const f=document.getElementById("kraveMascotaFlotante");if(f)f.style.display=document.getElementById("view-home")?.classList.contains("active")?"none":"";},500);
   /* Estados según tarea: esfera analiza/piensa/procesa pedido;
      laptop escribe/trabaja/carga; idle flota y respira. */
