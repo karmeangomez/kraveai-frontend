@@ -393,7 +393,7 @@
   const VIDEOS_MASCOTA = { esfera: "/mascotas-animadas/esfera.mp4", laptop: "/mascotas-animadas/laptop.mp4" };
   let estadoMascota = "esfera", estadoTimer = null;
   function videoMascotaHtml(clase) {
-    return `<video class="${clase}" src="${VIDEOS_MASCOTA[estadoMascota] || VIDEOS_MASCOTA.esfera}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`;
+    const v=VIDEOS_MASCOTA[estadoMascota]||VIDEOS_MASCOTA.esfera; return `<video class="${clase}" src="${v}" poster="${v.replace(".mp4",".jpg")}" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>`;
   }
   function contenidoMascota(c, estadoFigura) {
     if (estadoMascota === "esfera" || estadoMascota === "laptop") {

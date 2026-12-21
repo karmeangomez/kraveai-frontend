@@ -41,6 +41,18 @@
   force = true
 
 [[redirects]]
+  from = "/mascotas-animadas/esfera.jpg"
+  to = "/.netlify/functions/krave-mascota-video/esfera.jpg"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/laptop.jpg"
+  to = "/.netlify/functions/krave-mascota-video/laptop.jpg"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
