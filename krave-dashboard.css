@@ -574,3 +574,16 @@ button:active,.card:active,.nav .item:active{transform:scale(.97)}
 .topbar,.nav,.krave-sheet,.sheet,.modal,.drawer,.krave-sidebar,.krave-ig-mini{background:linear-gradient(160deg,rgba(255,255,255,.72),rgba(255,255,255,.38))!important;backdrop-filter:blur(26px) saturate(190%)!important;-webkit-backdrop-filter:blur(26px) saturate(190%)!important;border:1px solid rgba(255,255,255,.8)!important;box-shadow:0 20px 48px rgba(70,140,220,.20),inset 0 1px 0 #fff!important}
 input,select,textarea{background:rgba(255,255,255,.55)!important;backdrop-filter:blur(16px) saturate(170%);-webkit-backdrop-filter:blur(16px) saturate(170%);border:1px solid rgba(255,255,255,.85)!important;box-shadow:inset 0 1px 0 #fff,0 8px 22px rgba(70,140,220,.10)!important}
 .btn,button{border-radius:999px}
+
+/* Liquid glass visible */
+body{background:radial-gradient(700px 500px at 10% 0%,rgba(34,211,238,.55),transparent 60%),radial-gradient(700px 500px at 100% 15%,rgba(59,130,246,.50),transparent 60%),radial-gradient(600px 500px at 50% 110%,rgba(168,85,247,.35),transparent 60%),linear-gradient(180deg,#dff4ff,#eef7ff)!important;background-attachment:fixed!important}
+.card,.row,.client-card,.svc,.krave-metric,.krave-hero,.topbar,.nav,.krave-sheet{background:linear-gradient(160deg,rgba(255,255,255,.58),rgba(255,255,255,.24))!important;backdrop-filter:blur(28px) saturate(200%)!important;-webkit-backdrop-filter:blur(28px) saturate(200%)!important;border:1px solid rgba(255,255,255,.9)!important}
+
+/* Fluidez y menú inferior deslizante */
+*{ -webkit-tap-highlight-color:transparent }
+.view{content-visibility:auto;contain-intrinsic-size:800px}
+.nav{will-change:transform;transform:translateZ(0);transition:transform .35s cubic-bezier(.2,.8,.2,1),opacity .25s ease!important}
+.nav.nav-hidden{transform:translateY(calc(100% + 18px))!important;opacity:.0;pointer-events:none}
+.nav .item{transition:transform .18s ease,background .18s ease!important}
+.nav .item:active{transform:scale(.92)}
+img{content-visibility:auto}

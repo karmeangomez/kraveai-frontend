@@ -207,7 +207,7 @@
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!(fs>=70&&fs<=150))fs=100;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
 <link rel="stylesheet" href="/smm-catalog.css?v=20261221-ig-cuentas-propias">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-clientes-una-columna">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-liquid-glass-visible">
 <link rel="stylesheet" href="/krave-mascota.css?v=20261221-ig-registro-heartbeat">
 </head>
 <body>
@@ -513,6 +513,9 @@ showView('home');
   const dy2=t.clientY-sy; if(sy<120&&scrollY<=0&&dy2>90&&Math.abs(dx)<60){location.reload();return;} if(dx>70&&dy<60&&kraveViewStack.length>1){kraveViewStack.pop();kraveGoingBack=true;showView(kraveViewStack[kraveViewStack.length-1]||'home');kraveGoingBack=false;}
  },{passive:true});
 })();
+
+/* Menú inferior se desliza al bajar, vuelve al subir */
+(()=>{let lastY=scrollY,tick=false;addEventListener('scroll',()=>{if(tick)return;tick=true;requestAnimationFrame(()=>{const nav=document.querySelector('.nav'),y=scrollY;if(nav){if(y>lastY+8&&y>140)nav.classList.add('nav-hidden');else if(y<lastY-8||y<80)nav.classList.remove('nav-hidden');}lastY=y;tick=false;});},{passive:true});})();
 
 /* ====== Ajuste badge ====== */
 const navEl=document.querySelector('.nav');
