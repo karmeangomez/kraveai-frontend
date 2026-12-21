@@ -363,14 +363,32 @@
       <span class="masc-sombra"></span></span>`;
   }
 
-  const FRASES = ["¡Hola! ¿Listo para crecer? 🚀", "Yo cuido tus redes 🐾",
+  /* La mascota sabe quién entró: Admin por su sesión y cada cliente por
+     el perfil guardado de su cuenta (nombre, o usuario si no hay nombre). */
+  function nombreUsuario() {
+    if (sessionStorage.getItem("krave_admin")) return "Admin";
+    try {
+      const u = JSON.parse(localStorage.getItem("krave_user_profile") || "null") || {};
+      const bruto = String(u.name || u.username || "").trim().replace(/^@+/, "");
+      if (!bruto) return "";
+      const nombre = bruto.split(/\s+/)[0];
+      return nombre.charAt(0).toUpperCase() + nombre.slice(1);
+    } catch (e) { return ""; }
+  }
+  function saludo() {
+    const nombre = nombreUsuario();
+    return nombre ? `¡Hola, ${nombre}! 👋 ¿Listo para crecer? 🚀` : "¡Hola! 👋 ¿Listo para crecer? 🚀";
+  }
+  const FRASES = ["Yo cuido tus redes 🐾",
     "Elige una red y a vender 💪", "¡Hoy crecemos! 🔥", "Tócame para cambiarme ✨"];
   /* El crédito ya no va fijo en el header: lo dice la mascota al entrar,
      se queda varios segundos, desaparece y se repite cada rato todo el día. */
   const CREDITO = "Created by Karmean Gomez";
+  const SALUDO_VISIBLE_MS = 4500;
   const CREDITO_VISIBLE_MS = 5500;   /* varios segundos en pantalla */
   const CREDITO_CADA_MS = 45000;     /* se repite cada 45 s tras desaparecer */
   let fraseIdx = 0, hablandoTimer = null, creditoTimer = null, creditoActivo = false;
+  let identidadSaludada = "", saludoPendiente = false;
 
   function pintar() {
     const c = cfg();
@@ -388,7 +406,8 @@
     const cuadro = document.getElementById("kraveMascotaCuadro");
     const globo = document.getElementById("kraveMascotaGlobo");
     if (!cuadro || !globo) return false;
-    globo.textContent = texto || FRASES[fraseIdx++ % FRASES.length];
+    globo.textContent = texto || (fraseIdx++ % (FRASES.length + 1) === 0
+      ? saludo() : FRASES[(fraseIdx - 1) % FRASES.length]);
     globo.classList.add("show");
     cuadro.innerHTML = figura(cfg(), "hablando");
     clearTimeout(hablandoTimer);
@@ -416,13 +435,36 @@
     hablar(CREDITO, CREDITO_VISIBLE_MS);
     programarCredito(CREDITO_VISIBLE_MS + CREDITO_CADA_MS);
   }
+  /* Al entrar saluda primero por nombre y después dice el crédito. Si la
+     mascota aún no se ve (otra vista / segundo plano), espera y saluda
+     en cuanto aparezca, sin perder el nombre de quien entró. */
+  function saludarAlEntrar() {
+    if (!creditoActivo || !saludoPendiente) return;
+    if (!mascotaVisible()) { clearTimeout(creditoTimer); creditoTimer = setTimeout(saludarAlEntrar, 2000); return; }
+    saludoPendiente = false;
+    identidadSaludada = nombreUsuario();
+    hablar(saludo(), SALUDO_VISIBLE_MS);
+    programarCredito(SALUDO_VISIBLE_MS + 700);
+  }
   function vigilarEntrada() {
     const dentro = !document.body.classList.contains("locked");
     if (dentro && !creditoActivo) {
       creditoActivo = true;
-      programarCredito(700); /* al entrar a la app, lo dice de una vez */
+      saludoPendiente = true;
+      clearTimeout(creditoTimer);
+      creditoTimer = setTimeout(saludarAlEntrar, 700);
+    } else if (dentro && creditoActivo) {
+      /* Cambio de cuenta sin salir de la app: saluda al nuevo usuario. */
+      const nombre = nombreUsuario();
+      if (nombre && nombre !== identidadSaludada && !saludoPendiente) {
+        saludoPendiente = true;
+        clearTimeout(creditoTimer);
+        creditoTimer = setTimeout(saludarAlEntrar, 700);
+      }
     } else if (!dentro && creditoActivo) {
       creditoActivo = false;
+      saludoPendiente = false;
+      identidadSaludada = "";
       clearTimeout(creditoTimer);
       const globo = document.getElementById("kraveMascotaGlobo");
       if (globo) globo.classList.remove("show");
@@ -526,6 +568,8 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) vigilarEntrada();
   });
+  /* Detecta también el cambio de cuenta (Admin ↔ cliente) sin recargar. */
+  setInterval(vigilarEntrada, 1500);
   vigilarEntrada();
-  window.kraveMascota = { figura, cfg, abrirSelector, hablar, decirCredito };
+  window.kraveMascota = { figura, cfg, abrirSelector, hablar, decirCredito, saludo, nombreUsuario };
 })();
