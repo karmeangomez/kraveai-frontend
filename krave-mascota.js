@@ -462,11 +462,11 @@
     globo.textContent = texto || (fraseIdx++ % (FRASES.length + 1) === 0
       ? saludo() : FRASES[(fraseIdx - 1) % FRASES.length]);
     globo.classList.add("show");
-    cuadro.innerHTML = contenidoMascota(cfg(), "hablando");
+    pintarEstadoMascota();
     clearTimeout(hablandoTimer);
     hablandoTimer = setTimeout(() => {
       globo.classList.remove("show");
-      cuadro.innerHTML = contenidoMascota(cfg(), "normal");
+      pintarEstadoMascota();
     }, duracionMs || 3400);
     return true;
   }
