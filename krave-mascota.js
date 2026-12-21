@@ -391,7 +391,7 @@
   let identidadSaludada = "", saludoPendiente = false;
 
   const VIDEOS_MASCOTA = { esfera: "/mascotas-animadas/esfera.mp4", laptop: "/mascotas-animadas/laptop.mp4" };
-  let estadoMascota = "idle", estadoTimer = null;
+  let estadoMascota = "esfera", estadoTimer = null;
   function videoMascotaHtml(clase) {
     return `<video class="${clase}" src="${VIDEOS_MASCOTA[estadoMascota] || VIDEOS_MASCOTA.esfera}" autoplay muted loop playsinline preload="metadata" aria-hidden="true"></video>`;
   }
@@ -436,7 +436,7 @@
       if (esAnalisisPedido) setEstadoMascota("esfera");
       else if (esCarga) setEstadoMascota("laptop");
       try { return await fetchOriginal(...args); }
-      finally { if (esAnalisisPedido || esCarga) setEstadoMascota("idle", 1200); }
+      finally { if (esAnalisisPedido || esCarga) setEstadoMascota("esfera", 1200); }
     };
   }
 
