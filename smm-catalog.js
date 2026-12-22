@@ -33,71 +33,84 @@ function commentTheme(ctx){const c=String(ctx||'').toLowerCase();
  return{detail:ctx||'esta foto',emojis:['✨','❤️','😍','🔥','🥹'],lines:['te ves preciosísima en esta foto','qué bonita te ves aquí','tu sonrisa ilumina toda la foto','esta foto quedó increíble','qué vibra tan bonita transmites','se te ve felicísima y eso se contagia','qué linda foto, de verdad','tienes una energía preciosísima']};
 }
 const commentCoreKey=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();
-function generateNaturalComments({name='',context='',count=100,details=[],seed=Date.now(),exclude=[]}={}){
- const display=String(name||'').replace(/^@/,'').trim().split(/\s+/)[0];const Name=display?display[0].toUpperCase()+display.slice(1):'';
- const det=[...new Set((details&&details.length?details:[context].filter(Boolean)).filter(Boolean))];if(!det.length)det.push('esta foto');
- const cores=new Set(exclude.map(commentCoreKey)),pool=[],hot=new Set();let tagHot=true;const add=t=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);pool.push(t);if(tagHot)hot.add(k);}};
- const frames=[d=>`qué bonito se ve ${d}`,d=>`${d} te favorece muchísimo`,d=>`me encanta ${d}`,d=>`con ${d} te ves preciosísima`,d=>`${d} fue la mejor elección`,d=>`qué bien se te ve ${d}`,d=>`amé ${d} en esta foto`,d=>`${d} te hace ver radiante`,d=>`de verdad que ${d} te queda de diez`,d=>`${d} combina perfecto contigo`];
- for(const d of det)for(const fr of frames)add(fr(d));
- tagHot=false;
- const adjs=['preciosísima','lindísima','radiante','felicísima','increíble','hermosísima','espectacular','guapísima','divina','bellísima','encantadora','elegantísima','súper bonita','de revista','perfectísima'];
- for(const a of adjs){add(`te ves ${a} en esta foto`);add(`qué ${a} te ves aquí`);add(`saliste ${a}, de verdad`);add(`en esta foto te ves ${a}`);}
- const nouns=['sonrisa','energía','vibra','mirada','actitud','presencia','luz','alegría','estilo','confianza'];
- for(const n of nouns)for(const a of ['preciosísima','contagiosa','increíble','única','hermosísima','especial','radiante','natural'])add(`tu ${n} se ve ${a}`);
- ['esta foto quedó increíble','qué momento tan bonito capturaste','se nota que la estás pasando increíble','qué bonita energía transmite esta foto','esta foto merece estar enmarcada','se nota la felicidad en esta foto','este momento se ve de película','la luz de esta foto te favorece muchísimo'].forEach(add);
-
- tagHot=true;
- for(const d of det){add(`${d} todo que ver`);add(`serviste con ${d}`);add(`devoraste con ${d}`);add(`obsesionada con ${d}`);add(`amamos ${d}`);add(`pásame el tip de ${d}`);}
- ['reina, qué guapa te ves','diosa como siempre','muñeca, saliste preciosísima','amigaaa qué guapa','mana, te ves increíble','hermosa como siempre','la más guapa, sin discusión','icónica como siempre','main character total en esta foto','pelo, maquillaje, todo de diez','qué nivel de guapa','no puedo contigo, qué guapa','guapísima, como de portada','amamos verte así de feliz','obsesionada con esta foto','serviste, reina','devoraste en esta foto','todo que ver esta foto','qué vibra tan bonita, reina','esa actitud de reina me encanta','amiga, ese glow es otro nivel'].forEach(add);
- if(Name){add(`reina ${Name}, qué guapa`);add(`${Name} hermosa como siempre`);add(`amamos a ${Name} en esta foto`);add(`${Name}, serviste`);}
- if(Name){add(`nuestra ${Name}, hermosa como siempre`);add(`${Name} de portada, literal`);add(`qué guapa ${Name}, de pies a cabeza`);add(`la reina ${Name} serviste otra vez`);}
- ['ese pelo espectacular, amamos','maquillaje perfecto, qué bonita','de pies a cabeza espectacular','qué porte tienes, reina','elegante como siempre, sin esfuerzo','ese glow de conductora, preciosísima','sonrisa que llena la pantalla','qué guapa saliste hoy'].forEach(add);
-
- /* Diccionario fan real (estilo Yuya): diminutivos, amor/gratitud,
-    vocales estiradas, emojis y frases imperfectas; original, sin copiar. */
- tagHot=true;
- ['te amo mucho','siempre tan bonita','te debo tanto','todooo','q bonita siempre','te amo','eres mi favorita','gracias por existir','dios te bendiga','mi reina hermosa','tan bonita como siempre','te adoro','eres lo mejor','siempre hermosa','mi favorita por siempre','q linda eres','te quiero mucho','hermosa de mi corazon','todo que ver contigo','eres un sol'].forEach(add);
- if(Name){const dim=Name.toLowerCase().replace(/a$/,'')+'ita';add(`${dim} tú siempre tan bonita`);add(`te amo ${Name}`);add(`${Name} te debo tanto`);add(`hola ${dim}`);add(`${Name} eres mi favorita`);add(`tan bonita ${dim}`);}
- for(const d of det){add(`${d} todooo`);add(`ame ${d} en serio`);add(`${d} te queda hermoso`);}
- ['❤️❤️❤️','😍😍','✨💕','🥹❤️','💖💖💖'].forEach(add);
- /* Frases cortas tal cual se comentan en IG, sin pulir. */
- tagHot=true;
- ['q linda','ame esta foto','super guapa','nooo q bonita','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','wow q guapa','lindisima como siempre','esa sonrisaaa','q bonita te ves','me encanto esta foto','guapisima','hermosa','preciosa','q nivel','amamos','reina','diosa','q guapa por dios','esta foto me encanto','te queda super bien','q linda sonrisa','siempre tan guapa','q bonitaaa','ameee','uff q guapa','ok pero q guapa','no inventes q linda'].forEach(add);
- for(const d of det){add(`ame ${d}`);add(`q bonito ${d}`);add(`${d} 10 de 10`);add(`me encanto ${d}`);}
- tagHot=false;
- const base=[...pool];for(const b of base)for(const c of ['de verdad','en serio','tal cual','sin exagerar','100%','y se nota'])if(!b.toLowerCase().includes(c))add(b+', '+c);
+function generateNaturalComments({name='',username='',context='',count=100,details=[],seed=Date.now(),exclude=[]}={}){
+ /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
+    frases cortas de amor/gratitud/bendiciones, diminutivos, vocales
+    estiradas, emojis como reacción, minúsculas y puntuación imperfecta.
+    Patrones originales, sin copiar comentarios. Nada de frases formales
+    tipo "tu energía se ve..." ni superlativos de revista: así no comenta
+    la gente normal. Si se menciona a la persona por su usuario, va con
+    @usuario, como en Instagram. */
+ const handleRaw=String(username||'').trim().replace(/^@/,'').toLowerCase();
+ const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)?'@'+handleRaw:'';
+ const first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
+ const dim=first&&first.length>2?(first.replace(/[ao]$/,'')+(first.endsWith('o')?'ito':'ita')):'';
+ const det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
+ const cores=new Set((exclude||[]).map(commentCoreKey));
+ const buckets={fan:[],short:[],detail:[],emoji:[],extra:[]};
+ const add=(b,t)=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
+ /* --- Fan real: amor, gratitud, bendiciones, diminutivo --- */
+ ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','me encanta verte feliz','tu sonrisa me alegra el dia','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','se nota q estabas feliz','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
+ const mentions=[dim,first,handle].filter(Boolean);
+ for(const m of mentions){
+  [`te amo ${m}`,`hola ${m}`,`tan bonita ${m}`,`${m} eres mi favorita`,`${m} siempre tan bonita`,`gracias ${m}`,`dios te bendiga ${m}`,`${m} te debo tanto`,`q linda ${m}`,`${m} hermosa como siempre`,`mi ${m} hermosa`,`${m} de mi corazon`,`te quiero ${m}`,`${m} tu siempre tan bonita`,`bendiciones ${m}`,`${m} eres un sol`].forEach(t=>add('fan',t));
+ }
+ if(handle)[`${handle} q bonitaaa`,`${handle} te amo`,`ame esta foto ${handle}`,`${handle} siempre hermosa`,`q linda ${handle}`,`${handle} eres mi favorita`,`gracias por existir ${handle}`,`${handle} q hermosa`,`${handle} ame tu foto`,`q guapa ${handle}`,`${handle} mi favorita`,`te quiero ${handle}`,`${handle} bendiciones`,`hola ${handle} q bonita`,`${handle} tu sonrisa`,`ame ${handle}`].forEach(t=>add('fan',t));
+ /* --- Cortos normales, como se comenta en IG --- */
+ const adjs=['bonita','linda','hermosa','guapa','preciosa','radiante','divina','bella','lindisima','guapisima','hermosaa','bonitaa'];
+ const frames=[a=>`q ${a}`,a=>`q ${a} te ves`,a=>`te ves muy ${a}`,a=>`saliste ${a}`,a=>`siempre ${a}`,a=>`tan ${a} siempre`,a=>`${a} como siempre`,a=>`q ${a} estas`,a=>`super ${a}`,a=>`muy ${a}`,a=>`${a} siempre`,a=>`q ${a} saliste`];
+ for(const a of adjs)for(const f of frames)add('short',f(a));
+ ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','esa sonrisaaa','q linda sonrisa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','q feliz te ves','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','elegante como siempre','q elegante','todo de diez','pelo y maquillaje de diez','q bonito pelo','ame tu pelo','q bonito maquillaje','ese glow','q bonito te queda todo','todo te queda bien','como le haces para verte asi','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
+ /* --- Pegados a lo que se ve en la foto (ropa, fondo, pose) --- */
+ for(const d of det){
+  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`${d} y tu sonrisa`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`].forEach(t=>add('detail',t));
+ }
+ for(const d of det)if(/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|look/.test(d))add('detail',`de donde es ${d}?`);
+ if(!det.length)['ame esta foto en serio','q bonita foto en serio'].forEach(t=>add('detail',t));
+ /* --- Solo emoji / reacción, muy común en fans --- */
+ ['❤️❤️❤️','😍😍','✨💕','🥹❤️','💖💖💖','😍😍😍','❤️','💕💕','🥰🥰','🔥🔥','✨✨✨','🫶🫶','💗💗💗','😍❤️'].forEach(t=>{const k=t;if(!cores.has(k)){cores.add(k);buckets.emoji.push(t);}});
+ /* Variantes naturales para llegar a cantidades grandes sin repetir:
+    intensificador o cierre corto solo en una parte, no en todos. */
+ /* Solo si piden muchos (500-1000): variantes, no salen en pedidos normales. */
+ const baseShort=[...buckets.short];
+ for(const b of baseShort)for(const c of ['en serio','de verdad','hoy','siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ const baseFan=[...buckets.fan];
+ for(const b of baseFan)for(const c of ['siempre','con todo mi corazon','de verdad'])if(!b.includes(c))add('extra',b+' '+c);
+ for(const a of adjs)for(const i of ['muy','super','tan'])for(const v of ['te ves','saliste','estas'])add('extra',`${v} ${i} ${a}`);
  let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
- const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};shuffle(pool);const hotPool=pool.filter(t=>hot.has(commentCoreKey(t))),restPool=pool.filter(t=>!hot.has(commentCoreKey(t)));const picked=[...hotPool.slice(0,Math.ceil(count*.55)),...restPool].slice(0,count);if(picked.length<count)for(const t of hotPool)if(!picked.includes(t))picked.push(t);shuffle(picked);pool.length=0;pool.push(...picked.slice(0,count));
- const emojis=['😍','✨','❤️','🔥','🥹','💖','🌟','👏','🫶','💕'],openers=['','','wow ','oye ','uff ','ok pero ','no inventes ','la verdad ',''];
+ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+ Object.values(buckets).forEach(shuffle);
+ /* Mezcla como un hilo real: mayoría fan/corto, algo de la foto, poco emoji. */
+ const quota={fan:.42,short:.33,detail:.18,emoji:.07};
+ const picked=[];
+ for(const [b,q] of Object.entries(quota))picked.push(...buckets[b].slice(0,Math.round(count*q)));
+ const rest=shuffle([...buckets.fan.slice(Math.round(count*quota.fan)),...buckets.short.slice(Math.round(count*quota.short)),...buckets.detail.slice(Math.round(count*quota.detail)),...buckets.emoji.slice(Math.round(count*quota.emoji))]);
+ rest.push(...buckets.extra);
+ for(const t of rest){if(picked.length>=count)break;picked.push(t);}
+ shuffle(picked);
+ const emojis=['😍','✨','❤️','🥹','💖','💕','🫶','🥰','🔥'];
  const humanize=(text)=>{
-  /* Como escribe la gente normal: sin acentos muchas veces, minúsculas,
-     abreviaturas, comas que faltan, letras repetidas y algún error leve.
-     Nada de gramática perfecta en todos. */
-  const simple={'preciosísima':'preciosa','lindísima':'linda','hermosísima':'hermosa','guapísima':'guapa','felicísima':'feliz','elegantísima':'elegante','perfectísima':'perfecta','bellísima':'bella','muchísimo':'mucho','súper':'super','amé':'ame','qué':'q'};
-  for(const [a,b] of Object.entries(simple)) if(rnd()<.55) text=text.replace(new RegExp(a,'gi'),b);
-  if(rnd()<.45) text=text.replace(/\bque\b/gi,'q');
-  if(rnd()<.25) text=text.replace(/\btambién\b/gi,'tmb').replace(/\bporque\b/gi,'xq');
-  if(rnd()<.62) text=text.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
-  if(rnd()<.55) text=text.replace(/,\s*/g,' ');
-  text=text.replace(/^¡/,'');
-  if(rnd()<.34) text=text.replace(/\b(linda|preciosa|hermosa|guapa|bonita|wow|amo|encanta|reina|todo|favorita)\b/i,m=>m+m.slice(-1).repeat(2+Math.floor(rnd()*2)));
-  if(rnd()<.07) text=text.replace(/preciosa/i,'presiosa').replace(/hermosa/i,'ermosa');
-  const end=rnd(); text+=end<.16?'!!':end<.27?'...':end<.42?'!':'';
-  const em=rnd()<.65?emojis[Math.floor(rnd()*emojis.length)]:'';
-  if(em) text=rnd()<.14?em+' '+text:text+' '+(rnd()<.14?em+em:em);
-  if(rnd()<.72) text=text.charAt(0).toLowerCase()+text.slice(1);
-  else text=text.charAt(0).toUpperCase()+text.slice(1);
-  return text.replace(/\s+/g,' ').trim();
+  if(/^[\p{Extended_Pictographic}\uFE0F\s]+$/u.test(text))return text;
+  let t=text;
+  if(rnd()<.5)t=t.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
+  if(rnd()<.2)t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|amo|ame|wow|reina|sonrisa|favorita)\b/i,m=>m+m.slice(-1).repeat(2));
+  const end=rnd();t+=end<.08?'!!':end<.14?'...':end<.24?'!':'';
+  if(rnd()<.42){const em=emojis[Math.floor(rnd()*emojis.length)];t=rnd()<.1?em+' '+t:t+' '+(rnd()<.12?em+em:em);}
+  t=rnd()<.82?t.charAt(0).toLowerCase()+t.slice(1):t.charAt(0).toUpperCase()+t.slice(1);
+  /* El usuario siempre con @, nunca pelado. */
+  if(handleRaw)t=t.replace(new RegExp('(^|\\s)'+handleRaw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=\\s|$)','g'),'$1'+handle);
+  return t.replace(/\s+/g,' ').trim();
  };
- const finalSeen=new Set();
- return pool.slice(0,count).map((core,i)=>{
-  let text=core;if(Name&&i%4===0&&!core.includes(Name))text=core+' '+Name;else if(Name&&i%9===0&&!core.includes(Name))text=Name+' '+core;
-  text=openers[Math.floor(rnd()*openers.length)]+text;
-  let out=humanize(text),tries=0;
-  while(finalSeen.has(commentCoreKey(out))&&tries++<8)out=humanize(text);
-  if(finalSeen.has(commentCoreKey(out)))out=out.replace(/[!\.\s]*$/,'')+' '+(tries%2?'en serio':'de verdad');
-  finalSeen.add(commentCoreKey(out));return out;
- });
+ const seen=new Set(),out=[];
+ for(const core of picked){
+  let o=humanize(core),tries=0;
+  const keyOf=x=>commentCoreKey(x)||x;
+  while(seen.has(keyOf(o))&&tries++<8)o=humanize(core);
+  if(seen.has(keyOf(o)))continue;
+  seen.add(keyOf(o));out.push(o);
+  if(out.length>=count)break;
+ }
+ return out;
 }
 const chargeText=(s,qty)=>s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins';
 async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
@@ -583,7 +596,7 @@ function render(){
   syncCharge(comments.length||state.customCount);
   if(scroll&&comments.length){syncLinkFields(state.link);(customLinkEl||customEl)?.scrollIntoView({behavior:'smooth',block:'center'});}
  };
- const localComments=(count,exclude=[])=>generateNaturalComments({name:state.customName||state.customAnalysis?.name||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],count,seed:Date.now(),exclude});
+ const localComments=(count,exclude=[])=>generateNaturalComments({name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||state.comboAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],count,seed:Date.now(),exclude});
  let regenTimer=null;
  const scheduleRegen=()=>{ /* al cambiar la cantidad se ajustan solos, sin volver a analizar */
   clearTimeout(regenTimer);
