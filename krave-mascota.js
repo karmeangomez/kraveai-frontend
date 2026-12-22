@@ -391,25 +391,22 @@
   let identidadSaludada = "", saludoPendiente = false;
 
   const VIDEOS_MASCOTA = { esfera: "/mascotas-animadas/esfera.webp", laptop: "/mascotas-animadas/laptop.webp" };
-  let estadoMascota = "esfera", estadoTimer = null;
+  let estadoMascota = "idle", estadoTimer = null;
   function videoMascotaHtml(clase) {
     const v=VIDEOS_MASCOTA[estadoMascota]||VIDEOS_MASCOTA.esfera; return `<img class="${clase}" src="${v}" alt="" aria-hidden="true">`;
   }
   function contenidoMascota(c, estadoFigura) {
-    if (estadoMascota === "esfera" || estadoMascota === "laptop") {
-      return videoMascotaHtml("krave-masc-video krave-masc-video-hero");
-    }
     return figura(c, estadoFigura);
   }
   function pintarEstadoMascota() {
     const cuadro = document.getElementById("kraveMascotaCuadro");
     if (cuadro) cuadro.innerHTML = contenidoMascota(cfg(), "normal");
     const flotante = document.getElementById("kraveMascotaFlotante");
-    if (flotante) flotante.innerHTML = estadoMascota === "idle" ? figura(cfg(), "normal") : videoMascotaHtml("krave-masc-video krave-masc-video-flotante");
+    if (flotante) flotante.innerHTML = figura(cfg(), "normal");
     document.body.dataset.mascotaEstado = estadoMascota; if(flotante)flotante.style.display=document.getElementById("view-home")?.classList.contains("active")?"none":"";
   }
   function setEstadoMascota(estado, duracionMs) {
-    if (!["idle", "esfera", "laptop"].includes(estado)) return;
+    estado = "idle";
     clearTimeout(estadoTimer);
     if (estado === "idle" && duracionMs) { estadoTimer = setTimeout(() => setEstadoMascota("idle"), duracionMs); return; }
     estadoMascota = estado;
@@ -417,7 +414,7 @@
     if (estado !== "idle" && duracionMs) estadoTimer = setTimeout(() => setEstadoMascota("idle"), duracionMs);
   }
   /* Ciclo visible: habla, esfera, laptop */
-  setInterval(()=>{const estados=["esfera","laptop","idle"];const i=estados.indexOf(estadoMascota);estadoMascota=estados[(i+1)%3];pintarEstadoMascota();if(estadoMascota==="idle")hablar();},12000);
+  
   setInterval(()=>{const f=document.getElementById("kraveMascotaFlotante");if(f)f.style.display=document.getElementById("view-home")?.classList.contains("active")?"none":"";},500);
   /* Estados según tarea: esfera analiza/piensa/procesa pedido;
      laptop escribe/trabaja/carga; idle flota y respira. */
