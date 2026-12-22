@@ -88,7 +88,7 @@ document.body.insertAdjacentHTML('beforeend',`
     <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
     <button type="button" data-profile="accounts" data-admin-only><span>👥</span><b>Cuentas</b><small>Clientes · coins · pagos · pedidos</small><i>›</i></button>
     <button type="button" data-profile="payments" data-admin-only><span>🧾</span><b>Pagos / Métodos de recarga</b><small>Banco · tarjeta · Binance · USDT</small><i>›</i></button>
-    <button type="button" data-profile="clients" data-admin-only><span>👥</span><b>Clientes en vivo</b><small>Solo Admin</small><i>›</i></button>
+    <button type="button" data-profile="clients" data-vip-clients hidden><span>👥</span><b>Artistas VIP</b><small>Clientes artistas</small><i>›</i></button>
     <button type="button" data-profile="sync" data-admin-only><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios KraveAI en vivo</small><i>›</i></button>
   </div>
   <button type="button" class="krave-secondary" data-profile="switch" style="width:100%;margin-top:.9rem">Cambiar de cuenta</button>
@@ -104,13 +104,16 @@ function currentIdentity(){
 }
 function refreshAccessUI(){
   const id=currentIdentity();
+  const vip=sessionStorage.getItem('krave_vip')==='1';
   document.body.classList.toggle('krave-admin',id.admin);
   document.body.classList.toggle('krave-client',!id.admin);
+  document.body.classList.toggle('krave-vip',vip);
   $$('[data-admin-only]').forEach(el=>{el.hidden=!id.admin;});
   $$('[data-client-only]').forEach(el=>{el.hidden=id.admin;});
+  $$('[data-vip-clients]').forEach(el=>{el.hidden=!(id.admin||vip);});
   if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter();
   if(!id.admin&&typeof showView==='function'){
-    const forbidden=['view-clients','view-accounts'].some(viewId=>document.getElementById(viewId)?.classList.contains('active'));
+    const forbidden=document.getElementById('view-accounts')?.classList.contains('active')||(!vip&&document.getElementById('view-clients')?.classList.contains('active'));
     if(forbidden)showView('home');
   }
   return id;
@@ -138,7 +141,7 @@ async function kraveLogout(nextMode){
   const userSession=localStorage.getItem('krave_user_session')||'';
   if(userSession)fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'user-logout'})}).catch(()=>{});
   localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');
-  sessionStorage.removeItem('krave_admin');
+  sessionStorage.removeItem('krave_admin');sessionStorage.removeItem('krave_vip');sessionStorage.removeItem('krave_vip_pending');document.body.classList.remove('krave-vip');
   sessionStorage.setItem('krave_logged_out','1');
   if(window.kraveClearDirectSession)window.kraveClearDirectSession();
   closeSheets();
@@ -299,7 +302,7 @@ if(!$('.krave-sidebar')){
    <button type="button" data-side="orders" data-client-only hidden>📦 Pedidos</button>
    <button type="button" data-side="coins" data-client-only hidden>🪙 Mis coins</button>
    <button type="button" data-side="services" data-admin-only hidden>▦ Servicios</button>
-   <button type="button" data-side="clients" data-admin-only hidden>👥 Clientes</button>
+   <button type="button" data-side="clients" data-vip-clients hidden>👥 Clientes</button>
    <button type="button" data-side="accounts" data-admin-only hidden>🪙 Cuentas</button>
    <button type="button" data-side="admin" data-admin-only hidden>👑 Precios Premium</button>
    <button type="button" data-side="aa">Aa&nbsp; Tamaño de letra</button>
@@ -660,5 +663,42 @@ $('#priceCfgSave')?.addEventListener('click',async()=>{
   catch(e){if(typeof showToast==='function')showToast('❌ '+e.message);}
 });
 $('#adminAccountsOpen')?.addEventListener('click',()=>{closeSheets();openAccountsPanel(true);});
+
+/* ===== Acceso exclusivo Artistas VIP =====
+   Aviso simple al iniciar sesión. Al tocar Entrar VIP, la app se
+   transforma a negro premium y Clientes artistas queda visible para todos. */
+document.body.insertAdjacentHTML('beforeend',`
+<div class="krave-vip-backdrop" id="kraveVipBackdrop" role="dialog" aria-modal="true" aria-labelledby="kraveVipTitle" hidden>
+ <section class="krave-vip-card">
+  <small>ACCESO EXCLUSIVO</small>
+  <h2 id="kraveVipTitle">Artistas VIP</h2>
+  <p>Premium</p>
+  <span>Entra y mira a los artistas de KraveAI.</span>
+  <button type="button" class="krave-vip-enter" id="kraveVipEnter">Entrar VIP</button>
+  <button type="button" class="krave-vip-later" id="kraveVipLater">Ahora no</button>
+ </section>
+</div>`);
+function kraveVipAnnounce(){
+  const loggedIn=!!sessionStorage.getItem('krave_admin')||!!localStorage.getItem('krave_user_session');
+  if(!loggedIn||document.body.classList.contains('locked'))return;
+  if(sessionStorage.getItem('krave_vip')==='1')return;
+  if(sessionStorage.getItem('krave_vip_pending')!=='1')return;
+  const box=$('#kraveVipBackdrop');if(box)box.hidden=false;
+}
+window.kraveVipAnnounce=kraveVipAnnounce;
+$('#kraveVipEnter')?.addEventListener('click',()=>{
+  sessionStorage.setItem('krave_vip','1');
+  sessionStorage.removeItem('krave_vip_pending');
+  const box=$('#kraveVipBackdrop');if(box)box.hidden=true;
+  refreshAccessUI();
+  if(typeof showView==='function')showView('clients');
+  if(typeof showToast==='function')showToast('Artistas VIP');
+});
+$('#kraveVipLater')?.addEventListener('click',()=>{
+  sessionStorage.removeItem('krave_vip_pending');
+  const box=$('#kraveVipBackdrop');if(box)box.hidden=true;
+});
+setTimeout(kraveVipAnnounce,600);
+
 refreshAdminUI();refreshAccessUI();
 })();

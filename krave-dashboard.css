@@ -633,3 +633,26 @@ nav button.active{backdrop-filter:blur(16px) saturate(180%)!important;background
    (backdrop-filter saturado + border-radius:999px) sobre el botón-mascota.
    La mascota va sin cristal, sin fondo y sin forma de píldora. */
 #kraveMascotaCuadro,#kraveMascotaFlotante{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+
+/* ===== Acceso exclusivo Artistas VIP v144: aviso simple + negro premium ===== */
+.krave-vip-backdrop{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.72)}
+.krave-vip-backdrop[hidden]{display:none!important}
+.krave-vip-card{width:min(380px,100%);background:#000;color:#fff;border:1px solid rgba(255,255,255,.28);border-radius:24px;padding:28px 24px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.55)}
+.krave-vip-card small{letter-spacing:.22em;font-size:11px;font-weight:800;color:rgba(255,255,255,.72)}
+.krave-vip-card h2{margin:10px 0 2px;font-size:34px;line-height:1.05}
+.krave-vip-card p{margin:0 0 14px;font-size:18px;font-weight:700;color:rgba(255,255,255,.88)}
+.krave-vip-card span{display:block;margin-bottom:20px;color:rgba(255,255,255,.72)}
+.krave-vip-enter{width:100%;padding:15px;border:0;border-radius:999px;background:#fff;color:#000;font-size:17px;font-weight:900;cursor:pointer}
+.krave-vip-later{width:100%;margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.3);border-radius:999px;background:transparent;color:#fff;font-weight:700;cursor:pointer}
+body.krave-vip{background:#000!important;color:#fff!important}
+body.krave-vip .topbar,body.krave-vip .nav,body.krave-vip .krave-sheet,body.krave-vip .sheet{background:rgba(10,10,10,.92)!important;color:#fff!important;border-color:rgba(255,255,255,.18)!important;box-shadow:0 16px 38px rgba(0,0,0,.5)!important}
+body.krave-vip .card,body.krave-vip .row,body.krave-vip .client-card,body.krave-vip .svc,body.krave-vip .krave-metric,body.krave-vip .krave-hero,body.krave-vip .network{background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,.05))!important;color:#fff!important;border:1px solid rgba(255,255,255,.22)!important;box-shadow:0 16px 38px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.25)!important}
+body.krave-vip h1,body.krave-vip h2,body.krave-vip h3,body.krave-vip .client-title,body.krave-vip .user{color:#fff!important}
+body.krave-vip .sub,body.krave-vip .muted,body.krave-vip .client-sub,body.krave-vip .client-meta,body.krave-vip .section-title{color:rgba(255,255,255,.72)!important}
+body.krave-vip input,body.krave-vip select,body.krave-vip textarea{background:rgba(255,255,255,.1)!important;color:#fff!important;border-color:rgba(255,255,255,.25)!important}
+body.krave-vip input::placeholder{color:rgba(255,255,255,.55)}
+body.krave-vip .nav .item{color:rgba(255,255,255,.72)!important}
+body.krave-vip .nav .item.active{color:#fff!important}
+body.krave-vip .nav-liquid{background:linear-gradient(160deg,rgba(255,255,255,.34),rgba(255,255,255,.16))!important;border-color:rgba(255,255,255,.55)!important;box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.7)!important}
+body.krave-client.krave-vip #view-clients.active{display:block!important}
+body.krave-client #addClientBtn{display:none!important}

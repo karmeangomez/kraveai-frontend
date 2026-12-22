@@ -195,9 +195,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261222-combo-seguimiento-v143">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-combo-seguimiento-v143">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261221-combo-seguimiento-v143">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261222-vip-artistas-v144">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-vip-artistas-v144">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261221-vip-artistas-v144">
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin></head>
 <body>
   <div class="background-3d"></div>
@@ -298,7 +298,7 @@
     <div class="item" data-go="orders">Pedidos</div>
     <div class="item" data-go="coins" data-client-only hidden>Mis coins</div>
     <div class="item" data-go="profile" data-client-only hidden>Perfil</div>
-    <div class="item" data-go="clients">Clientes</div>
+    <div class="item" data-go="clients" data-vip-clients hidden>Clientes</div>
     <div class="item" data-go="accounts" data-admin-only hidden>Cuentas</div>
   </nav>
 
@@ -497,7 +497,8 @@ function moveNavLiquid(target){
 function showView(key){
   if(!views[key])key='home';
   if(!kraveGoingBack&&kraveViewStack[kraveViewStack.length-1]!==key)kraveViewStack.push(key);
-  if(['clients','accounts'].includes(key)&&!sessionStorage.getItem('krave_admin'))key='home';
+  if(key==='accounts'&&!sessionStorage.getItem('krave_admin'))key='home';
+  if(key==='clients'&&!sessionStorage.getItem('krave_admin')&&sessionStorage.getItem('krave_vip')!=='1')key='home';
   Object.entries(views).forEach(([k,v])=>{if(k===key){v.style.display='block';v.offsetHeight;v.classList.add('active')}else{v.classList.remove('active');v.style.display='none'}});
   document.querySelectorAll('.nav .item').forEach(i=>i.classList.toggle('active',i.getAttribute('data-go')===key));
   moveNavLiquid();
@@ -1137,6 +1138,8 @@ function kraveUnlockUser(sessionToken,user){
   showToast('Hola, '+(user?.name||user?.username||''));
   if(window.kraveAdminChanged)window.kraveAdminChanged();
   if(window.kraveProfileChanged)window.kraveProfileChanged();
+  try{sessionStorage.setItem('krave_vip_pending','1');}catch(e){}
+  if(window.kraveVipAnnounce)window.kraveVipAnnounce();
 }
 async function kraveUserSession(){
   const token=localStorage.getItem('krave_user_session')||'';
@@ -1158,6 +1161,8 @@ function kraveUnlock(token,fromFace){
   showToast('Access granted');
   if(window.kraveAdminChanged)window.kraveAdminChanged();
   if(window.kraveProfileChanged)window.kraveProfileChanged();
+  try{sessionStorage.setItem('krave_vip_pending','1');}catch(e){}
+  if(window.kraveVipAnnounce)window.kraveVipAnnounce();
   kraveSaveDirectSession(token);
   if(!fromFace)kraveFaceEnroll(token);
 }
@@ -1422,8 +1427,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261221-combo-seguimiento-v143" defer></script>
-<script src="/krave-dashboard.js?v=20261221-combo-seguimiento-v143" defer></script>
-<script src="/krave-mascota.js?v=20261221-combo-seguimiento-v143" defer></script>
+<script src="/smm-catalog.js?v=20261221-vip-artistas-v144" defer></script>
+<script src="/krave-dashboard.js?v=20261221-vip-artistas-v144" defer></script>
+<script src="/krave-mascota.js?v=20261221-vip-artistas-v144" defer></script>
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>
 </html>
