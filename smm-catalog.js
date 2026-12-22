@@ -205,11 +205,15 @@ async function load(){
   }
   // Una sola sección para absolutamente todas las redes y servicios:
   // se carga el catálogo completo una vez y todo se filtra localmente.
-  let all=[],offset=0,total=Infinity,categories=[];
-  while(offset<total){
-   const d=await api('catalog',{sort:'recommended',offset,limit:500});
-   total=d.total;categories=d.categories||categories;all=all.concat(d.services||[]);offset=all.length;
-   if(!d.services?.length)break;
+  /* Rapidez v155: primera página y el resto EN PARALELO (antes 9
+     peticiones seguidas al Worker). Mismos datos/precios del servidor. */
+  const first=await api('catalog',{sort:'recommended',offset:0,limit:500});
+  const total=first.total,categories=first.categories||[];
+  let all=first.services||[];
+  if(all.length&&all.length<total){
+   const offsets=[];for(let o=all.length;o<total;o+=500)offsets.push(o);
+   const pages=await Promise.all(offsets.map(o=>api('catalog',{sort:'recommended',offset:o,limit:500})));
+   for(const d of pages)all=all.concat(d.services||[]);
   }
   state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all).map(remapNetwork);if(!state.services.some(isOwnIgService))state.services.push(ownIgService());state.cachedAdmin=state.admin;state.cachedUser=state.user;
   const groups=serviceGroups();
@@ -1027,4 +1031,9 @@ window.openNetwork=function(key){
  netTitle.textContent='Nuevo pedido · '+net.name;netTitle.dataset.network=key;
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
+
+/* Rapidez v155: precarga el catálogo en reposo tras entrar, para que
+   tocar una red abra al instante (la sesión ya existe). */
+window.kravePreloadCatalog=function(){try{state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';if((state.admin||state.user)&&!state.services.length)load().catch(()=>{});}catch(e){}};
+if('requestIdleCallback' in window)requestIdleCallback(()=>window.kravePreloadCatalog(),{timeout:4000});else setTimeout(()=>window.kravePreloadCatalog(),2500);
 })();

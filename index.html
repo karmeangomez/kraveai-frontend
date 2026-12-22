@@ -194,10 +194,12 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261222-sin-verde-v154">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-sin-verde-v154">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261221-sin-verde-v154">
-<link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin></head>
+<link rel="stylesheet" href="/smm-catalog.css?v=20261222-rapidez-v155">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-rapidez-v155">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261221-rapidez-v155">
+<link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
+<link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
+<link rel="preload" href="/clients-snapshot.json" as="fetch" crossorigin></head>
 <body>
   <div class="background-3d"></div>
 
@@ -794,18 +796,26 @@ async function fetchUser(username){
 
 /* ====== HIDRATACIÓN MASIVA ROBUSTA - MEJORADA ====== */
 const loadProgress = document.getElementById('loadProgress');
-const BATCH_SIZE = 8;
+const BATCH_SIZE = 100; /* v155: todos los clientes en una sola petición */
 const MAX_RETRIES = 2;
 const FALLBACK_CONC = 4;
 
 function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
 
+let __kraveSnapMemo=null,__kraveSnapMemoAt=0;
 async function postRefresh(users){
-  // Ruta principal: snapshot real publicado cada 30 min por GitHub Actions.
+  // Ruta principal: snapshot real publicado cada 30 min. Rapidez v155:
+  // sin ?v=Date.now ni no-store (caché HTTP/SW) y memo en memoria 60 s,
+  // para no descargar el snapshot en cada lote.
   try{
-    const r = await fetchWithTimeout('/clients-snapshot.json?v='+Date.now(),{timeout:9000,cache:'no-store'});
+    if(__kraveSnapMemo&&Date.now()-__kraveSnapMemoAt<60000){
+      const usuarios={};
+      (users||[]).forEach(u=>{ const info=__kraveSnapMemo.usuarios&&__kraveSnapMemo.usuarios[String(u).toLowerCase()]; if(info) usuarios[String(u).toLowerCase()]=info; });
+      if(Object.keys(usuarios).length)return {usuarios,total:users.length,updated:Object.keys(usuarios).length,updatedAt:__kraveSnapMemo.updatedAt};
+    }
+    const r = await fetchWithTimeout('/clients-snapshot.json',{timeout:9000});
     if(r.ok){
-      const snap = await r.json();
+      const snap = await r.json(); __kraveSnapMemo=snap; __kraveSnapMemoAt=Date.now();
       const usuarios={};
       (users||[]).forEach(u=>{ const info=snap.usuarios&&snap.usuarios[String(u).toLowerCase()]; if(info) usuarios[String(u).toLowerCase()]=info; });
       if(Object.keys(usuarios).length){
@@ -814,19 +824,8 @@ async function postRefresh(users){
           window.__kraveSnapshotAt = snap.updatedAt || null;
           return {usuarios,total:users.length,updated:Object.keys(usuarios).length,updatedAt:snap.updatedAt};
         }
-        // Snapshot viejo: pide el más nuevo a la función programada de Netlify.
-        try{
-          const fr = await fetchWithTimeout('/.netlify/functions/clients-live-http',{timeout:25000,cache:'no-store'});
-          if(fr.ok){
-            const fresh = await fr.json();
-            const fu={};
-            (users||[]).forEach(u=>{ const info=fresh.usuarios&&fresh.usuarios[String(u).toLowerCase()]; if(info) fu[String(u).toLowerCase()]=info; });
-            if(Object.keys(fu).length && fresh.updatedAt && new Date(fresh.updatedAt)>new Date(snap.updatedAt)){
-              window.__kraveSnapshotAt = fresh.updatedAt;
-              return {usuarios:fu,total:users.length,updated:Object.keys(fu).length,updatedAt:fresh.updatedAt};
-            }
-          }
-        }catch(e){}
+        // Snapshot viejo: se muestra YA (rapidez v155); el cron de 30 min
+        // lo renueva. Antes esto bloqueaba hasta 25 s en clients-live-http.
         window.__kraveSnapshotAt = snap.updatedAt || null;
         return {usuarios,total:users.length,updated:Object.keys(usuarios).length,updatedAt:snap.updatedAt};
       }
@@ -1022,7 +1021,7 @@ document.addEventListener('click',(e)=>{
 
 /* ====== RENDER + HIDRATACIÓN ====== */
 paintRecent(); paintClientsGrid(clients);
-setTimeout(()=>hydrateAllBatchRobust(), 600);
+setTimeout(()=>hydrateAllBatchRobust(), 150);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-(window.__kraveClientsUpdated||0)>60000) hydrateAllBatchRobust(); });
 
 /* ACTION BTN + TOAST */
@@ -1438,8 +1437,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261221-sin-verde-v154" defer></script>
-<script src="/krave-dashboard.js?v=20261221-sin-verde-v154" defer></script>
-<script src="/krave-mascota.js?v=20261221-sin-verde-v154" defer></script>
+<script src="/smm-catalog.js?v=20261221-rapidez-v155" defer></script>
+<script src="/krave-dashboard.js?v=20261221-rapidez-v155" defer></script>
+<script src="/krave-mascota.js?v=20261221-rapidez-v155" defer></script>
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>
 </html>

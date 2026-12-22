@@ -344,8 +344,7 @@ function updateLiveMetrics(){
 updateLiveMetrics(); setInterval(updateLiveMetrics,2000);
 document.addEventListener('krave:clients-updated',updateLiveMetrics);
 addEventListener('storage',updateLiveMetrics);
-fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalog',limit:1})})
- .then(r=>r.json()).then(d=>{const el=$('#metricServices');if(el&&d.totalCatalog)el.textContent=Number(d.totalCatalog).toLocaleString('es-MX');})
+fetch('/krave-catalog/meta.json').then(r=>r.json()).then(d=>{const el=$('#metricServices');if(el&&(d.totalCatalog||d.total))el.textContent=Number(d.totalCatalog||d.total).toLocaleString('es-MX');})
  .catch(()=>{const el=$('#metricServices');if(el)el.textContent='—';});
 /* Menú según cuenta:
    Cliente: Inicio · Pedidos · Mis coins · Perfil.

@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v154 — actualización automática.
+/* KraveAI Service Worker v155 — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v154";
+const CACHE_NAME = "kraveai-v155";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
@@ -15,6 +15,19 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // cross-origin: red directa
+  /* Rapidez v155: datos (catálogo/clientes) stale-while-revalidate:
+     responde al instante desde caché y actualiza en segundo plano. */
+  const isData = url.pathname === "/clients-snapshot.json" || url.pathname.startsWith("/krave-catalog/");
+  if (isData) {
+    event.respondWith((async () => {
+      const c = await caches.open(CACHE_NAME);
+      const hit = await c.match(req);
+      const net = fetch(req).then(r => { if (r.ok) c.put(req, r.clone()).catch(() => {}); return r; }).catch(() => null);
+      if (hit) { event.waitUntil(net); return hit; }
+      return (await net) || Response.error();
+    })());
+    return;
+  }
   const isCode = req.mode === "navigate" || /\.(?:html|js|css|json|webmanifest)$/.test(url.pathname) || url.pathname === "/";
   if (isCode) {
     event.respondWith((async () => {
