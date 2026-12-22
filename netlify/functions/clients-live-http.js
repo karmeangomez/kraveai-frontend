@@ -1,7 +1,7 @@
 // Clientes IG reales: función programada cada 30 min (netlify.toml).
 // Guarda el snapshot en Netlify Blobs; GET lo sirve y refresca si está viejo.
 // Sin inventar: si Instagram limita, conserva el último dato real.
-const USERS = ['cadillacf1','manuelturizo','pesopluma','aaronmercury','televisa.presenta','joscanela','jimenagallegotv','elmalilla_','mariobautista','aldotdenigris','sonymusiclatin','lacasafamososmx','oscar_maydonn'];
+const USERS = ['cadillacf1','manuelturizo','pesopluma','aaronmercury','televisa.presenta','joscanela','jimenagallegotv','elmalilla_','mariobautista','aldotdenigris','sonymusiclatin','lacasafamososmx','oscar_maydonn','omarcamacho____','diegodeericemx','victor_mendivil_'];
 const json = (statusCode, body) => ({ statusCode, headers: { 'Content-Type':'application/json', 'Cache-Control':'no-store' }, body: JSON.stringify(body) });
 const igUnescape = v => { try { return JSON.parse('"' + String(v).replace(/"/g,'\\"') + '"'); } catch { return String(v||''); } };
 const igNum = (h,k) => { const m=h.match(new RegExp('"'+k+'":(\\d+)')); return m?Number(m[1]):null; };

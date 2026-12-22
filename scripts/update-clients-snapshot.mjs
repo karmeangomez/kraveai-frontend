@@ -3,7 +3,7 @@
 // Sin inventar: si una cuenta falla, conserva su último dato real del snapshot.
 import { readFile, writeFile } from 'node:fs/promises';
 
-const USERS = ['cadillacf1','manuelturizo','pesopluma','aaronmercury','televisa.presenta','joscanela','jimenagallegotv','elmalilla_','mariobautista','aldotdenigris','sonymusiclatin','lacasafamososmx','oscar_maydonn'];
+const USERS = ['cadillacf1','manuelturizo','pesopluma','aaronmercury','televisa.presenta','joscanela','jimenagallegotv','elmalilla_','mariobautista','aldotdenigris','sonymusiclatin','lacasafamososmx','oscar_maydonn','omarcamacho____','diegodeericemx','victor_mendivil_'];
 const OUT = new URL('../clients-snapshot.json', import.meta.url);
 
 const igUnescape = v => { try { return JSON.parse('"' + String(v).replace(/"/g, '\\"') + '"'); } catch { return String(v || ''); } };
