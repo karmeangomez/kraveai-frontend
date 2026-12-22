@@ -53,6 +53,13 @@ function generateNaturalComments({name='',context='',count=100,details=[],seed=D
  if(Name){add(`nuestra ${Name}, hermosa como siempre`);add(`${Name} de portada, literal`);add(`qué guapa ${Name}, de pies a cabeza`);add(`la reina ${Name} serviste otra vez`);}
  ['ese pelo espectacular, amamos','maquillaje perfecto, qué bonita','de pies a cabeza espectacular','qué porte tienes, reina','elegante como siempre, sin esfuerzo','ese glow de conductora, preciosísima','sonrisa que llena la pantalla','qué guapa saliste hoy'].forEach(add);
 
+ /* Diccionario fan real (estilo Yuya): diminutivos, amor/gratitud,
+    vocales estiradas, emojis y frases imperfectas; original, sin copiar. */
+ tagHot=true;
+ ['te amo mucho','siempre tan bonita','te debo tanto','todooo','q bonita siempre','te amo','eres mi favorita','gracias por existir','dios te bendiga','mi reina hermosa','tan bonita como siempre','te adoro','eres lo mejor','siempre hermosa','mi favorita por siempre','q linda eres','te quiero mucho','hermosa de mi corazon','todo que ver contigo','eres un sol'].forEach(add);
+ if(Name){const dim=Name.toLowerCase().replace(/a$/,'')+'ita';add(`${dim} tú siempre tan bonita`);add(`te amo ${Name}`);add(`${Name} te debo tanto`);add(`hola ${dim}`);add(`${Name} eres mi favorita`);add(`tan bonita ${dim}`);}
+ for(const d of det){add(`${d} todooo`);add(`ame ${d} en serio`);add(`${d} te queda hermoso`);}
+ ['❤️❤️❤️','😍😍','✨💕','🥹❤️','💖💖💖'].forEach(add);
  /* Frases cortas tal cual se comentan en IG, sin pulir. */
  tagHot=true;
  ['q linda','ame esta foto','super guapa','nooo q bonita','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','wow q guapa','lindisima como siempre','esa sonrisaaa','q bonita te ves','me encanto esta foto','guapisima','hermosa','preciosa','q nivel','amamos','reina','diosa','q guapa por dios','esta foto me encanto','te queda super bien','q linda sonrisa','siempre tan guapa','q bonitaaa','ameee','uff q guapa','ok pero q guapa','no inventes q linda'].forEach(add);
@@ -73,7 +80,7 @@ function generateNaturalComments({name='',context='',count=100,details=[],seed=D
   if(rnd()<.62) text=text.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
   if(rnd()<.55) text=text.replace(/,\s*/g,' ');
   text=text.replace(/^¡/,'');
-  if(rnd()<.22) text=text.replace(/\b(linda|preciosa|hermosa|guapa|bonita|wow|amo|encanta|reina)\b/i,m=>m+m.slice(-1).repeat(2));
+  if(rnd()<.34) text=text.replace(/\b(linda|preciosa|hermosa|guapa|bonita|wow|amo|encanta|reina|todo|favorita)\b/i,m=>m+m.slice(-1).repeat(2+Math.floor(rnd()*2)));
   if(rnd()<.07) text=text.replace(/preciosa/i,'presiosa').replace(/hermosa/i,'ermosa');
   const end=rnd(); text+=end<.16?'!!':end<.27?'...':end<.42?'!':'';
   const em=rnd()<.65?emojis[Math.floor(rnd()*emojis.length)]:'';
