@@ -311,7 +311,7 @@ if(!$('.krave-sidebar')){
     if(k==='home'&&typeof showView==='function')showView('home');
     if(k==='orders'&&window.openOrders)window.openOrders(true);
     if(k==='coins'&&window.openWallet)window.openWallet();
-    if(k==='clients'&&currentIdentity().admin&&typeof showView==='function')showView('clients');
+    if(k==='clients'&&typeof showView==='function')showView('clients');
     if(k==='accounts'&&window.kraveOpenAccountsPanel)window.kraveOpenAccountsPanel(true);
     if(k==='services'&&window.openSmmCatalog)window.openSmmCatalog(null,'');
     if(k==='admin')window.kraveOpenAdmin();
