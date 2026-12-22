@@ -414,7 +414,7 @@
   /* Ciclo visible: habla, esfera, laptop */
   
   setInterval(()=>{const f=document.getElementById("kraveMascotaFlotante");if(f)f.style.display=document.getElementById("view-home")?.classList.contains("active")?"none":"";},500);
-  setInterval(()=>{const e=["esfera","laptop","idle"];estadoMascota=e[(e.indexOf(estadoMascota)+1)%3];pintarEstadoMascota();if(estadoMascota==="idle")hablar();},25000);
+  setInterval(()=>{const e=["esfera","laptop","idle"];estadoMascota=e[(e.indexOf(estadoMascota)+1)%3];pintarEstadoMascota();if(estadoMascota==="idle")hablar();},45000);
   /* Estados según tarea: esfera analiza/piensa/procesa pedido;
      laptop escribe/trabaja/carga; idle flota y respira. */
   document.addEventListener("input", (e) => {
