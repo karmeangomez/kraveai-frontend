@@ -95,7 +95,6 @@
   .avatar-wrap{width:40px;height:40px;border-radius:999px;padding:2px;flex:none;display:grid;place-items:center}
   .avatar{width:36px;height:36px;border-radius:999px;background:#2a3442;display:block}
   .ring-ig{background:conic-gradient(#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5)}
-  .ring-close{background:conic-gradient(#35c759,#34d058,#35c759)}
   .user{font-weight:700;font-size:16px;display:flex;align-items:center;gap:4px}
   .grow{flex:1}
   .chip{background:var(--chip);color:var(--chip-text);border-radius:999px;padding:6px 10px;font-size:12px}
@@ -195,9 +194,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261222-mascotas-poses-v153">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-mascotas-poses-v153">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261221-mascotas-poses-v153">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261222-sin-verde-v154">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-sin-verde-v154">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261221-sin-verde-v154">
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin></head>
 <body>
   <div class="background-3d"></div>
@@ -611,14 +610,14 @@ const CLIENTS_SEED = [
 
   {user:'aaronmercury',name:'Aaron Mercurio',followers:'0',posts:'0',following:'0',verified:true},
   {user:'televisa.presenta',name:'Televisa Presenta',followers:'0',posts:'0',following:'0',verified:true},
-  {user:'joscanela',name:'Jos Canela',followers:'0',posts:'0',following:'0',verified:true, closeFriend:true, hasStory:true},
+  {user:'joscanela',name:'Jos Canela',followers:'0',posts:'0',following:'0',verified:true, hasStory:true},
   {user:'jimenagallegotv',name:'Jimena Gállego',followers:'0',posts:'0',following:'0',verified:true},
-  {user:'elmalilla_',name:'MALI EL MALILLAA!!🇲🇽',followers:'0',posts:'0',following:'0',verified:true, closeFriend:true, hasStory:true},
+  {user:'elmalilla_',name:'MALI EL MALILLAA!!🇲🇽',followers:'0',posts:'0',following:'0',verified:true, hasStory:true},
   {user:'mariobautista',name:'Mario Bautista (MB)',followers:'0',posts:'0',following:'0',verified:true},
   {user:'aldotdenigris',name:'Aldo Tamez De Nigris',followers:'0',posts:'0',following:'0',verified:true},
   {user:'sonymusiclatin',name:'Sony Music Latin',followers:'0',posts:'0',following:'0',verified:true},
   {user:'lacasafamososmx',name:'La Casa de los Famosos MX',followers:'0',posts:'0',following:'0',verified:true},
-  {user:'oscar_maydonn',name:'Oscar Maydon',followers:'0',posts:'0',following:'0',verified:true, closeFriend:true, hasStory:true},
+  {user:'oscar_maydonn',name:'Oscar Maydon',followers:'0',posts:'0',following:'0',verified:true, hasStory:true},
   {user:'omarcamacho____',name:'Omar Camacho',followers:'0',posts:'0',following:'0',verified:true},
   {user:'diegodeericemx',name:'Diego de Erice',followers:'0',posts:'0',following:'0',verified:true},
   {user:'victor_mendivil_',name:'Victor Mendivil',followers:'0',posts:'0',following:'0',verified:true}
@@ -683,9 +682,9 @@ function applyApiUserToClient(c, info){
 }
 
 /* ====== UI HELPERS ====== */
-function ringForClient(c){ if(c.closeFriend) return 'close'; if(c.hasStory) return 'story'; return ''; }
+function ringForClient(c){ if(c.hasStory) return 'story'; return ''; }
 function avatarWrapHtml(u, ring, info){
-  const ringClass=ring==='close'?'ring-close':(ring==='story'?'ring-ig':'');
+  const ringClass=ring==='story'?'ring-ig':'';
   return `<div class="avatar-wrap ${ringClass}">
     <img class="avatar" alt="" referrerpolicy="no-referrer" 
          src="${avatarUrl(u, info)}"
@@ -991,8 +990,8 @@ document.getElementById('addFromHome').addEventListener('click',()=>{showView('c
 const modal=document.getElementById('clientModal');
 function fillModal(c){
   const wrap=document.getElementById('mAvatarWrap');
-  wrap.classList.remove('ring-ig','ring-close');
-  const ring=ringForClient(c); if(ring==='close') wrap.classList.add('ring-close'); else if(ring==='story') wrap.classList.add('ring-ig');
+  wrap.classList.remove('ring-ig');
+  const ring=ringForClient(c); if(ring==='story') wrap.classList.add('ring-ig');
   const av=document.getElementById('mAvatar'); 
   av.src = avatarUrl(c.user, c);
   av.onerror=function(){ onImgError(this, c.user, c); };
@@ -1439,8 +1438,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261221-mascotas-poses-v153" defer></script>
-<script src="/krave-dashboard.js?v=20261221-mascotas-poses-v153" defer></script>
-<script src="/krave-mascota.js?v=20261221-mascotas-poses-v153" defer></script>
+<script src="/smm-catalog.js?v=20261221-sin-verde-v154" defer></script>
+<script src="/krave-dashboard.js?v=20261221-sin-verde-v154" defer></script>
+<script src="/krave-mascota.js?v=20261221-sin-verde-v154" defer></script>
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>
 </html>
