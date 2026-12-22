@@ -1626,3 +1626,5 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 @keyframes masc-giro-cabeza{0%,100%{transform:rotate(0)}50%{transform:rotate(2deg)}}
 .masc-estado-hablando .masc-boca-capa{animation:masc-boca-habla-capa .55s ease-in-out infinite}
 @keyframes masc-boca-habla-capa{0%,100%{transform:scale(.95,.45)}50%{transform:scale(1.04,1.25)}}
+.krave-pose{animation:masc-respira 2.4s ease-in-out infinite,masc-giro-cabeza 5s ease-in-out infinite!important}
+@keyframes masc-respira{0%,100%{transform:scale(1) translateY(0)}50%{transform:scale(1.04) translateY(-4px)}}
