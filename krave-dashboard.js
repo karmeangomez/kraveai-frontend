@@ -158,9 +158,13 @@ async function kraveLogout(nextMode){
 }
 window.kraveLogout=kraveLogout;
 $$('[data-theme-mode]').forEach(b=>b.addEventListener('click',()=>applyTheme(b.dataset.themeMode)));
-$$('[data-profile]').forEach(b=>b.addEventListener('click',()=>{
+$$('[data-profile]').forEach(b=>b.addEventListener('click',async()=>{
   const k=b.dataset.profile;
-  if(k==='logout'){kraveLogout();return;}
+  if(k==='logout'){
+    const ok=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'¿Cerrar sesión?',body:'Se cerrará tu sesión de KraveAI en este teléfono.',yes:'Sí, cerrar sesión',no:'No, volver',danger:true}):true;
+    if(ok){kraveLogout();}else{openProfile();}
+    return;
+  }
   if(k==='switch'){const id=currentIdentity();kraveLogout(id.admin?'user':'admin');return;}
   closeSheets();
   if(k==='mascot'&&window.kraveMascota)window.kraveMascota.abrirSelector();
@@ -188,7 +192,7 @@ $('#aaRange').addEventListener('input',e=>applyFontScale(e.target.value));
 $$('#aaOptions button').forEach(b=>b.addEventListener('click',()=>applyFontScale(b.dataset.scale)));
 applyFontScale(document.documentElement.dataset.fontScale||100);
 $$('[data-close]').forEach(b=>b.addEventListener('click',closeSheets));
-$$('.sheet-backdrop').forEach(s=>s.addEventListener('click',e=>{if(e.target===s)closeSheets();}));
+$$('.sheet-backdrop').forEach(s=>s.addEventListener('click',e=>{if(e.target!==s)return;if(s.id==='decisionSheet'&&decisionResolver)settleDecision(false);else closeSheets();}));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheets();});
 /* Header cliente: medidor de coins en vivo (sin campana ni Aa).
    Admin conserva campana/Aa. El saldo se consulta seguido para que
