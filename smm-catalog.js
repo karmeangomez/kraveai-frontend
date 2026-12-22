@@ -234,7 +234,7 @@ function serviceGroups(){
   map.get(key).count++;
  }
  const groups=[...map.values()].sort((a,b)=>(NET_ORDER.indexOf(a.network)-NET_ORDER.indexOf(b.network))||(TYPE_ORDER.indexOf(a.type)-TYPE_ORDER.indexOf(b.type)));
- if(groups.some(g=>g.network==='instagram'))groups.unshift({key:'instagram|combo',network:'instagram',type:'combo',label:'Instagram ✨ Combo foto/video',count:5});
+ if(groups.some(g=>g.network==='instagram'))groups.unshift({key:'instagram|combo',network:'instagram',type:'combo',label:'Instagram ✨ Servicio Premium Artista',count:5});
  return groups;
 }
 const fold=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -324,28 +324,28 @@ function renderCombo(box,groups){
  const plan=comboPlan(),bal=state.wallet?Number(state.wallet.coins||0):null;
  const missing=(!state.admin&&bal!=null)?Math.max(0,Math.round((plan.total-bal)*100)/100):0;
  const networkGroups=groups.filter(g=>g.network==='instagram');
- box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="Combo foto video">
+ box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="Servicio Premium Artista">
   <div class="smm-context"><span class="smm-context-logo"><svg aria-hidden="true"><use href="#ig"></use></svg></span>
-  <span class="smm-context-main"><b>Instagram</b><small>Combo opcional · recomendado preseleccionado en cada servicio</small></span>
+  <span class="smm-context-main"><b>Instagram</b><small>Servicio Premium Artista · recomendado preseleccionado en cada servicio</small></span>
   <button type="button" class="smm-change" id="smmChange">Redes</button></div>
   <label class="smm-field"><span>Servicio</span><select class="input" id="smmGroup" aria-label="Servicio de Instagram">
-   ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Combo foto/video · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
+   ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Servicio Premium Artista · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
   </select></label>
-  <div class="smm-combo-head"><b>✨ Combo foto/video</b><small>Pega el link y KraveAI detecta si es foto o video y reparte proporcional. <b>Combo a mitad de precio en coins (-50%).</b> Puedes apagar lo que no quieras.</small></div>
+  <div class="smm-combo-head"><b>✨ Servicio Premium Artista</b><small>Pega el link y KraveAI detecta si es foto o video y reparte proporcional. <b>Servicio Premium Artista a mitad de precio en coins (-50%).</b> Puedes apagar lo que no quieras.</small></div>
   <label class="smm-field"><span>🔗 Link de la foto o video</span><input class="input" id="comboLink" type="url" inputmode="url" placeholder="https://www.instagram.com/p/… o /reel/…" value="${esc(state.comboLink)}" autocomplete="off" autocapitalize="none" spellcheck="false">
   <small class="smm-custom-hint" id="comboKind">${state.comboLink?(plan.kind?`Detectado: <b>${plan.kind==='video'?'▶️ Video / reel':plan.kind==='foto'?'📷 Foto':'📷▶️ Foto/video (link de Compartir)'}</b>`:'⚠️ Pega un link de Instagram /p/, /reel/ o /share/'):'Al pegar el link detecto foto o video y analizo los comentarios.'}</small></label>
   <div class="smm-analysis" id="comboAnalysis">${state.comboAnalysis?analysisHtml(state.comboAnalysis):'<small>👀 Los comentarios se generan de la foto al pegar el link.</small>'}</div>
-  <label class="smm-field"><span>Tamaño del combo</span><select class="input" id="comboBudget">
+  <label class="smm-field"><span>Tamaño del Servicio Premium Artista</span><select class="input" id="comboBudget">
    <option value="5000" ${Number(state.comboBudget)===5000?'selected':''}>Pequeño · 5,000 me gusta base</option>
    <option value="10000" ${Number(state.comboBudget)===10000?'selected':''}>Mediano · 10,000 me gusta base</option>
    <option value="25000" ${Number(state.comboBudget)===25000?'selected':''}>Grande · 25,000 me gusta base</option>
    <option value="50000" ${Number(state.comboBudget)===50000?'selected':''}>Artista · 50,000 me gusta base</option></select>
-  <small class="smm-custom-hint">Reparto proporcional natural: vistas ×20 · guardados 15% · compartidos 10% · comentarios 1% (mín. 100) de los me gusta (con mínimos de cada servicio). Total combo <b>-50%</b>: <s>🪙 ${coinsFmt(plan.fullTotal)} coins</s> → <b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
+  <small class="smm-custom-hint">Reparto proporcional natural: vistas ×20 · guardados 15% · compartidos 10% · comentarios 1% (mín. 100) de los me gusta (con mínimos de cada servicio). Total Servicio Premium Artista <b>-50%</b>: <s>🪙 ${coinsFmt(plan.fullTotal)} coins</s> → <b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
   <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>★ Recomendado preseleccionado</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small><s>🪙 ${coinsFmt(r.fullCoins)}</s> → 🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
   ${COMBO_TYPES.filter(([t])=>!state.comboInclude[t]||(t==='views'&&plan.kind==='foto')).map(([t,label])=>`<label class="smm-combo-row is-off"><input type="checkbox" data-combo-type="${t}" ${state.comboInclude[t]?'checked disabled':''}><span><b>${label}</b><small>${t==='views'&&plan.kind==='foto'?'No aplica en foto':'Apagado'}</small></span></label>`).join('')}</div>
-  ${state.comboInclude.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del combo (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>`:''}
-  ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>${bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para el combo':'Saldo después: '+coinsFmt(bal-plan.total)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
-  <button type="button" class="btn primary smm-send${missing>0?' is-blocked':''}" id="comboOrder" ${state.comboSending?'disabled':''}>${missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):state.admin?'Enviar combo ahora · 🪙 '+coinsFmt(plan.total)+' coins':'Pagar combo -50% · 🪙 '+coinsFmt(plan.total)+' coins y enviar todo'}</button>
+  ${state.comboInclude.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del Servicio Premium Artista (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>`:''}
+  ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>${bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para el Servicio Premium Artista':'Saldo después: '+coinsFmt(bal-plan.total)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
+  <button type="button" class="btn primary smm-send${missing>0?' is-blocked':''}" id="comboOrder" ${state.comboSending?'disabled':''}>${missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):state.admin?'Enviar Servicio Premium Artista ahora · 🪙 '+coinsFmt(plan.total)+' coins':'Pagar Servicio Premium Artista -50% · 🪙 '+coinsFmt(plan.total)+' coins y enviar todo'}</button>
   <div class="smm-pay"></div></section>`;
  const groupEl=document.getElementById('smmGroup');
  groupEl.onchange=e=>{state.group=e.target.value;state.expanded=false;const opts=groupServices(state.group);const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts[0];state.selected=best?.id??null;state.quantity=defaultQty(best);render();};
@@ -378,7 +378,7 @@ function renderCombo(box,groups){
   if(state.comboSending)return;
   const plan2=comboPlan();
   if(!comboKind(state.comboLink)){showPay('<div class="smm-payment smm-error"><b>❌ Falta el link</b><p>Pega el link de la foto o video. No se descontó nada.</p></div>');linkEl.focus();return;}
-  if(!plan2.rows.length){showPay('<div class="smm-payment smm-error"><b>❌ Combo vacío</b><p>Activa al menos un servicio.</p></div>');return;}
+  if(!plan2.rows.length){showPay('<div class="smm-payment smm-error"><b>❌ Servicio Premium Artista vacío</b><p>Activa al menos un servicio.</p></div>');return;}
   const commentsRow=plan2.rows.find(r=>r.type==='comments');
   let commentLines=customCommentLines(state.comboComments);
   if(commentsRow){
@@ -388,24 +388,24 @@ function renderCombo(box,groups){
         state.comboAnalysis=d;commentLines=(d.comments||[]).slice(0,commentsRow.qty);state.comboComments=commentLines.join('\n');
       }catch(e){}
       if(commentsEl)commentsEl.value=state.comboComments;
-      if(commentLines.length!==commentsRow.qty){showPay(`<div class="smm-payment smm-error"><b>❌ Faltan comentarios</b><p>El combo pide ${commentsRow.qty} comentarios únicos y hay ${commentLines.length}. Pega el link otra vez o apaga Comentarios. No se descontó nada.</p></div>`);return;}
+      if(commentLines.length!==commentsRow.qty){showPay(`<div class="smm-payment smm-error"><b>❌ Faltan comentarios</b><p>El Servicio Premium Artista pide ${commentsRow.qty} comentarios únicos y hay ${commentLines.length}. Pega el link otra vez o apaga Comentarios. No se descontó nada.</p></div>`);return;}
     }
     if(new Set(commentLines.map(commentCoreKey)).size!==commentLines.length){showPay('<div class="smm-payment smm-error"><b>❌ Comentarios repetidos</b><p>Edita los repetidos. No se descontó nada.</p></div>');return;}
   }
   if(!state.admin&&!state.user){showPay('<div class="smm-payment smm-error"><b>❌ Inicia sesión</b><p>No se descontó nada.</p></div>');return;}
   const originalOrderLabel=orderBtn.textContent;
-  state.comboSending=true;orderBtn.disabled=true;orderBtn.textContent=state.admin?'⏳ Preparando combo…':'⏳ Verificando saldo…';
-  showPay(`<div class="smm-payment"><b>${state.admin?'⏳ Preparando combo…':'⏳ Verificando tu saldo…'}</b><p class="muted">Un momento, no cierres la app.</p></div>`);
+  state.comboSending=true;orderBtn.disabled=true;orderBtn.textContent=state.admin?'⏳ Preparando Servicio Premium Artista…':'⏳ Verificando saldo…';
+  showPay(`<div class="smm-payment"><b>${state.admin?'⏳ Preparando Servicio Premium Artista…':'⏳ Verificando tu saldo…'}</b><p class="muted">Un momento, no cierres la app.</p></div>`);
   try{
    if(!state.admin){
      const fresh=await loadWallet();const bal2=fresh?Number(state.wallet?.coins||0):null;
      if(bal2==null){showPay('<div class="smm-payment smm-error"><b>❌ No se pudo verificar tu saldo</b><p>No se creó ningún pedido.</p></div>');return;}
      if(plan2.total>bal2){const miss=Math.round((plan2.total-bal2)*100)/100;
-       showPay(`<div class="smm-payment smm-error"><b>🪙 Coins insuficientes</b><p>El combo cuesta <b>${coinsFmt(plan2.total)} coins</b>, tienes <b>${coinsFmt(bal2)}</b> y te faltan <b>${coinsFmt(miss)}</b>. No se envió nada.</p><button class="btn primary" type="button" id="comboRecharge">Recargar coins</button></div>`);
+       showPay(`<div class="smm-payment smm-error"><b>🪙 Coins insuficientes</b><p>El Servicio Premium Artista cuesta <b>${coinsFmt(plan2.total)} coins</b>, tienes <b>${coinsFmt(bal2)}</b> y te faltan <b>${coinsFmt(miss)}</b>. No se envió nada.</p><button class="btn primary" type="button" id="comboRecharge">Recargar coins</button></div>`);
        document.getElementById('comboRecharge').onclick=()=>openWallet(Math.ceil(miss));return;}
    }
    const ok=await new Promise(resolve=>{
-     showPay(`<div class="smm-payment" role="alertdialog"><b>${state.admin?'¿Enviar el combo ahora?':'¿Pagar '+coinsFmt(plan2.total)+' coins y enviar todo?'}</b>
+     showPay(`<div class="smm-payment" role="alertdialog"><b>${state.admin?'¿Enviar el Servicio Premium Artista ahora?':'¿Pagar '+coinsFmt(plan2.total)+' coins y enviar todo?'}</b>
      <p>Combo a mitad de precio (-50%): <s>🪙 ${coinsFmt(plan2.fullTotal)} coins</s> → <b>🪙 ${coinsFmt(plan2.total)} coins</b><br>${plan2.rows.map(r=>`${r.label}: <b>${r.qty.toLocaleString('es-MX')}</b> · 🪙 ${coinsFmt(r.coins)}`).join('<br>')}<br>Link: ${esc(state.comboLink)}${state.admin?'':`<br>Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-plan2.total)} coins</b>`}</p>
      <div class="smm-confirm-row"><button class="btn" type="button" id="comboNo">No, cancelar</button><button class="btn primary" type="button" id="comboYes">${state.admin?'Sí, enviar todo':'Sí, pagar y enviar todo'}</button></div></div>`);
      document.getElementById('comboYes').onclick=()=>resolve(true);
@@ -424,12 +424,12 @@ function renderCombo(box,groups){
      }catch(err){failed.push({...r,error:err.message});}
    }
    await loadWallet();
-   showPay(`<div class="smm-payment ${failed.length?'smm-error':'smm-sent'}"><b>${failed.length?'⚠️ Combo enviado en parte':'✅ Combo enviado completo'}</b>
+   showPay(`<div class="smm-payment ${failed.length?'smm-error':'smm-sent'}"><b>${failed.length?'⚠️ Servicio Premium Artista enviado en parte':'✅ Servicio Premium Artista enviado completo'}</b>
    <p>${sent.map(r=>`${r.label}: <b>${r.qty.toLocaleString('es-MX')}</b> · Pedido #${esc(r.order)}`).join('<br>')}${failed.length?'<br>'+failed.map(r=>`❌ ${r.label}: ${esc(r.error)}`).join('<br>'):''}${state.admin?'':`<br>Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}<br><small>Seguimiento real en Pedidos: número, inicio, entregado, faltan, hora de envío y última consulta.</small></p>
    <button class="btn primary" type="button" id="comboOrders">Ver en Pedidos</button></div>`);
    document.getElementById('comboOrders').onclick=()=>openOrders();
-   showToast(failed.length?'⚠️ Combo parcial: revisa Pedidos':'✅ Combo enviado completo');
-  }catch(err){showPay(`<div class="smm-payment smm-error"><b>❌ No se pudo completar el combo</b><p>${esc(err?.message||'Inténtalo otra vez.')} Revisa Pedidos antes de reintentar para no duplicar.</p></div>`);}
+   showToast(failed.length?'⚠️ Servicio Premium Artista parcial: revisa Pedidos':'✅ Servicio Premium Artista enviado completo');
+  }catch(err){showPay(`<div class="smm-payment smm-error"><b>❌ No se pudo completar el Servicio Premium Artista</b><p>${esc(err?.message||'Inténtalo otra vez.')} Revisa Pedidos antes de reintentar para no duplicar.</p></div>`);}
   finally{state.comboSending=false;if(orderBtn.isConnected){orderBtn.disabled=false;orderBtn.textContent=originalOrderLabel;}}
  };
 }
@@ -456,7 +456,7 @@ function render(){
   </div>
   <label class="smm-field"><span>Servicio</span>
    <select class="input" id="smmGroup" aria-label="Servicio de ${esc(NET_ES[group.network]||group.network)}">
-    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Combo foto/video · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
+    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Servicio Premium Artista · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
    </select>
   </label>`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>
   <label class="smm-field"><span>Servicio</span>
@@ -805,7 +805,7 @@ async function openOrders(refresh=true){
    <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>${'Seguimiento KraveAI'} · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div>
    ${list.length?list.map(o=>{const[st,cls]=orderStatus(o);const pct=o.percent;const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};
     return `<article class="smm-order-card">
-     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}${o.combo?' · ✨ Combo -50%':''}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
+     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}${o.combo?' · ✨ Servicio Premium Artista -50%':''}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
      <b>${esc(o.serviceName?categoryLabel(o.serviceName):shortName(svc))}</b>
      <div class="smm-order-grid">
       <span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span>
