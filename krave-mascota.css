@@ -1613,3 +1613,4 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 @keyframes kraveAvatarMove{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-6px) rotate(-2deg)}50%{transform:translateY(-8px) rotate(0) scaleY(.99)}75%{transform:translateY(-6px) rotate(2deg)}}
 @keyframes kraveAvatarMove{0%,92%,100%{transform:none}95%{transform:scaleY(.985)}}
 #kraveMascotaCuadro .krave-pose{animation:kraveAvatarMove 3.8s ease-in-out infinite!important;transform-origin:50% 30%}
+.masc-globo{right:128px!important;bottom:118px!important}
