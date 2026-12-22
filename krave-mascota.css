@@ -1609,3 +1609,4 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 .krave-aura{display:none!important}
 .krave-pose{animation:kraveAvatarMove 3.8s ease-in-out infinite;transform-origin:50% 30%}
 @keyframes kraveAvatarMove{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-2px) rotate(-1deg)}50%{transform:translateY(-3px) rotate(0) scaleY(.995)}75%{transform:translateY(-2px) rotate(1deg)}}
+#kraveMascotaCuadro .krave-pose{animation:kraveAvatarMove 3.8s ease-in-out infinite!important}
