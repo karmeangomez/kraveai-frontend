@@ -392,9 +392,9 @@
 
   let estadoMascota = "esfera", estadoTimer = null;
   function contenidoMascota(c, estadoFigura) {
-    const rig = estadoMascota === "esfera" ? '<span class="krave-orb" aria-hidden="true"></span>'
-      : estadoMascota === "laptop" ? '<span class="krave-laptop" aria-hidden="true">💻</span>' : "";
-    return figura(c, estadoFigura) + rig;
+    if (estadoMascota === "esfera") return '<img class="krave-pose" src="/mascotas-animadas/pose-esfera.webp" alt="" aria-hidden="true">';
+    if (estadoMascota === "laptop") return '<img class="krave-pose" src="/mascotas-animadas/pose-laptop.webp" alt="" aria-hidden="true">';
+    return figura(c, estadoFigura);
   }
   function pintarEstadoMascota() {
     const cuadro = document.getElementById("kraveMascotaCuadro");
