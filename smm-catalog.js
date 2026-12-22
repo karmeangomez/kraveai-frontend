@@ -300,7 +300,7 @@ function comboRecommended(type){const opts=groupServices('instagram|'+type).filt
 function comboPlan(){
  const kind=comboKind(state.comboLink)||'foto/video';
  const baseLikes=Number(state.comboBudget||10000); // tamaño: me gusta base
- const ratios={likes:1,views:10,comments:.02,saves:.10,shares:.05};
+ const ratios={likes:1,views:20,comments:.01,saves:.15,shares:.10};
  const rows=[];
  for(const [type,label] of COMBO_TYPES){
   if(!state.comboInclude[type])continue;
@@ -333,7 +333,7 @@ function renderCombo(box,groups){
    <option value="10000" ${Number(state.comboBudget)===10000?'selected':''}>Mediano · 10,000 me gusta base</option>
    <option value="25000" ${Number(state.comboBudget)===25000?'selected':''}>Grande · 25,000 me gusta base</option>
    <option value="50000" ${Number(state.comboBudget)===50000?'selected':''}>Artista · 50,000 me gusta base</option></select>
-  <small class="smm-custom-hint">Reparto proporcional natural: vistas ×10 · comentarios 2% · guardados 10% · compartidos 5% de los me gusta (con mínimos de cada servicio). Total: <b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
+  <small class="smm-custom-hint">Reparto proporcional natural: vistas ×20 · guardados 15% · compartidos 10% · comentarios 1% (mín. 100) de los me gusta (con mínimos de cada servicio). Total: <b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
   <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>★ Recomendado preseleccionado</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small>🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
   ${COMBO_TYPES.filter(([t])=>!state.comboInclude[t]||(t==='views'&&plan.kind==='foto')).map(([t,label])=>`<label class="smm-combo-row is-off"><input type="checkbox" data-combo-type="${t}" ${state.comboInclude[t]?'checked disabled':''}><span><b>${label}</b><small>${t==='views'&&plan.kind==='foto'?'No aplica en foto':'Apagado'}</small></span></label>`).join('')}</div>
   ${state.comboInclude.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del combo (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>`:''}
