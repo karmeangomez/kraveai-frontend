@@ -804,32 +804,29 @@ body.krave-vip .krave-coin-orb{background:radial-gradient(circle at 32% 24%,#fff
 body.krave-vip .krave-coin-track{background:rgba(226,238,255,.16)!important}
 body.krave-vip .krave-coin-track i{background:linear-gradient(90deg,#6ea8fe,#c7d2e4 55%,#eef4fc)!important;box-shadow:0 0 10px rgba(143,184,255,.65)!important}
 
-/* ===== Enigma VIP v163: ojos cerrados en reposo; al tocar Entrar VIP
-   abre los ojos resplandecientes y proyecta luz violeta en el fondo.
-   Imagen generada aprobada (ojos al 41%/59% x, 38.7% y del recorte). ===== */
+/* ===== Enigma VIP v164: la imagen exacta mostrada, visible a brillo
+   pleno desde que aparece el aviso (sin oscurecer ni párpados encima);
+   al tocar Entrar VIP resplandece más y proyecta luz violeta.
+   Ojos de la imagen al ~39% de su alto; recorte cover centrado al 30%. ===== */
 .krave-vip-card{overflow:hidden}
-.krave-vip-enigma{position:relative;width:100%;aspect-ratio:1408/1150;margin:-6px 0 14px;border-radius:18px;overflow:hidden;background:#07041a;box-shadow:inset 0 0 0 1px rgba(169,200,245,.25),0 18px 44px rgba(0,0,0,.6)}
-.krave-vip-enigma img{position:absolute;left:0;top:-17%;width:100%;height:auto;display:block;pointer-events:none;
- filter:brightness(.52) saturate(.72);transform:scale(1.02);
+.krave-vip-enigma{position:relative;width:100%;aspect-ratio:1408/1150;margin:-6px 0 14px;border-radius:18px;overflow:hidden;background:#07041a url(/enigma-vip.webp) center 30%/cover no-repeat;box-shadow:inset 0 0 0 1px rgba(169,200,245,.25),0 18px 44px rgba(0,0,0,.6)}
+.krave-vip-enigma img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%;display:block;pointer-events:none;
+ opacity:1!important;content-visibility:visible!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+ filter:brightness(1.08) saturate(1.12);transform:scale(1.01);
  transition:filter 1.15s ease .35s,transform 1.6s ease}
 .krave-vip-aura{position:absolute;inset:-18% -12%;pointer-events:none;opacity:0;
- background:radial-gradient(46% 34% at 50% 38%,rgba(217,102,255,.55),rgba(122,0,255,.28) 46%,transparent 72%),
- radial-gradient(70% 52% at 50% 30%,rgba(107,59,255,.30),transparent 75%);
+ background:radial-gradient(46% 34% at 50% 44%,rgba(217,102,255,.55),rgba(122,0,255,.28) 46%,transparent 72%),
+ radial-gradient(70% 52% at 50% 36%,rgba(107,59,255,.30),transparent 75%);
  transition:opacity 1s ease .7s}
-.krave-vip-parpado{position:absolute;top:38.7%;width:15%;height:6.2%;pointer-events:none;border-radius:50%;
- background:radial-gradient(closest-side,#2a2547 58%,rgba(42,37,71,.92) 78%,rgba(42,37,71,0) 100%);
- filter:blur(1.5px);opacity:.98;transform-origin:50% 50%;
- transition:transform .34s cubic-bezier(.6,0,.2,1) .72s,opacity .3s ease .78s,box-shadow .55s ease}
-.krave-vip-parpado.izq{left:41%;transform:translate(-50%,-50%) rotate(-14deg)}
-.krave-vip-parpado.der{left:59%;transform:translate(-50%,-50%) rotate(14deg)}
-.krave-vip-rayo{position:absolute;left:-6%;right:-6%;top:38.7%;height:3px;pointer-events:none;opacity:0;
+.krave-vip-parpado{display:none}
+.krave-vip-rayo{position:absolute;left:-6%;right:-6%;top:44%;height:3px;pointer-events:none;opacity:0;
  transform:translateY(-50%) scaleX(.12);transform-origin:50% 50%;
  background:linear-gradient(90deg,transparent,rgba(168,85,247,.85) 22%,#fff 50%,rgba(168,85,247,.85) 78%,transparent);
  box-shadow:0 0 18px 5px rgba(196,43,255,.75),0 0 46px 14px rgba(122,0,255,.45);
  transition:opacity .4s ease .8s,transform .65s cubic-bezier(.2,.8,.2,1) .8s}
 /* despertar: fuga de luz entre párpados → apertura → estallido → pulso */
 .krave-vip-backdrop.despierta{background:radial-gradient(90% 70% at 50% 42%,rgba(88,28,180,.55),rgba(2,6,18,.96) 72%)!important;transition:background 1.2s ease}
-.krave-vip-backdrop.despierta .krave-vip-enigma img{filter:brightness(1.14) saturate(1.28);transform:scale(1.07)}
+.krave-vip-backdrop.despierta .krave-vip-enigma img{filter:brightness(1.3) saturate(1.35);transform:scale(1.07)}
 .krave-vip-backdrop.despierta .krave-vip-aura{opacity:1;animation:kraveVipAuraPulso 2.6s ease-in-out 1.7s infinite}
 .krave-vip-backdrop.despierta .krave-vip-parpado{box-shadow:0 0 22px 6px rgba(217,102,255,.9);opacity:0}
 .krave-vip-backdrop.despierta .krave-vip-parpado.izq{transform:translate(-50%,-50%) rotate(-14deg) scaleY(.04)}

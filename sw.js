@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v163 enigma-vip — actualización automática.
+/* KraveAI Service Worker v164 enigma-visible — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v163";
+const CACHE_NAME = "kraveai-v164";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
