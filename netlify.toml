@@ -66,13 +66,13 @@
 
 [[redirects]]
   from = "/mascotas-animadas/pose-esfera.webp"
-  to = "/.netlify/functions/krave-mascota-video/pose-esfera.webp"
+  to = "/.netlify/functions/krave-pose-esfera"
   status = 200
   force = true
 
 [[redirects]]
   from = "/mascotas-animadas/pose-laptop.webp"
-  to = "/.netlify/functions/krave-mascota-video/pose-laptop.webp"
+  to = "/.netlify/functions/krave-pose-laptop"
   status = 200
   force = true
 
