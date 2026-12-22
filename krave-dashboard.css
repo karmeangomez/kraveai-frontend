@@ -600,3 +600,7 @@ div,section,header,nav,aside,li{background-color:transparent!important}
 button{background:linear-gradient(160deg,rgba(255,255,255,.65),rgba(255,255,255,.35))!important;backdrop-filter:blur(16px) saturate(175%)!important;-webkit-backdrop-filter:blur(16px) saturate(175%)!important}
 .btn.primary,.krave-connect-now,button.primary{background:linear-gradient(90deg,#2ea8ff,#0066ff)!important;color:#fff!important;border-color:transparent!important}
 input,select,textarea{background:rgba(255,255,255,.62)!important;backdrop-filter:blur(16px) saturate(170%)!important;-webkit-backdrop-filter:blur(16px) saturate(170%)!important}
+
+/* Sin círculo azul v136: fuera el círculo decorativo detrás del gatito */
+.krave-approved-hero:before,.krave-hero:before,.krave-hero:after{display:none!important;content:none!important;background:none!important;border:0!important}
+.krave-approved-robot{background:transparent!important;border:0!important;box-shadow:none!important}

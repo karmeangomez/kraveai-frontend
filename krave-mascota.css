@@ -1629,3 +1629,7 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 .krave-pose{animation:masc-respira 2.4s ease-in-out infinite,masc-giro-cabeza 5s ease-in-out infinite!important}
 @keyframes masc-respira{0%,100%{transform:scale(1) translateY(0)}50%{transform:scale(1.04) translateY(-4px)}}
 #kraveMascotaCuadro .krave-pose{animation:masc-respira 2.4s ease-in-out infinite!important}
+.krave-aura,.masc-fondo{display:none!important;background:none!important}
+/* Sin círculo azul v136 */
+#kraveMascotaCuadro{background:transparent!important;border:0!important;box-shadow:none!important}
+.krave-aura,.masc-fondo,.masc-escenario::before{display:none!important;background:none!important}
