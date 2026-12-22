@@ -656,3 +656,8 @@ body.krave-vip .nav .item.active{color:#fff!important}
 body.krave-vip .nav-liquid{background:linear-gradient(160deg,rgba(255,255,255,.34),rgba(255,255,255,.16))!important;border-color:rgba(255,255,255,.55)!important;box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.7)!important}
 body.krave-client.krave-vip #view-clients.active{display:block!important}
 body.krave-client #addClientBtn{display:none!important}
+/* Aviso VIP v145: gatito frotando la esfera; al entrar todo se transforma a negro */
+.krave-vip-gatito{display:block;width:150px;height:178px;object-fit:contain;margin:0 auto 8px;transform-origin:50% 88%;animation:kraveVipFrota 1.6s ease-in-out infinite}
+@keyframes kraveVipFrota{0%,100%{transform:rotate(-2.4deg) translateY(0)}50%{transform:rotate(2.4deg) translateY(-3px)}}
+body{transition:background .6s ease,color .6s ease}
+@media(prefers-reduced-motion:reduce){.krave-vip-gatito{animation:none}}

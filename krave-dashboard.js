@@ -670,6 +670,7 @@ $('#adminAccountsOpen')?.addEventListener('click',()=>{closeSheets();openAccount
 document.body.insertAdjacentHTML('beforeend',`
 <div class="krave-vip-backdrop" id="kraveVipBackdrop" role="dialog" aria-modal="true" aria-labelledby="kraveVipTitle" hidden>
  <section class="krave-vip-card">
+  <img class="krave-vip-gatito" src="/mascotas-animadas/pose-esfera.webp" alt="Gatito frotando su esfera">
   <small>ACCESO EXCLUSIVO</small>
   <h2 id="kraveVipTitle">Artistas VIP</h2>
   <p>Premium</p>
