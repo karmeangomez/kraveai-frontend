@@ -390,23 +390,21 @@
   let fraseIdx = 0, hablandoTimer = null, creditoTimer = null, creditoActivo = false;
   let identidadSaludada = "", saludoPendiente = false;
 
-  const VIDEOS_MASCOTA = { esfera: "/mascotas-animadas/esfera.webp", laptop: "/mascotas-animadas/laptop.webp" };
-  let estadoMascota = "idle", estadoTimer = null;
-  function videoMascotaHtml(clase) {
-    const v=VIDEOS_MASCOTA[estadoMascota]||VIDEOS_MASCOTA.esfera; return `<img class="${clase}" src="${v}" alt="" aria-hidden="true">`;
-  }
+  let estadoMascota = "esfera", estadoTimer = null;
   function contenidoMascota(c, estadoFigura) {
-    return figura(c, estadoFigura);
+    const rig = estadoMascota === "esfera" ? '<span class="krave-orb" aria-hidden="true"></span>'
+      : estadoMascota === "laptop" ? '<span class="krave-laptop" aria-hidden="true">💻</span>' : "";
+    return figura(c, estadoFigura) + rig;
   }
   function pintarEstadoMascota() {
     const cuadro = document.getElementById("kraveMascotaCuadro");
     if (cuadro) cuadro.innerHTML = contenidoMascota(cfg(), "normal");
     const flotante = document.getElementById("kraveMascotaFlotante");
-    if (flotante) flotante.innerHTML = figura(cfg(), "normal");
+    if (flotante) flotante.innerHTML = contenidoMascota(cfg(), "normal");
     document.body.dataset.mascotaEstado = estadoMascota; if(flotante)flotante.style.display=document.getElementById("view-home")?.classList.contains("active")?"none":"";
   }
   function setEstadoMascota(estado, duracionMs) {
-    estado = "idle";
+    if (!["idle", "esfera", "laptop"].includes(estado)) return;
     clearTimeout(estadoTimer);
     if (estado === "idle" && duracionMs) { estadoTimer = setTimeout(() => setEstadoMascota("idle"), duracionMs); return; }
     estadoMascota = estado;
@@ -416,6 +414,7 @@
   /* Ciclo visible: habla, esfera, laptop */
   
   setInterval(()=>{const f=document.getElementById("kraveMascotaFlotante");if(f)f.style.display=document.getElementById("view-home")?.classList.contains("active")?"none":"";},500);
+  setInterval(()=>{const e=["esfera","laptop","idle"];estadoMascota=e[(e.indexOf(estadoMascota)+1)%3];pintarEstadoMascota();if(estadoMascota==="idle")hablar();},12000);
   /* Estados según tarea: esfera analiza/piensa/procesa pedido;
      laptop escribe/trabaja/carga; idle flota y respira. */
   document.addEventListener("input", (e) => {
@@ -436,7 +435,7 @@
       if (esAnalisisPedido) setEstadoMascota("esfera");
       else if (esCarga) setEstadoMascota("laptop");
       try { return await fetchOriginal(...args); }
-      finally { if (esAnalisisPedido || esCarga) setEstadoMascota("esfera", 1200); }
+      finally { if (esAnalisisPedido || esCarga) setEstadoMascota("idle", 1200); }
     };
   }
 

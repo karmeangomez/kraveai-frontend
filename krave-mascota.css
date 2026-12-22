@@ -1589,3 +1589,8 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 #kraveMascotaCuadro{width:160px!important;height:200px!important;right:8px!important;bottom:18px!important}
 .krave-masc-video-hero{object-fit:cover;border-radius:24px}
 #kraveMascotaCuadro{width:132px!important;height:168px!important;right:18px!important;bottom:26px!important}
+#kraveMascotaCuadro{position:relative}
+.krave-orb{position:absolute;left:50%;bottom:42%;width:46px;height:46px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(circle at 35% 35%,#e9e2ff,#7c5cff 55%,#281266);box-shadow:0 0 18px #7c5cff,0 0 36px rgba(124,92,255,.75);animation:kraveOrb 2.4s ease-in-out infinite;pointer-events:none}
+.krave-laptop{position:absolute;left:50%;bottom:12%;font-size:58px;transform:translateX(-50%);animation:kraveType .36s ease-in-out infinite alternate;pointer-events:none}
+@keyframes kraveOrb{0%,100%{transform:translate(-50%,0) scale(1);filter:brightness(1)}50%{transform:translate(-50%,-7px) scale(1.07);filter:brightness(1.35)}}
+@keyframes kraveType{from{transform:translate(-50%,0)}to{transform:translate(-50%,-3px)}}
