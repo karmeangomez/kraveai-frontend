@@ -86,18 +86,7 @@
   .logo-wrap{width:28px;height:28px;display:grid;place-items:center}
   .card .title{font-weight:700}
 
-  .card.mu{background:linear-gradient(160deg,var(--gold1),var(--gold2)); border-color:#5a5136;position:relative; overflow:hidden;}
-  .card.mu::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(120px 40px at 85% -20%, rgba(197,163,74,.35), transparent 60%);}
-  .pill-mu{font-size:11px;border:1px solid #7c6a3a;border-radius:999px;padding:4px 8px;opacity:.9}
 
-  .card.beast{background:linear-gradient(45deg,var(--accent),var(--brand));border:1px solid rgba(25,194,255,.5);
-    text-shadow:0 0 8px var(--brand),0 0 16px var(--accent);box-shadow:0 0 18px var(--brand), inset 0 0 12px var(--accent);animation:beast-glow 3s ease-in-out infinite;position:relative}
-  @keyframes beast-glow{0%,100%{box-shadow:0 0 18px var(--brand), inset 0 0 12px var(--accent)}50%{box-shadow:0 0 28px var(--accent), inset 0 0 16px var(--brand)}}
-  .beast-hot{background:#ff1a1a!important;border-color:#ff6b6b!important;box-shadow:0 0 34px #ff3b3b, inset 0 0 22px #ff9a9a!important}
-  @keyframes radial-flash{0%{transform:scale(0);opacity:.85}100%{transform:scale(18);opacity:0}}
-  .radial-effect{position:absolute;inset:0;border-radius:inherit;background:rgba(255,0,0,.35);animation:radial-flash .7s ease-out forwards;pointer-events:none}
-  @keyframes circle-flash{0%{transform:scale(0);opacity:.35}100%{transform:scale(80);opacity:0}}
-  .screen-circle{position:fixed;width:24px;height:24px;border-radius:999px;background:rgba(255,0,0,.35);pointer-events:none;z-index:110;animation:circle-flash .8s ease-out forwards}
 
   .list{display:flex;flex-direction:column;gap:12px;max-height:48vh;overflow:auto;padding-right:2px}
   .row{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;align-items:center;gap:12px;
@@ -208,7 +197,7 @@
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
 <link rel="stylesheet" href="/smm-catalog.css?v=20261221-ig-cuentas-propias">
 <link rel="stylesheet" href="/krave-dashboard.css?v=20261221-liquid-glass-visible">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261221-pasu-sin-transferencia">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261221-v113">
 </head>
 <body>
   <div class="background-3d"></div>
@@ -376,7 +365,6 @@
       <path fill="url(#metaBlue)" d="M12 2.4l2.15 1.3 2.46-.14 1.15 2.17 2.17 1.15-.14 2.46 1.3 2.15-1.3 2.15.14 2.46-2.17 1.15-1.15 2.17-2.46-.14L12 21.6l-2.15-1.3-2.46.14-1.15-2.17-2.17-1.15.14-2.46L2.4 12l1.3-2.15-.14-2.46 2.17-1.15 1.15-2.17 2.46.14L12 2.4z"/>
       <path fill="#fff" d="M10.25 14.6l-2.1-2.1 1.3-1.3 1.6 1.6 4.1-4.1 1.3 1.3-5.4 5.4z"/>
     </symbol>
-    <symbol id="beastIcon" viewBox="0 0 24 24"><path fill="#fff" d="M12 2L9 5h6l-3-3zm-1 17v-7h2v7h-2zm-4 0v-9h2v9H7zm8 0v-9h2v9h-2zM4 12c0-4.4 3.6-8 8-8s8 3.6 8 8-3.6 8-8 8-8-3.6-8-8z"/></symbol>
     <symbol id="ig" viewBox="0 0 24 24"><defs><linearGradient id="igG" x1="0" x2="1"><stop offset="0" stop-color="#ff7a00"/><stop offset="1" stop-color="#e600ff"/></linearGradient></defs><rect x="2" y="2" width="20" height="20" rx="5" fill="url(#igG)"/><circle cx="12" cy="12" r="4.2" fill="#fff"/><circle cx="18" cy="6" r="1.6" fill="#fff"/></symbol>
     <symbol id="tiktok" viewBox="0 0 24 24"><path fill="#25F4EE" transform="translate(-.8,.7)" d="M14.2 3h3.1v3.1c1.1 1.5 2.7 2.3 4.7 2.4v3.2c-1.7 0-3.3-.5-4.7-1.5v5a6.4 6.4 0 1 1-6.4-6.4c.6 0 1.3.1 1.9.3v3.5a3 3 0 1 0 1.4 2.6V3z"/><path fill="#FE2C55" transform="translate(.8,-.5)" d="M14.2 3h3.1v3.1c1.1 1.5 2.7 2.3 4.7 2.4v3.2c-1.7 0-3.3-.5-4.7-1.5v5a6.4 6.4 0 1 1-6.4-6.4c.6 0 1.3.1 1.9.3v3.5a3 3 0 1 0 1.4 2.6V3z"/><path fill="#111" d="M14.2 3h3.1v3.1c1.1 1.5 2.7 2.3 4.7 2.4v3.2c-1.7 0-3.3-.5-4.7-1.5v5a6.4 6.4 0 1 1-6.4-6.4c.6 0 1.3.1 1.9.3v3.5a3 3 0 1 0 1.4 2.6V3z"/></symbol>
     <symbol id="yt" viewBox="0 0 24 24"><path fill="#FF0000" d="M22 12s0-4-1-5c-1-1-5-1-9-1s-8 0-9 1-1 5-1 5 0 4 1 5 5 1 9 1 8 0 9-1 1-5 1-5z"/><path fill="#fff" d="M10 15V9l6 3-6 3z"/></symbol>
@@ -549,25 +537,11 @@ const networks=[
   {key:'shopee',name:'Shopee',icon:'#shopee',color:'#EE4D2D',services:[]},
   {key:'google',name:'Google',icon:'#google',color:'#4285F4',services:[]},
   {key:'other',name:'Otros',icon:'#otros',color:'#087cff',services:[]},
-  {key:'missu',name:'Miss Universe 2025',icon:null,color:'#c5a34a',services:[]},
-  {key:'beast',name:'Modo Bestia',icon:'#beastIcon',color:'var(--brand)',services:[]},
 ];
 
 /* ====== RENDER GRID REDES ====== */
 const socialGrid=document.getElementById('socialGrid');
 socialGrid.innerHTML=networks.map(n=>{
-  if(n.key==='missu'){
-    return `<div class="card mu" data-net="missu">
-      <div class="logo-wrap">👑</div>
-      <div class="title" style="display:flex;align-items:center;gap:8px"><span>Miss Universe</span><span class="pill-mu">MU2025</span></div>
-    </div>`;
-  }
-  if(n.key==='beast'){
-    return `<div class="card beast" data-beast>
-      <div class="logo-wrap"><svg width="24" height="24"><use href="#beastIcon"></use></svg></div>
-      <div class="title">Modo Bestia</div>
-    </div>`;
-  }
   return `<div class="card" data-net="${n.key}">
     <div class="logo-wrap"><svg width="28" height="28"><use href="${n.icon}"></use></svg></div>
     <div class="title">${n.name}</div>
@@ -1008,42 +982,14 @@ modal.addEventListener('click',(e)=>{ if(e.target===modal || e.target.hasAttribu
 
 /* Delegación click */
 document.addEventListener('click',(e)=>{
-  const netEl=e.target.closest('[data-net]'); if(netEl){ if(netEl.getAttribute('data-net')!=='missu') openNetwork(netEl.getAttribute('data-net')); return;}
+  const netEl=e.target.closest('[data-net]'); if(netEl){ openNetwork(netEl.getAttribute('data-net')); return;}
   const openEl=e.target.closest('[data-open]'); if(openEl){e.preventDefault(); openCard(openEl.getAttribute('data-open')); return;}
-  const beastEl=e.target.closest('[data-beast]'); if(beastEl){activateBeastMode(e, beastEl); return;}
 });
 
 /* ====== RENDER + HIDRATACIÓN ====== */
 paintRecent(); paintClientsGrid(clients);
 setTimeout(()=>hydrateAllBatchRobust(), 600);
 document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && Date.now()-(window.__kraveClientsUpdated||0)>60000) hydrateAllBatchRobust(); });
-
-/* ====== MODO BESTIA (efecto) ====== */
-let beastCanvas=null, beastRAF=null;
-function activateBeastMode(event, beastCard){
-  if(!beastCard) return;
-  beastCard.classList.add('beast-hot'); setTimeout(()=>beastCard.classList.remove('beast-hot'),700);
-  const radial=document.createElement('div'); radial.classList.add('radial-effect'); beastCard.appendChild(radial); radial.addEventListener('animationend',()=>radial.remove());
-  const circle=document.createElement('div'); circle.className='screen-circle';
-  const x=event.clientX, y=event.clientY; circle.style.left=`${x-12}px`; circle.style.top=`${y-12}px`; document.body.appendChild(circle); circle.addEventListener('animationend',()=>circle.remove());
-  if(!beastCanvas){
-    beastCanvas=document.createElement('canvas'); beastCanvas.width=window.innerWidth; beastCanvas.height=window.innerHeight;
-    Object.assign(beastCanvas.style,{position:'fixed',top:0,left:0,zIndex:109,pointerEvents:'none'}); document.body.appendChild(beastCanvas);
-  }
-  const ctx=beastCanvas.getContext('2d'); let start=null;
-  function drawParticles(ts){
-    if(!start) start=ts;
-    const elapsed=ts-start; ctx.clearRect(0,0,beastCanvas.width,beastCanvas.height);
-    const rect=beastCard.getBoundingClientRect(); const cx=rect.left+rect.width/2; const cy=rect.top+rect.height/2;
-    for(let i=0;i<24;i++){
-      const angle=(i/24)*Math.PI*2 + (elapsed/400); const dist=Math.min(120, elapsed/6);
-      const px=cx+Math.cos(angle)*dist, py=cy+Math.sin(angle)*dist;
-      ctx.beginPath(); ctx.arc(px,py,2,0,Math.PI*2); ctx.fillStyle=`rgba(255,0,0,${1-elapsed/900})`; ctx.fill();
-    }
-    if(elapsed<900){beastRAF=requestAnimationFrame(drawParticles)} else {ctx.clearRect(0,0,beastCanvas.width,beastCanvas.height)}
-  }
-  beastRAF=requestAnimationFrame(drawParticles);
-}
 
 /* ACTION BTN + TOAST */
 function sendAction(){
@@ -1059,7 +1005,6 @@ if('webkitSpeechRecognition' in window){
   micToggle.addEventListener('click',()=>{recognition.start(); micToggle.textContent='🎙️ (Escuchando)'; micToggle.classList.add('recording')});
   recognition.onresult=(event)=>{const cmd=event.results[0][0].transcript.toLowerCase(); micToggle.textContent='🎙️'; micToggle.classList.remove('recording');
     if(cmd.includes('ir a clientes')){showView('clients'); showToast('Navegando a Clientes')}
-    else if(cmd.includes('activar modo bestia')){document.querySelector('[data-beast]').click(); showToast('Modo Bestia activado')}
   };
   recognition.onerror=()=>{micToggle.textContent='🎙️'; micToggle.classList.remove('recording'); showToast('Error en reconocimiento de voz')};
 }else{micToggle.style.display='none'}
@@ -1455,8 +1400,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261221-minimo-real" defer></script>
+<script src="/smm-catalog.js?v=20261221-v113" defer></script>
 <script src="/krave-dashboard.js?v=20261221-minimo-real" defer></script>
-<script src="/krave-mascota.js?v=20261221-pasu-sin-transferencia" defer></script>
+<script src="/krave-mascota.js?v=20261221-v113" defer></script>
 </body>
 </html>
