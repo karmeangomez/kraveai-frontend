@@ -234,6 +234,12 @@
   force = true
 
 [[redirects]]
+  from = "/enigma-vip.webp"
+  to = "/.netlify/functions/krave-enigma-vip"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

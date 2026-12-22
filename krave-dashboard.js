@@ -673,11 +673,11 @@ $('#adminAccountsOpen')?.addEventListener('click',()=>{closeSheets();openAccount
 document.body.insertAdjacentHTML('beforeend',`
 <div class="krave-vip-backdrop" id="kraveVipBackdrop" role="dialog" aria-modal="true" aria-labelledby="kraveVipTitle" hidden>
  <section class="krave-vip-card">
-  <div class="krave-vip-bola" aria-hidden="true"><img src="/mascotas-animadas/pose-esfera.webp" alt=""><i class="krave-vip-destello d1">✦</i><i class="krave-vip-destello d2">✦</i><i class="krave-vip-destello d3">✦</i><i class="krave-vip-destello d4">✦</i></div>
-  <small>ACCESO EXCLUSIVO</small>
+  <div class="krave-vip-enigma" aria-hidden="true"><img src="/enigma-vip.webp" alt=""><i class="krave-vip-aura"></i><i class="krave-vip-parpado izq"></i><i class="krave-vip-parpado der"></i><i class="krave-vip-rayo"></i></div>
+  <small>ACCESO EXCLUSIVO · SOLO ARTISTAS</small>
   <h2 id="kraveVipTitle">Artistas VIP</h2>
   <p>Premium</p>
-  <span>Entra y mira a los artistas de KraveAI.</span>
+  <span>Solo para artistas. Entra y descubre quiénes ya están dentro.</span>
   <button type="button" class="krave-vip-enter" id="kraveVipEnter">Entrar VIP</button>
   <button type="button" class="krave-vip-later" id="kraveVipLater">Ahora no</button>
  </section>
@@ -687,16 +687,63 @@ function kraveVipAnnounce(){
   if(!loggedIn||document.body.classList.contains('locked'))return;
   if(sessionStorage.getItem('krave_vip')==='1')return;
   if(sessionStorage.getItem('krave_vip_pending')!=='1')return;
-  const box=$('#kraveVipBackdrop');if(box)box.hidden=false;
+  const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta');box.hidden=false;}
 }
 window.kraveVipAnnounce=kraveVipAnnounce;
+/* Enigma v163: sonido sintetizado (sin archivos) — click + carga que sube,
+   golpe grave al abrir los ojos y brillo cristalino. Si el teléfono lo
+   bloquea, la animación sigue igual. */
+function kraveVipSonido(){
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+    const ctx=kraveVipSonido.ctx||(kraveVipSonido.ctx=new AC());
+    if(ctx.state==='suspended')ctx.resume();
+    const t=ctx.currentTime;
+    const master=ctx.createGain();master.gain.value=.9;master.connect(ctx.destination);
+    /* click + riser 0–0.7 s */
+    const riser=ctx.createOscillator(),rg=ctx.createGain();
+    riser.type='sawtooth';riser.frequency.setValueAtTime(160,t);
+    riser.frequency.exponentialRampToValueAtTime(980,t+.68);
+    rg.gain.setValueAtTime(.0001,t);rg.gain.exponentialRampToValueAtTime(.06,t+.55);
+    rg.gain.exponentialRampToValueAtTime(.0001,t+.7);
+    riser.connect(rg);rg.connect(master);riser.start(t);riser.stop(t+.72);
+    /* golpe grave al abrir los ojos (~0.75 s) */
+    const boom=ctx.createOscillator(),bg=ctx.createGain();
+    boom.type='sine';boom.frequency.setValueAtTime(96,t+.75);
+    boom.frequency.exponentialRampToValueAtTime(36,t+1.55);
+    bg.gain.setValueAtTime(.0001,t+.75);bg.gain.exponentialRampToValueAtTime(.5,t+.82);
+    bg.gain.exponentialRampToValueAtTime(.0001,t+1.9);
+    boom.connect(bg);bg.connect(master);boom.start(t+.75);boom.stop(t+1.95);
+    /* brillo cristalino tras el golpe */
+    [1568,2093,2637].forEach((f,i)=>{
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.type='sine';o.frequency.value=f;
+      const s=t+.82+i*.09;
+      g.gain.setValueAtTime(.0001,s);g.gain.exponentialRampToValueAtTime(.07,s+.04);
+      g.gain.exponentialRampToValueAtTime(.0001,s+.9);
+      o.connect(g);g.connect(master);o.start(s);o.stop(s+.95);
+    });
+  }catch(e){}
+}
+let kraveVipDespertando=false;
 $('#kraveVipEnter')?.addEventListener('click',()=>{
-  sessionStorage.setItem('krave_vip','1');
-  sessionStorage.removeItem('krave_vip_pending');
-  const box=$('#kraveVipBackdrop');if(box)box.hidden=true;
-  refreshAccessUI();
-  if(typeof showView==='function')showView('clients');
-  if(typeof showToast==='function')showToast('Artistas VIP');
+  if(kraveVipDespertando)return;kraveVipDespertando=true;
+  const box=$('#kraveVipBackdrop');
+  const enter=$('#kraveVipEnter'),later=$('#kraveVipLater');
+  if(enter)enter.disabled=true;if(later)later.disabled=true;
+  kraveVipSonido();
+  if(box)box.classList.add('despierta'); /* ojos cerrados → resplandecientes */
+  const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(()=>{
+    sessionStorage.setItem('krave_vip','1');
+    sessionStorage.removeItem('krave_vip_pending');
+    if(box){box.hidden=true;box.classList.remove('despierta');}
+    if(enter)enter.disabled=false;if(later)later.disabled=false;
+    kraveVipDespertando=false;
+    refreshAccessUI();
+    if(typeof showView==='function')showView('clients');
+    if(typeof showToast==='function')showToast('Artistas VIP');
+  },reduce?350:1950);
 });
 $('#kraveVipLater')?.addEventListener('click',()=>{
   sessionStorage.removeItem('krave_vip_pending');
