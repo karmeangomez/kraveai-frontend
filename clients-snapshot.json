@@ -29,14 +29,14 @@
     "cadillacf1": {
       "username": "cadillacf1",
       "full_name": "Cadillac Formula 1 Team",
-      "follower_count": 3637821,
+      "follower_count": 3637811,
       "following_count": 57,
       "media_count": 1301,
       "biography": "Cadillac Formula 1® Team",
       "is_verified": true,
       "is_private": false,
-      "profile_pic_url": "https://scontent-sjc3-1.cdninstagram.com/v/t51.82787-19/925331745_17950830465368134_857380764768698106_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=1&ig_cache_key=GCFxJzdGwE9pL8Y-APp_SlFDB_YLbmNDAQAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=uRe7ngsCONMQ7kNvwFqFFcV&_nc_oc=AdpYhKpKaPxOlNtuOXSLIvvSVgANddjs1q2yv36o10FhgbDRIGdNrtzE9NxnGv08H50Ok98sgMiP-UeYeFqM0Dcg&_nc_zt=24&_nc_ht=scontent-sjc3-1.cdninstagram.com&_nc_gid=HYgWuC8riBzJSi92qG6K7A&_nc_ss=7b789&_nc_ct=FQQlChUKLDwVAhUCAAAA&oh=00_AQVIvtznIIKX6MXWkDLsTMy1QR2MxkJrp4GU0cil5268hw&oe=6B2FAE77",
-      "updatedAt": "2026-12-22T01:51:34.775Z",
+      "profile_pic_url": "https://scontent-iad3-2.cdninstagram.com/v/t51.82787-19/925331745_17950830465368134_857380764768698106_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=1&ig_cache_key=GCFxJzdGwE9pL8Y-APp_SlFDB_YLbmNDAQAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=uRe7ngsCONMQ7kNvwGzzp-U&_nc_oc=AdpP5ADZ6nfCBZuiTYZR4ZL0_ghk6H5NX-xeUl_1-UpRnaUoXo2csixlG6Qvkx3PEFz1L4i2YKebkXuMoV-jqoES&_nc_zt=24&_nc_ht=scontent-iad3-2.cdninstagram.com&_nc_gid=vb6ytig9qsXvntp4c0UnUw&_nc_ss=7b789&_nc_ct=FQQlChUKLDwVAhUCAAAA&oh=00_AQV6Y233kO0fx1IrwKeMwwTd2MXlSPC8-2a4-PKEGpWwrw&oe=6B2FAE77",
+      "updatedAt": "2026-12-22T02:22:17.517Z",
       "source": "instagram-html"
     },
     "aaronmercury": {
@@ -171,7 +171,7 @@
     }
   },
   "total": 13,
-  "updated": 6,
-  "updatedAt": "2026-12-22T01:51:37.681Z",
+  "updated": 1,
+  "updatedAt": "2026-12-22T02:22:22.065Z",
   "source": "github-actions-snapshot"
 }
