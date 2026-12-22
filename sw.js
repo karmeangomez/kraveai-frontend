@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v161 vip-platino — actualización automática.
+/* KraveAI Service Worker v162 combo-rapido — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v161";
+const CACHE_NAME = "kraveai-v162";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

@@ -348,7 +348,12 @@ async function loadOwnAccounts(){
 /* ===== ✨ Combo foto/video (opcional, solo Instagram) ===== */
 const COMBO_TYPES=[['likes','❤️ Me gusta'],['views','▶️ Vistas'],['comments','💬 Comentarios'],['saves','🔖 Guardados'],['shares','↗️ Compartidos']];
 function comboKind(link){const l=String(link||'');if(/instagram\.com\/(reel|tv)\//i.test(l))return'video';if(/instagram\.com\/p\//i.test(l))return'foto';if(/instagram\.com\/share\//i.test(l))return'foto/video';return'';}
-function comboRecommended(type){const opts=groupServices('instagram|'+type).filter(x=>x.enabled&&x.salePricePer1000>0&&!isOwnIgService(x));return opts.find(x=>x.stats?.badges?.includes('recommended'))||opts[0]||null;}
+function comboRecommended(type,kind,baseLikes){const opts=groupServices('instagram|'+type).filter(x=>x.enabled&&x.salePricePer1000>0&&!isOwnIgService(x));
+ /* Combo = el más rápido que deja buena ganancia (badge del servidor,
+    calculado con costo real oculto). Pequeño foto/video tienen su
+    propio más rápido rentable porque la parte fija cambia. */
+ const badge=Number(baseLikes)===5000?(kind==='foto'?'combo-fast-small-photo':'combo-fast-small-video'):'combo-fast';
+ return opts.find(x=>x.stats?.badges?.includes(badge))||opts.find(x=>x.stats?.badges?.includes('combo-fast'))||opts.find(x=>x.stats?.badges?.includes('recommended'))||opts[0]||null;}
 function comboPlan(){
  const kind=comboKind(state.comboLink)||'foto/video';
  const baseLikes=Number(state.comboBudget||10000); // tamaño: me gusta base
@@ -362,7 +367,7 @@ function comboPlan(){
  for(const [type,label] of COMBO_TYPES){
   if(!state.comboInclude[type])continue;
   if(type==='views'&&kind==='foto')continue;
-  const svc=comboRecommended(type);if(!svc)continue;
+  const svc=comboRecommended(type,kind,baseLikes);if(!svc)continue;
   let qty=Math.round(baseLikes*ratios[type]);
   if(type==='comments')qty=Math.min(Math.max(qty,100),300);
   qty=Math.max(effectiveMin(svc),Math.min(svc.max,qty));
@@ -381,7 +386,7 @@ function renderCombo(box,groups){
   <label class="smm-field"><span>Servicio</span><select class="input" id="smmGroup" aria-label="Servicio de Instagram">
    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Servicio Premium Artista · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
   </select></label>
-  <div class="smm-combo-head"><b>✨ Servicio Premium Artista</b><small>Pega el link y KraveAI detecta si es foto o video y reparte proporcional. ${plan.fixedSmall?'<b>Pequeño: precio fijo de 5,000 coins en foto o video.</b>':'<b>Servicio Premium Artista a mitad de precio en coins (-50%).</b>'} Puedes apagar lo que no quieras.</small></div>
+  <div class="smm-combo-head"><b>✨ Servicio Premium Artista</b><small>Pega el link y KraveAI detecta si es foto o video y reparte proporcional con los servicios más rápidos que dejan buena ganancia. ${plan.fixedSmall?'<b>Pequeño: precio fijo de 5,000 coins en foto o video.</b>':'<b>Servicio Premium Artista a mitad de precio en coins (-50%).</b>'} Puedes apagar lo que no quieras.</small></div>
   <label class="smm-field"><span>🔗 Link de la foto o video</span><input class="input" id="comboLink" type="url" inputmode="url" placeholder="https://www.instagram.com/p/… o /reel/…" value="${esc(state.comboLink)}" autocomplete="off" autocapitalize="none" spellcheck="false">
   <small class="smm-custom-hint" id="comboKind">${state.comboLink?(plan.kind?`Detectado: <b>${plan.kind==='video'?'▶️ Video / reel':plan.kind==='foto'?'📷 Foto':'📷▶️ Foto/video (link de Compartir)'}</b>`:'⚠️ Pega un link de Instagram /p/, /reel/ o /share/'):'Al pegar el link detecto foto o video y analizo los comentarios.'}</small></label>
   <div class="smm-analysis" id="comboAnalysis">${state.comboAnalysis?analysisHtml(state.comboAnalysis):'<small>👀 Los comentarios se generan de la foto al pegar el link.</small>'}</div>
@@ -391,7 +396,7 @@ function renderCombo(box,groups){
    <option value="25000" ${Number(state.comboBudget)===25000?'selected':''}>Grande · 25,000 me gusta base</option>
    <option value="50000" ${Number(state.comboBudget)===50000?'selected':''}>Artista · 50,000 me gusta base</option></select>
   <small class="smm-custom-hint">Reparto proporcional natural: vistas ×20 · guardados 15% · compartidos 10% · comentarios 1% (mín. 100) de los me gusta (con mínimos de cada servicio). Total Servicio Premium Artista ${plan.fixedSmall?'<b>precio fijo</b>':'<b>-50%</b>'}: <s>🪙 ${coinsFmt(plan.fullTotal)} coins</s> → <b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
-  <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>★ Recomendado preseleccionado</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small><s>🪙 ${coinsFmt(r.fullCoins)}</s> → 🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
+  <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>⚡ El más rápido${r.svc.stats?.speedLabel&&!/no indicada|según panel/.test(r.svc.stats.speedLabel)?' · '+esc(r.svc.stats.speedLabel):' · inicio instantáneo'}</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small><s>🪙 ${coinsFmt(r.fullCoins)}</s> → 🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
   ${COMBO_TYPES.filter(([t])=>!state.comboInclude[t]||(t==='views'&&plan.kind==='foto')).map(([t,label])=>`<label class="smm-combo-row is-off"><input type="checkbox" data-combo-type="${t}" ${state.comboInclude[t]?'checked disabled':''}><span><b>${label}</b><small>${t==='views'&&plan.kind==='foto'?'No aplica en foto':'Apagado'}</small></span></label>`).join('')}</div>
   ${state.comboInclude.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del Servicio Premium Artista (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>
   <button type="button" class="btn smm-generate-comments" id="comboOtherComments">✨ Otros comentarios</button>`:''}

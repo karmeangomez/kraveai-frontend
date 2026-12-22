@@ -226,8 +226,27 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
   }
   /* Instagram Comentarios: el predeterminado sigue siendo personalizado
      (nunca emoji/aleatorio), elegido entre esos por barato + muy rápido. */
-  for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended'].includes(x)));
-   if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
+  /* Combo Premium Artista: el MÁS RÁPIDO que deja buena ganancia.
+     Mitad de precio debe cobrar >=1.85x el costo (margen >=46%); en el
+     Pequeño fijo la parte asignada debe cobrar >=2x el costo (margen
+     >=50%). Por eso el likes 1.2M/día entra en foto/mitad, pero en
+     Pequeño video (parte menor) gana el siguiente más rápido rentable.
+     Comentarios solo personalizados; cantidades de todos los tamaños. */
+  let comboFast=null,comboFastSmallPhoto=null,comboFastSmallVideo=null;
+  const first=list[0];
+  if(first&&first.network==='instagram'&&['likes','views','comments','saves','shares'].includes(first.type)){
+   const allocPhoto={likes:96,comments:100,saves:7,shares:3},allocVideo={likes:48,views:2.4,comments:100,saves:7,shares:3};
+   const minQty={likes:5000,views:100000,comments:100,saves:1000,shares:1000},maxQty={likes:50000,views:1000000,comments:300,saves:7500,shares:5000};
+   const faster=(a,b)=>!b||(a._stats?.speedMax||0)>(b._stats?.speedMax||0)||((a._stats?.speedMax||0)===(b._stats?.speedMax||0)&&((a._stats?.startHours??99)<(b._stats?.startHours??99)||((a._stats?.startHours??99)===(b._stats?.startHours??99)&&(a._effPrice<b._effPrice||(a._effPrice===b._effPrice&&(a._stats?.score||0)>(b._stats?.score||0))))));
+   for(const s of priced){const costMXN=s._rate*fx;if(!(costMXN>0)||s.min>minQty[s.type]||s.max<maxQty[s.type]||s._effPrice<s._minSafePrice)continue;
+    if(s.type==='comments'&&!isCustomComments(s))continue;
+    if(s._effPrice/2>=costMXN*1.85&&faster(s,comboFast))comboFast=s;
+    if(allocPhoto[s.type]&&allocPhoto[s.type]>=costMXN*2&&faster(s,comboFastSmallPhoto))comboFastSmallPhoto=s;
+    if(allocVideo[s.type]&&allocVideo[s.type]>=costMXN*2&&faster(s,comboFastSmallVideo))comboFastSmallVideo=s;}}
+  for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended','combo-fast','combo-fast-small-photo','combo-fast-small-video'].includes(x)));
+   if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');
+   if(s===comboFast)b.add('combo-fast');if(s===comboFastSmallPhoto)b.add('combo-fast-small-photo');if(s===comboFastSmallVideo)b.add('combo-fast-small-video');
+   if(s._stats)s._stats.badges=[...b];}
  }
 }
 async function pricingConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('pricing-config','json').catch(()=>null):null;return mergePricing(saved);}
@@ -2055,7 +2074,7 @@ export default {
         const comboHalf=comboEligible&&!comboFixedSmall;
         const fullMXN=orderAmountMXN(svc,sale.price,quantity);
         const amountMXN=comboFixedSmall?coinsToMXN(comboSmallCoins[svc.type]):comboHalf?Math.round(fullMXN/2*100)/100:fullMXN,amountCoins=comboFixedSmall?comboSmallCoins[svc.type]:mxnToCoins(amountMXN);
-        if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*1.5)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
+        if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*2)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
         let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
         let debit=null;
         if(!admin){
