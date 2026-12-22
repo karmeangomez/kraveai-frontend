@@ -62,7 +62,7 @@ button{font-size:calc(14px * var(--font-scale))}
 .card.beast{background:linear-gradient(145deg,#2ea8ff,#0066ff)!important;color:#fff!important;text-shadow:none!important;box-shadow:0 16px 34px rgba(0,102,255,.30)!important;animation:none!important}
 .list{max-height:none!important;overflow:visible!important;gap:.65rem!important}
 .row,.client-card,.svc{background:var(--glass)!important;border:1px solid var(--line2)!important;border-radius:1.25rem!important;box-shadow:var(--shadow);backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);color:var(--ink)}
-.row{padding:.8rem .9rem!important}.avatar-wrap{width:3rem!important;height:3rem!important}.avatar{width:2.65rem!important;height:2.65rem!important;object-fit:cover}
+.row{padding:.8rem .9rem!important}.avatar-wrap{width:3rem!important;height:3rem!important;padding:0!important;background:none!important}.avatar{width:100%!important;height:100%!important;object-fit:cover}
 .user{font-size:1rem!important;font-weight:900}.muted{color:var(--muted2)!important;font-size:.88rem}
 .chip{background:#eaf4ff!important;color:#0a4ea3!important;font-weight:900}
 #summaryFollowers{font-weight:950;color:var(--blue);margin:.7rem .2rem 0!important}
@@ -123,14 +123,14 @@ button{font-size:calc(14px * var(--font-scale))}
 #recentList .row{padding:.45rem .6rem!important;border-radius:1rem!important}
 #recentList .row:nth-child(n+4){display:none}
 #recentList .avatar-wrap{width:2.3rem!important;height:2.3rem!important}
-#recentList .avatar{width:2rem!important;height:2rem!important}
+#recentList .avatar{width:100%!important;height:100%!important}
 .list{gap:.45rem!important}
 #summaryFollowers{margin-top:.4rem!important;font-size:.85rem}
 /* Clientes: cuadrícula compacta */
 .clients-grid{grid-template-columns:repeat(2,1fr)!important;gap:.5rem!important}
 .client-card{padding:.55rem .65rem!important;min-height:3.6rem!important;border-radius:1rem!important;gap:.55rem}
 .client-card .avatar-wrap{width:2.5rem!important;height:2.5rem!important}
-.client-card .avatar{width:2.2rem!important;height:2.2rem!important}
+.client-card .avatar{width:100%!important;height:100%!important}
 .client-title{font-size:.82rem}.client-sub,.client-meta{font-size:.7rem}
 #clientSearch{margin:.2rem 0 .55rem!important;padding:.6rem .8rem}
 /* Cuentas compacto */
