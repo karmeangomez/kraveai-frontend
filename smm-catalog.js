@@ -372,8 +372,9 @@ function renderCombo(box,groups){
  const commentsEl=document.getElementById('comboComments');
  if(commentsEl)commentsEl.oninput=e=>{state.comboComments=e.target.value;};
  const payBox=box.querySelector('.smm-pay');
- const showPay=html=>{payBox.innerHTML=html;payBox.scrollIntoView({behavior:'smooth',block:'nearest'});};
- document.getElementById('comboOrder').onclick=async()=>{
+ const showPay=html=>{payBox.innerHTML=html;requestAnimationFrame(()=>payBox.scrollIntoView({behavior:'smooth',block:'center'}));};
+ const orderBtn=document.getElementById('comboOrder');
+ orderBtn.onclick=async()=>{
   if(state.comboSending)return;
   const plan2=comboPlan();
   if(!comboKind(state.comboLink)){showPay('<div class="smm-payment smm-error"><b>❌ Falta el link</b><p>Pega el link de la foto o video. No se descontó nada.</p></div>');linkEl.focus();return;}
@@ -386,12 +387,15 @@ function renderCombo(box,groups){
       try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count:commentsRow.qty,seed:Date.now()},25000);
         state.comboAnalysis=d;commentLines=(d.comments||[]).slice(0,commentsRow.qty);state.comboComments=commentLines.join('\n');
       }catch(e){}
-      if(commentLines.length!==commentsRow.qty){showPay(`<div class="smm-payment smm-error"><b>❌ Faltan comentarios</b><p>El combo pide ${commentsRow.qty} comentarios únicos y hay ${commentLines.length}. Pega el link otra vez o apaga Comentarios. No se descontó nada.</p></div>`);render();return;}
+      if(commentsEl)commentsEl.value=state.comboComments;
+      if(commentLines.length!==commentsRow.qty){showPay(`<div class="smm-payment smm-error"><b>❌ Faltan comentarios</b><p>El combo pide ${commentsRow.qty} comentarios únicos y hay ${commentLines.length}. Pega el link otra vez o apaga Comentarios. No se descontó nada.</p></div>`);return;}
     }
     if(new Set(commentLines.map(commentCoreKey)).size!==commentLines.length){showPay('<div class="smm-payment smm-error"><b>❌ Comentarios repetidos</b><p>Edita los repetidos. No se descontó nada.</p></div>');return;}
   }
   if(!state.admin&&!state.user){showPay('<div class="smm-payment smm-error"><b>❌ Inicia sesión</b><p>No se descontó nada.</p></div>');return;}
-  state.comboSending=true;render();
+  const originalOrderLabel=orderBtn.textContent;
+  state.comboSending=true;orderBtn.disabled=true;orderBtn.textContent=state.admin?'⏳ Preparando combo…':'⏳ Verificando saldo…';
+  showPay(`<div class="smm-payment"><b>${state.admin?'⏳ Preparando combo…':'⏳ Verificando tu saldo…'}</b><p class="muted">Un momento, no cierres la app.</p></div>`);
   try{
    if(!state.admin){
      const fresh=await loadWallet();const bal2=fresh?Number(state.wallet?.coins||0):null;
@@ -421,11 +425,12 @@ function renderCombo(box,groups){
    }
    await loadWallet();
    showPay(`<div class="smm-payment ${failed.length?'smm-error':'smm-sent'}"><b>${failed.length?'⚠️ Combo enviado en parte':'✅ Combo enviado completo'}</b>
-   <p>${sent.map(r=>`${r.label}: <b>${r.qty.toLocaleString('es-MX')}</b> · Pedido #${esc(r.order)}`).join('<br>')}${failed.length?'<br>'+failed.map(r=>`❌ ${r.label}: ${esc(r.error)}`).join('<br>'):''}${state.admin?'':`<br>Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}</p>
+   <p>${sent.map(r=>`${r.label}: <b>${r.qty.toLocaleString('es-MX')}</b> · Pedido #${esc(r.order)}`).join('<br>')}${failed.length?'<br>'+failed.map(r=>`❌ ${r.label}: ${esc(r.error)}`).join('<br>'):''}${state.admin?'':`<br>Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}<br><small>Seguimiento real en Pedidos: número, inicio, entregado, faltan, hora de envío y última consulta.</small></p>
    <button class="btn primary" type="button" id="comboOrders">Ver en Pedidos</button></div>`);
    document.getElementById('comboOrders').onclick=()=>openOrders();
    showToast(failed.length?'⚠️ Combo parcial: revisa Pedidos':'✅ Combo enviado completo');
-  }finally{state.comboSending=false;const b=document.getElementById('comboOrder');if(b)b.disabled=false;}
+  }catch(err){showPay(`<div class="smm-payment smm-error"><b>❌ No se pudo completar el combo</b><p>${esc(err?.message||'Inténtalo otra vez.')} Revisa Pedidos antes de reintentar para no duplicar.</p></div>`);}
+  finally{state.comboSending=false;if(orderBtn.isConnected){orderBtn.disabled=false;orderBtn.textContent=originalOrderLabel;}}
  };
 }
 
@@ -785,6 +790,7 @@ function orderStatus(o){
  return['📦 '+(raw||'Registrado'),'live'];
 }
 function fmtDate(v){if(!v)return'—';const d=new Date(v);return isNaN(d)?String(v):d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'numeric',minute:'2-digit'});}
+function fmtElapsed(v){const t=Date.parse(v||'');if(!Number.isFinite(t))return'—';const mins=Math.max(0,Math.floor((Date.now()-t)/60000));if(mins<1)return'ahora mismo';if(mins<60)return mins+' min';const hours=mins/60;if(hours<48)return (Math.round(hours*10)/10).toLocaleString('es-MX')+' horas';return (Math.round(hours/24*10)/10).toLocaleString('es-MX')+' días';}
 let ordersTimer=null;
 async function openOrders(refresh=true){
  state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
@@ -799,13 +805,13 @@ async function openOrders(refresh=true){
    <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>${'Seguimiento KraveAI'} · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div>
    ${list.length?list.map(o=>{const[st,cls]=orderStatus(o);const pct=o.percent;const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};
     return `<article class="smm-order-card">
-     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
+     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}${o.combo?' · ✨ Combo -50%':''}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
      <b>${esc(o.serviceName?categoryLabel(o.serviceName):shortName(svc))}</b>
      <div class="smm-order-grid">
       <span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span>
       <span><small>Entregado</small><b>${o.delivered==null?'—':Number(o.delivered).toLocaleString('es-MX')}</b></span>
       <span><small>Faltan</small><b>${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</b></span>
-      <span><small>Inicio</small><b>${o.startCount==null?'—':Number(o.startCount).toLocaleString('es-MX')}</b></span>
+      <span><small>Inicio</small><b>${o.startCount==null?'consultando…':Number(o.startCount).toLocaleString('es-MX')}</b></span>
      </div>
      ${pct!=null?`<div class="smm-progress" aria-label="Progreso ${pct}%"><i style="width:${pct}%"></i></div><small class="smm-progress-label">${pct}% entregado</small>`:''}
      <p class="smm-order-info">
@@ -814,7 +820,8 @@ async function openOrders(refresh=true){
       <b>Servicio:</b> ${o.ownService?'📸 Cuentas propias':'#'+esc(o.service)} · <b>Total:</b> 🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)} coins${o.coinsRefunded?' · <b>Regresados:</b> '+coinsFmt(o.coinsRefunded)+' coins':''}<br>
       ${o.ownService?`<b>Pedido KraveAI:</b> #${esc(o.id)} · <b>Cuentas:</b> ${esc((o.ownAccounts||[]).map(x=>'@'+x.username+': '+x.count).join(' · ')||(o.ownUsernames||[]).map(x=>'@'+x).join(' · '))}${o.ownTasks?.nextAttemptAt?`<br><b>Siguiente comentario aprox.:</b> ${esc(fmtDate(o.ownTasks.nextAttemptAt))}`:''}<br>`:o.providerOrder?`<b>${'Pedido KraveAI'}:</b> #${esc(o.providerOrder)} · <b>${'Estado'}:</b> ${esc(state.admin?(o.providerStatus||o.status||'—'):st.replace(/^[^A-Za-zÁÉÍÓÚáéíóú]+/,''))}<br>`:`<b>${'Pedido KraveAI'}:</b> aún no enviado<br>`}
       ${o.paymentCode?`<b>Código pago:</b> ${esc(o.paymentCode)} · ${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[o.paymentStatus]||o.paymentStatus||'')}<br>`:o.paymentStatus?`<b>Pago:</b> ${esc({coins_paid:'coins descontados',refunded:'coins regresados',partial_refund:'reembolso parcial',admin_direct:'Admin directo'}[o.paymentStatus]||o.paymentStatus)}<br>`:''}
-      <b>Última consulta:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
+      <b>Enviado:</b> ${esc(fmtDate(o.orderedAt||o.createdAt))} · <b>Desde envío:</b> ${esc(fmtElapsed(o.orderedAt||o.createdAt))}<br>
+      <b>Última consulta real:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
       ${o.lastError?`<br><span class="smm-order-error">⚠️ ${esc(brandText(o.lastError))}</span>`:''}
      </p>
      ${(o.providerOrder||o.ownService)?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}
