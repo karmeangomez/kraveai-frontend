@@ -1605,3 +1605,4 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 .krave-aura::before,.krave-aura::after{content:"";position:absolute;inset:-8px;border-radius:50%;background:radial-gradient(circle at 18% 30%,#fff 0 2px,transparent 3px),radial-gradient(circle at 82% 22%,#d9c8ff 0 2px,transparent 3px),radial-gradient(circle at 72% 82%,#fff 0 2px,transparent 3px),radial-gradient(circle at 24% 78%,#b794ff 0 2px,transparent 3px);animation:kraveAuraSpin 3.6s linear infinite}
 .krave-aura::after{inset:-15px;opacity:.65;animation-direction:reverse;animation-duration:5.2s}
 @keyframes kraveAuraSpin{to{transform:rotate(360deg)}}
+.krave-aura{width:34px;height:34px;bottom:43%;box-shadow:0 0 12px #8b5cff,0 0 24px rgba(139,92,255,.65)}
