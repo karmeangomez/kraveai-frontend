@@ -2032,11 +2032,23 @@ export default {
         const requestId=String(input.requestId||'').slice(0,80);
         if(!admin&&!requestId)return json(env,req,400,{error:'Falta identificador del pedido'});
         if(requestId&&env.KRAVE_SMM){const existing=(await listOrders(env)).find(o=>o.requestId===requestId&&o.username===account.username);if(existing){await retryPendingRefunds(env,[existing]);return json(env,req,200,{ok:true,order:existing.providerOrder,record:publicOrder(existing,admin),duplicate:true,wallet:admin?null:publicWallet(await getWallet(env,account.username))});}}
-        /* Combo foto/video: mitad de precio en coins (solo Instagram, tipos del combo, link de foto/reel). Aun a mitad queda sobre costo: el precio normal lleva margen >=73%. */
-        const comboHalf=input.combo===true&&svc.network==='instagram'&&['likes','views','comments','saves','shares'].includes(svc.type)&&/instagram\.com\/(p|reel|tv|share)\//i.test(link);
+        /* Combo foto/video (solo Instagram, tipos del combo, link de foto/reel):
+           tamaños normales a mitad de precio; Pequeño (5,000 me gusta base)
+           precio fijo exacto 5,000 coins = $500 MXN en foto o video, con
+           reparto interno validado aquí (suma 5,000 con todo activado) y
+           cantidades exactas del tamaño, para que el cargo no se pueda
+           manipular desde el cliente. Cada parte queda sobre costo. */
+        const comboEligible=input.combo===true&&svc.network==='instagram'&&['likes','views','comments','saves','shares'].includes(svc.type)&&/instagram\.com\/(p|reel|tv|share)\//i.test(link);
+        const comboIsPhoto=/instagram\.com\/p\//i.test(link);
+        const comboSmallQty={likes:5000,views:100000,comments:100,saves:1000,shares:1000};
+        const comboSmallCoins=comboIsPhoto?{likes:4800,comments:100,saves:70,shares:30}:{likes:2400,views:2400,comments:100,saves:70,shares:30};
+        const comboFixedSmall=comboEligible&&Number(input.comboSize)===5000&&comboSmallCoins[svc.type]!=null&&quantity===comboSmallQty[svc.type];
+        if(comboEligible&&Number(input.comboSize)===5000&&!comboFixedSmall)return json(env,req,400,{error:'El Servicio Premium Artista Pequeño tiene cantidades fijas. Recarga la app e inténtalo otra vez. No se descontó nada.'});
+        const comboHalf=comboEligible&&!comboFixedSmall;
         const fullMXN=orderAmountMXN(svc,sale.price,quantity);
-        const amountMXN=comboHalf?Math.round(fullMXN/2*100)/100:fullMXN,amountCoins=mxnToCoins(amountMXN);
-        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length}:{}) ,amountMXN,amountCoins,...(comboHalf?{combo:true,comboDiscount:'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+        const amountMXN=comboFixedSmall?coinsToMXN(comboSmallCoins[svc.type]):comboHalf?Math.round(fullMXN/2*100)/100:fullMXN,amountCoins=comboFixedSmall?comboSmallCoins[svc.type]:mxnToCoins(amountMXN);
+        if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*1.5)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
+        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
         let debit=null;
         if(!admin){
           /* ESTRICTO: saldo menor que el cargo = no se guarda pedido, no se
