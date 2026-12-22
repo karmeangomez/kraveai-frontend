@@ -1607,3 +1607,5 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 @keyframes kraveAuraSpin{to{transform:rotate(360deg)}}
 .krave-aura{width:34px;height:34px;bottom:43%;box-shadow:0 0 12px #8b5cff,0 0 24px rgba(139,92,255,.65)}
 .krave-aura{display:none!important}
+.krave-pose{animation:kraveAvatarMove 3.8s ease-in-out infinite;transform-origin:50% 30%}
+@keyframes kraveAvatarMove{0%,100%{transform:translateY(0) rotate(0)}25%{transform:translateY(-2px) rotate(-1deg)}50%{transform:translateY(-3px) rotate(0) scaleY(.995)}75%{transform:translateY(-2px) rotate(1deg)}}
