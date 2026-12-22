@@ -392,8 +392,11 @@
 
   let estadoMascota = "esfera", estadoTimer = null;
   function contenidoMascota(c, estadoFigura) {
-    if (estadoMascota === "esfera") return '<img class="krave-pose" src="/mascotas-animadas/pose-esfera.webp" alt="" aria-hidden="true"><span class="krave-aura" aria-hidden="true"></span>';
-    if (estadoMascota === "laptop") return '<img class="krave-pose" src="/mascotas-animadas/pose-laptop.webp" alt="" aria-hidden="true">';
+    /* Todas las especies tienen su pose esfera/laptop como el gatito,
+       con la misma clase krave-pose = mismo movimiento (respira y
+       gira suave). Si una pose fallara, cae a la del gatito. */
+    if (estadoMascota === "esfera") return `<img class="krave-pose" src="/mascotas-animadas/pose-${c.especie}-esfera.webp" onerror="this.onerror=null;this.src='/mascotas-animadas/pose-esfera.webp'" alt="" aria-hidden="true"><span class="krave-aura" aria-hidden="true"></span>`;
+    if (estadoMascota === "laptop") return `<img class="krave-pose" src="/mascotas-animadas/pose-${c.especie}-laptop.webp" onerror="this.onerror=null;this.src='/mascotas-animadas/pose-laptop.webp'" alt="" aria-hidden="true">`;
     return figura(c, estadoFigura);
   }
   function pintarEstadoMascota() {
@@ -428,6 +431,9 @@
     /* Cuadro del hero: mascota viva donde iba el robot / signo. */
     const cuadro = document.getElementById("kraveMascotaCuadro");
     if (cuadro) cuadro.innerHTML = contenidoMascota(c, "saludando");
+    /* Al cambiar de especie, la flotante también cambia de pose al instante. */
+    const flotante = document.getElementById("kraveMascotaFlotante");
+    if (flotante) flotante.innerHTML = contenidoMascota(c, "normal");
     const nombre = document.getElementById("kraveMascotaNombre");
     if (nombre) nombre.textContent = "✦ " + porId(ESPECIES, c.especie).nombre;
   }

@@ -76,6 +76,163 @@
   status = 200
   force = true
 
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-diablito-esfera.webp"
+  to = "/.netlify/functions/krave-pose-diablito/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-diablito-laptop.webp"
+  to = "/.netlify/functions/krave-pose-diablito/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-gatito-esfera.webp"
+  to = "/.netlify/functions/krave-pose-gatito/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-gatito-laptop.webp"
+  to = "/.netlify/functions/krave-pose-gatito/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-conejito-esfera.webp"
+  to = "/.netlify/functions/krave-pose-conejito/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-conejito-laptop.webp"
+  to = "/.netlify/functions/krave-pose-conejito/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-osito-esfera.webp"
+  to = "/.netlify/functions/krave-pose-osito/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-osito-laptop.webp"
+  to = "/.netlify/functions/krave-pose-osito/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-panda-esfera.webp"
+  to = "/.netlify/functions/krave-pose-panda/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-panda-laptop.webp"
+  to = "/.netlify/functions/krave-pose-panda/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-zorrito-esfera.webp"
+  to = "/.netlify/functions/krave-pose-zorrito/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-zorrito-laptop.webp"
+  to = "/.netlify/functions/krave-pose-zorrito/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-ajolotito-esfera.webp"
+  to = "/.netlify/functions/krave-pose-ajolotito/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-ajolotito-laptop.webp"
+  to = "/.netlify/functions/krave-pose-ajolotito/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-robotito-esfera.webp"
+  to = "/.netlify/functions/krave-pose-robotito/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-robotito-laptop.webp"
+  to = "/.netlify/functions/krave-pose-robotito/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-tiernita-esfera.webp"
+  to = "/.netlify/functions/krave-pose-tiernita/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-tiernita-laptop.webp"
+  to = "/.netlify/functions/krave-pose-tiernita/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-enojon-esfera.webp"
+  to = "/.netlify/functions/krave-pose-enojon/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-enojon-laptop.webp"
+  to = "/.netlify/functions/krave-pose-enojon/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-angelita-esfera.webp"
+  to = "/.netlify/functions/krave-pose-angelita/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-angelita-laptop.webp"
+  to = "/.netlify/functions/krave-pose-angelita/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-osita-esfera.webp"
+  to = "/.netlify/functions/krave-pose-osita/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-osita-laptop.webp"
+  to = "/.netlify/functions/krave-pose-osita/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-unicornia-esfera.webp"
+  to = "/.netlify/functions/krave-pose-unicornia/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/pose-unicornia-laptop.webp"
+  to = "/.netlify/functions/krave-pose-unicornia/laptop.webp"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"
