@@ -788,7 +788,10 @@ async function analyzeUploadedPhoto(env,dataUrl){
  const found=commentDetailsFrom(vision);
  return{read:true,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',detected:found.labels.join(' · '),source:'visión de la foto subida',reason:'',ai:true};
 }
-const commentCoreKey=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();
+/* Clave anti-repetidos: si el comentario es solo emoji (muy común en fans),
+   la clave es el propio emoji; antes quedaba vacía y TODOS los solo-emoji
+   contaban como repetidos y bloqueaban el pedido. */
+const commentCoreKey=s=>{const raw=String(s||'').trim().toLowerCase();const core=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();return core||raw.replace(/\s+/g,' ');};
 function naturalComments(name,context,count,details=[],seed=1,username=''){
  const exclude=[];
  /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
@@ -860,7 +863,11 @@ function naturalComments(name,context,count,details=[],seed=1,username=''){
   return t.replace(/\s+/g,' ').trim();
  };
  const seen=new Set(),out=[];
- for(const core of picked){
+ /* Si alguna variante humanizada choca, se rellena con el resto del
+    surtido: siempre salen `count` comentarios, todos únicos. */
+ const pickedSet=new Set(picked);
+ const pool=[...picked,...rest.filter(t=>!pickedSet.has(t))];
+ for(const core of pool){
   let o=humanize(core),tries=0;
   const keyOf=x=>commentCoreKey(x)||x;
   while(seen.has(keyOf(o))&&tries++<8)o=humanize(core);

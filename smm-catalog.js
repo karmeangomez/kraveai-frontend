@@ -32,7 +32,10 @@ function commentTheme(ctx){const c=String(ctx||'').toLowerCase();
  if(/perro|gato|mascota/.test(c))return{detail:ctx||'esa compañía',emojis:['🐾','❤️','🥹','✨'],lines:['qué ternura de foto','se ven preciosísimos juntos','esa compañía es lo mejor','qué bonito momento capturaste','la ternura de esta foto no tiene precio','se nota el cariño en esta foto']};
  return{detail:ctx||'esta foto',emojis:['✨','❤️','😍','🔥','🥹'],lines:['te ves preciosísima en esta foto','qué bonita te ves aquí','tu sonrisa ilumina toda la foto','esta foto quedó increíble','qué vibra tan bonita transmites','se te ve felicísima y eso se contagia','qué linda foto, de verdad','tienes una energía preciosísima']};
 }
-const commentCoreKey=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();
+/* Clave anti-repetidos: si el comentario es solo emoji (muy común en fans),
+   la clave es el propio emoji; antes quedaba vacía y TODOS los solo-emoji
+   contaban como repetidos y bloqueaban el pedido. */
+const commentCoreKey=s=>{const raw=String(s||'').trim().toLowerCase();const core=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();return core||raw.replace(/\s+/g,' ');};
 function generateNaturalComments({name='',username='',context='',count=100,details=[],seed=Date.now(),exclude=[]}={}){
  /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
     frases cortas de amor/gratitud/bendiciones, diminutivos, vocales
@@ -103,13 +106,32 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
   return t.replace(/\s+/g,' ').trim();
  };
  const seen=new Set(),out=[];
- for(const core of picked){
+ /* Si alguna variante humanizada choca, se rellena con el resto del
+    surtido: siempre salen `count` comentarios, todos únicos. */
+ const pickedSet=new Set(picked);
+ const pool=[...picked,...rest.filter(t=>!pickedSet.has(t))];
+ for(const core of pool){
   let o=humanize(core),tries=0;
   const keyOf=x=>commentCoreKey(x)||x;
   while(seen.has(keyOf(o))&&tries++<8)o=humanize(core);
   if(seen.has(keyOf(o)))continue;
   seen.add(keyOf(o));out.push(o);
   if(out.length>=count)break;
+ }
+ return out;
+}
+/* Auto-únicos: quita repetidos y rellena con comentarios nuevos del
+   diccionario hasta la cantidad exacta. Nunca bloquea el pedido por
+   repetidos generados; conserva lo que la persona editó. */
+function ensureUniqueComments(lines,count,analysis={},exclude=[]){
+ const seen=new Set((exclude||[]).map(commentCoreKey)),out=[];
+ for(const line of lines||[]){const k=commentCoreKey(line);if(!k||seen.has(k))continue;seen.add(k);out.push(line);if(out.length>=count)break;}
+ let guard=0;
+ while(out.length<count&&guard++<6){
+  const fresh=generateNaturalComments({name:analysis.name||'',username:analysis.username||'',context:analysis.context||'',details:analysis.details||[],count:count-out.length,seed:Date.now()+guard*7919,exclude:[...out,...(exclude||[])]});
+  let added=0;
+  for(const line of fresh){const k=commentCoreKey(line);if(!k||seen.has(k))continue;seen.add(k);out.push(line);added++;if(out.length>=count)break;}
+  if(!added)break;
  }
  return out;
 }
@@ -366,7 +388,8 @@ function renderCombo(box,groups){
   <small class="smm-custom-hint">Reparto proporcional natural: vistas ×20 · guardados 15% · compartidos 10% · comentarios 1% (mín. 100) de los me gusta (con mínimos de cada servicio). Total Servicio Premium Artista ${plan.fixedSmall?'<b>precio fijo</b>':'<b>-50%</b>'}: <s>🪙 ${coinsFmt(plan.fullTotal)} coins</s> → <b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
   <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>★ Recomendado preseleccionado</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small><s>🪙 ${coinsFmt(r.fullCoins)}</s> → 🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
   ${COMBO_TYPES.filter(([t])=>!state.comboInclude[t]||(t==='views'&&plan.kind==='foto')).map(([t,label])=>`<label class="smm-combo-row is-off"><input type="checkbox" data-combo-type="${t}" ${state.comboInclude[t]?'checked disabled':''}><span><b>${label}</b><small>${t==='views'&&plan.kind==='foto'?'No aplica en foto':'Apagado'}</small></span></label>`).join('')}</div>
-  ${state.comboInclude.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del Servicio Premium Artista (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>`:''}
+  ${state.comboInclude.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del Servicio Premium Artista (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>
+  <button type="button" class="btn smm-generate-comments" id="comboOtherComments">✨ Otros comentarios</button>`:''}
   ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>${bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para el Servicio Premium Artista':'Saldo después: '+coinsFmt(bal-plan.total)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
   <button type="button" class="btn primary smm-send${missing>0?' is-blocked':''}" id="comboOrder" ${state.comboSending?'disabled':''}>${missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):state.admin?'Enviar Servicio Premium Artista ahora · 🪙 '+coinsFmt(plan.total)+' coins':(plan.fixedSmall?'Pagar Servicio Premium Artista precio fijo · 🪙 ':'Pagar Servicio Premium Artista -50% · 🪙 ')+coinsFmt(plan.total)+' coins y enviar todo'}</button>
   <div class="smm-pay"></div></section>`;
@@ -393,7 +416,26 @@ function renderCombo(box,groups){
  budgetEl.onchange=e=>{state.comboBudget=Number(e.target.value||10000);state.comboComments='';render();};
  box.querySelectorAll('[data-combo-type]').forEach(cb=>cb.onchange=()=>{state.comboInclude[cb.dataset.comboType]=cb.checked;render();});
  const commentsEl=document.getElementById('comboComments');
- if(commentsEl)commentsEl.oninput=e=>{state.comboComments=e.target.value;};
+ const comboHint=()=>{const hint=document.getElementById('comboCommentsHint');if(!hint)return;const lines=customCommentLines(state.comboComments),dup=lines.length-new Set(lines.map(commentCoreKey)).size;hint.textContent=lines.length?`${lines.length.toLocaleString('es-MX')} comentarios${dup?' · ⚠️ '+dup+' repetido'+(dup===1?'':'s')+' (se arreglan solos al pagar)':' · ninguno repetido ✅'}`:'Pega el link y se generan solos.';};
+ if(commentsEl)commentsEl.oninput=e=>{state.comboComments=e.target.value;comboHint();};
+ comboHint();
+ const otherBtn=document.getElementById('comboOtherComments');
+ if(otherBtn)otherBtn.onclick=async()=>{
+  const row=comboPlan().rows.find(r=>r.type==='comments');
+  const count=row?row.qty:(customCommentLines(state.comboComments).length||100);
+  const previous=customCommentLines(state.comboComments);
+  otherBtn.disabled=true;otherBtn.textContent='⏳ Generando otros comentarios…';
+  try{
+   /* Otros de verdad: excluye los que ya están en pantalla. */
+   let fresh=generateNaturalComments({name:state.comboAnalysis?.name||'',username:state.comboAnalysis?.username||'',context:state.comboAnalysis?.context||'',details:state.comboAnalysis?.details||[],count,seed:Date.now(),exclude:previous});
+   fresh=ensureUniqueComments(fresh,count,state.comboAnalysis||{},previous);
+   if(fresh.length!==count&&comboKind(state.comboLink)){
+     try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count,seed:Date.now()},25000);state.comboAnalysis=d;fresh=ensureUniqueComments(d.comments||[],count,d,previous);}catch(e){}
+   }
+   if(fresh.length){state.comboComments=fresh.join('\n');if(commentsEl)commentsEl.value=state.comboComments;comboHint();showToast('✨ Otros comentarios listos, ninguno repetido');}
+   else showToast('❌ Pega primero el link de la foto o video');
+  }finally{otherBtn.disabled=false;otherBtn.textContent='✨ Otros comentarios';}
+ };
  const payBox=box.querySelector('.smm-pay');
  const showPay=html=>{payBox.innerHTML=html;requestAnimationFrame(()=>payBox.scrollIntoView({behavior:'smooth',block:'center'}));};
  const orderBtn=document.getElementById('comboOrder');
@@ -405,15 +447,19 @@ function renderCombo(box,groups){
   const commentsRow=plan2.rows.find(r=>r.type==='comments');
   let commentLines=customCommentLines(state.comboComments);
   if(commentsRow){
-    if(commentLines.length!==commentsRow.qty){
+    /* Auto-únicos: si hay repetidos o faltan, se arreglan solos con
+       comentarios nuevos del diccionario. Nunca se bloquea por eso. */
+    if(!commentLines.length&&comboKind(state.comboLink)){
       showPay('<div class="smm-payment"><b>⏳ Generando comentarios de la foto…</b></div>');
       try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count:commentsRow.qty,seed:Date.now()},25000);
-        state.comboAnalysis=d;commentLines=(d.comments||[]).slice(0,commentsRow.qty);state.comboComments=commentLines.join('\n');
+        state.comboAnalysis=d;commentLines=d.comments||[];
       }catch(e){}
-      if(commentsEl)commentsEl.value=state.comboComments;
-      if(commentLines.length!==commentsRow.qty){showPay(`<div class="smm-payment smm-error"><b>❌ Faltan comentarios</b><p>El Servicio Premium Artista pide ${commentsRow.qty} comentarios únicos y hay ${commentLines.length}. Pega el link otra vez o apaga Comentarios. No se descontó nada.</p></div>`);return;}
     }
-    if(new Set(commentLines.map(commentCoreKey)).size!==commentLines.length){showPay('<div class="smm-payment smm-error"><b>❌ Comentarios repetidos</b><p>Edita los repetidos. No se descontó nada.</p></div>');return;}
+    commentLines=ensureUniqueComments(commentLines,commentsRow.qty,state.comboAnalysis||{});
+    state.comboComments=commentLines.join('\n');
+    if(commentsEl)commentsEl.value=state.comboComments;
+    comboHint();
+    if(commentLines.length!==commentsRow.qty){showPay(`<div class="smm-payment smm-error"><b>❌ Faltan comentarios</b><p>El Servicio Premium Artista pide ${commentsRow.qty} comentarios únicos y hay ${commentLines.length}. Toca ✨ Otros comentarios o apaga Comentarios. No se descontó nada.</p></div>`);return;}
   }
   if(!state.admin&&!state.user){showPay('<div class="smm-payment smm-error"><b>❌ Inicia sesión</b><p>No se descontó nada.</p></div>');return;}
   const originalOrderLabel=orderBtn.textContent;
@@ -737,9 +783,12 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
   const effectiveLink=(customLinkEl?.value||link.value||state.link||'').trim();syncLinkFields(effectiveLink);
   const focusLink=()=>{const el=customLinkEl||link;el?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>el?.focus(),350);};
   if(!effectiveLink){payError('Falta el URL exacto','Pega el URL exacto de la foto o reel en el campo junto a los comentarios. No se descontó nada.');focusLink();return;}
-  const commentLines=customComments?customCommentLines(customEl?.value??state.customComments):[];
+  let commentLines=customComments?customCommentLines(customEl?.value??state.customComments):[];
   if(customComments&&(!commentLines.length||commentLines.length<s.min||commentLines.length>s.max)){payError('Comentarios personalizados',`Escribe un comentario por línea. Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} y máximo ${s.max.toLocaleString('es-MX')} comentarios; llevas ${commentLines.length.toLocaleString('es-MX')}. No se descontó nada.`);customEl?.focus();return;}
-  if(customComments&&new Set(commentLines.map(commentCoreKey)).size!==commentLines.length){payError('Comentarios repetidos','Hay comentarios repetidos: cada uno debe ser diferente. Genera otro surtido o edita los repetidos. No se descontó nada.');customEl?.focus();return;}
+  if(customComments){ /* auto-únicos también aquí: nunca bloquea por repetidos */
+    commentLines=ensureUniqueComments(commentLines,commentLines.length,{name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[]});
+    state.customComments=commentLines.join('\n');if(customEl)customEl.value=state.customComments;renderPreview();
+  }
   if(customComments&&commentLines.some(x=>x.length>500)){payError('Comentario demasiado largo','Cada comentario puede tener máximo 500 caracteres. Revisa las líneas y vuelve a intentar. No se descontó nada.');customEl?.focus();return;}
   if(ownService&&!/instagram\.com\/(?:p|reel|tv|share)\/[A-Za-z0-9_-]+/i.test(effectiveLink)){payError('Enlace de Instagram requerido','Pega el enlace de Compartir (/share/) o el URL /p/ o /reel/ en el campo 🔗 junto a los comentarios. No se descontó nada.');focusLink();return;}
   if(ownService&&!ownAllocation(commentLines.length).length){payError('Selecciona una cuenta propia','Elige al menos una cuenta 🟢 ACTIVA, por ejemplo @cheetah.8052065. No se descontó nada.');document.getElementById('smmOwnAccounts')?.scrollIntoView({behavior:'smooth',block:'center'});return;}
