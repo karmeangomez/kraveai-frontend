@@ -656,8 +656,31 @@ body.krave-vip .nav .item.active{color:#fff!important}
 body.krave-vip .nav-liquid{background:linear-gradient(160deg,rgba(255,255,255,.34),rgba(255,255,255,.16))!important;border-color:rgba(255,255,255,.55)!important;box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.7)!important}
 body.krave-client.krave-vip #view-clients.active{display:block!important}
 body.krave-client #addClientBtn{display:none!important}
-/* Aviso VIP v145: gatito frotando la esfera; al entrar todo se transforma a negro */
-.krave-vip-gatito{display:block;width:150px;height:178px;object-fit:contain;margin:0 auto 8px;transform-origin:50% 88%;animation:kraveVipFrota 1.6s ease-in-out infinite}
-@keyframes kraveVipFrota{0%,100%{transform:rotate(-2.4deg) translateY(0)}50%{transform:rotate(2.4deg) translateY(-3px)}}
 body{transition:background .6s ease,color .6s ease}
-@media(prefers-reduced-motion:reduce){.krave-vip-gatito{animation:none}}
+
+/* Aviso VIP v147: sin gatito, solo esfera cargando; negro OPACO legible.
+   El cristal genérico (div,section,button transparentes !important) dejaba
+   el aviso transparente sobre la app: aquí todo va opaco con !important. */
+.krave-vip-backdrop{background:rgba(0,0,0,.94)!important;background-color:rgba(0,0,0,.94)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;z-index:10000!important}
+.krave-vip-card{background:#000!important;background-color:#000!important;color:#fff!important;opacity:1!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;border:1px solid rgba(255,255,255,.35)!important;box-shadow:0 24px 60px rgba(0,0,0,.8)!important}
+.krave-vip-card small{color:rgba(255,255,255,.75)!important}
+.krave-vip-card h2{color:#fff!important}
+.krave-vip-card p{color:#fff!important}
+.krave-vip-card span{color:rgba(255,255,255,.8)!important}
+.krave-vip-enter{background:#fff!important;background-color:#fff!important;color:#000!important;border:0!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
+.krave-vip-later{background:#111!important;background-color:#111!important;color:#fff!important;border:1px solid rgba(255,255,255,.4)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
+/* Esfera cargando: da vueltas con destello y anillo girando */
+.krave-vip-esfera{position:relative;width:92px;height:92px;margin:6px auto 20px;border-radius:50%;
+ background-color:#2e1065!important;
+ background-image:radial-gradient(circle at 32% 28%,#fff 0,#c4b5fd 18%,#7c3aed 48%,#1e1b4b 84%)!important;
+ box-shadow:0 0 36px rgba(124,58,237,.9),inset -14px -14px 28px rgba(0,0,0,.55),inset 10px 10px 22px rgba(255,255,255,.35);
+ animation:kraveVipEsferaPulso 1.6s ease-in-out infinite}
+.krave-vip-esfera:before{content:"";position:absolute;inset:-11px;border-radius:50%;
+ border:3px solid rgba(167,139,250,.25);border-top-color:#fff;border-right-color:#a78bfa;
+ animation:kraveVipGira .9s linear infinite}
+.krave-vip-esfera:after{content:"";position:absolute;inset:0;border-radius:50%;
+ background:conic-gradient(from 0deg,transparent 0 68%,rgba(255,255,255,.95) 80%,transparent 92%);
+ mix-blend-mode:screen;animation:kraveVipGira 1.8s linear infinite}
+@keyframes kraveVipGira{to{transform:rotate(360deg)}}
+@keyframes kraveVipEsferaPulso{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@media(prefers-reduced-motion:reduce){.krave-vip-esfera,.krave-vip-esfera:before,.krave-vip-esfera:after{animation:none}}
