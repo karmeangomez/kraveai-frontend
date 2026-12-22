@@ -6,8 +6,14 @@
    Elección guardada en este teléfono. */
 (function () {
   const KEY = "krave_mascota_v1";
-  const porId = (lista, id) => lista.find((x) => x.id === id) || lista[0];
+  /* Defecto para todos: robotito. La migración corre una sola vez por
+     teléfono (pone robotito aunque hubiera otra especie guardada);
+     después cada quien puede cambiarla y su elección se respeta. */
+  const DEFAULT_KEY = "krave_mascota_robotito_defecto_v156";
+  const porId = (lista, id, defecto) =>
+    lista.find((x) => x.id === id) || lista.find((x) => x.id === defecto) || lista[0];
   const ESPECIES = [
+    { id: "robotito", nombre: "Robotito", piel: "#e7e8e2", acento: "#0284c7", detalle: "robot" },
     { id: "diablito", nombre: "Diablito", piel: "#f4d8c5", acento: "#e63946", detalle: "diablo" },
     { id: "gatito", nombre: "Gatito", piel: "#e7ceae", acento: "#ff8fab", detalle: "gato" },
     { id: "conejito", nombre: "Conejito", piel: "#f3e4c1", acento: "#ffb3c7", detalle: "conejo" },
@@ -15,7 +21,6 @@
     { id: "panda", nombre: "Panda", piel: "#e8e2d8", acento: "#2f3e46", detalle: "panda" },
     { id: "zorrito", nombre: "Zorrito", piel: "#da740f", acento: "#fff3e6", detalle: "zorro" },
     { id: "ajolotito", nombre: "Ajolotito", piel: "#e9b9bc", acento: "#ff5d8f", detalle: "ajolote" },
-    { id: "robotito", nombre: "Robotito", piel: "#e7e8e2", acento: "#0284c7", detalle: "robot" },
     { id: "tiernita", nombre: "Tiernita 🎀", piel: "#eccabc", acento: "#ff5d8f", detalle: "tierna" },
     { id: "enojon", nombre: "Enojón 😤", piel: "#7d8b8d", acento: "#5b7a8c", detalle: "enojon" },
     { id: "angelita", nombre: "Angelita 😇", piel: "#ddc4aa", acento: "#f2c94c", detalle: "angel" },
@@ -341,14 +346,21 @@
   }
   function normalizar(v) {
     const o = (v && typeof v === "object") ? v : {};
-    return { especie: porId(ESPECIES, o.especie).id,
-             ropa: porId(ROPAS, o.ropa).id,
-             accesorio: porId(ACCESORIOS, o.accesorio).id };
+    return { especie: porId(ESPECIES, o.especie, "robotito").id,
+             ropa: porId(ROPAS, o.ropa, "azul").id,
+             accesorio: porId(ACCESORIOS, o.accesorio, "ninguno").id };
   }
   function cfg() {
-    try { return normalizar(JSON.parse(localStorage.getItem(KEY) || "null") ||
-      { especie: "robotito", ropa: "azul", accesorio: "ninguno" }); }
-    catch (e) { return normalizar({ especie: "robotito", ropa: "azul" }); }
+    try {
+      let c = normalizar(JSON.parse(localStorage.getItem(KEY) || "null") ||
+        { especie: "robotito", ropa: "azul", accesorio: "ninguno" });
+      if (!localStorage.getItem(DEFAULT_KEY)) {
+        c = { especie: "robotito", ropa: c.ropa, accesorio: c.accesorio };
+        localStorage.setItem(KEY, JSON.stringify(c));
+        localStorage.setItem(DEFAULT_KEY, "1");
+      }
+      return c;
+    } catch (e) { return normalizar({ especie: "robotito", ropa: "azul" }); }
   }
   function guardar(c) { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) {} }
 
@@ -394,9 +406,9 @@
   function contenidoMascota(c, estadoFigura) {
     /* Todas las especies tienen su pose esfera/laptop como el gatito,
        con la misma clase krave-pose = mismo movimiento (respira y
-       gira suave). Si una pose fallara, cae a la del gatito. */
-    if (estadoMascota === "esfera") return `<img class="krave-pose" src="/mascotas-animadas/pose-${c.especie}-esfera.webp" onerror="this.onerror=null;this.src='/mascotas-animadas/pose-esfera.webp'" alt="" aria-hidden="true"><span class="krave-aura" aria-hidden="true"></span>`;
-    if (estadoMascota === "laptop") return `<img class="krave-pose" src="/mascotas-animadas/pose-${c.especie}-laptop.webp" onerror="this.onerror=null;this.src='/mascotas-animadas/pose-laptop.webp'" alt="" aria-hidden="true">`;
+       gira suave). Si una pose fallara, cae a la del robotito. */
+    if (estadoMascota === "esfera") return `<img class="krave-pose" src="/mascotas-animadas/pose-${c.especie}-esfera.webp" onerror="this.onerror=null;this.src='/mascotas-animadas/pose-robotito-esfera.webp'" alt="" aria-hidden="true"><span class="krave-aura" aria-hidden="true"></span>`;
+    if (estadoMascota === "laptop") return `<img class="krave-pose" src="/mascotas-animadas/pose-${c.especie}-laptop.webp" onerror="this.onerror=null;this.src='/mascotas-animadas/pose-robotito-laptop.webp'" alt="" aria-hidden="true">`;
     return figura(c, estadoFigura);
   }
   function pintarEstadoMascota() {
