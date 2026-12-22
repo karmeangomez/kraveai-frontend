@@ -185,3 +185,10 @@ html[data-krave-theme="night"] .smm-wallet-strip,html[data-krave-theme="night"] 
 #smmOwnAllocation{font-weight:800;line-height:1.4}
 .smm-own-admin-note{padding:10px 12px;border-radius:12px;background:rgba(59,130,246,.10);font-weight:800;line-height:1.4}
 html[data-krave-theme="night"] .smm-own-accounts,html[data-krave-theme="night"] .smm-own-account{background:rgba(13,32,58,.55)}
+.smm-combo-head{margin:10px 0;padding:12px;border-radius:16px;background:rgba(124,92,255,.12);border:1px solid rgba(124,92,255,.35)}
+.smm-combo-head b{display:block;font-size:1.05em}.smm-combo-head small{opacity:.8}
+.smm-combo-rows{display:grid;gap:8px;margin:10px 0}
+.smm-combo-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);cursor:pointer}
+.smm-combo-row span{flex:1}.smm-combo-row small{display:block;opacity:.75}
+.smm-combo-row .smm-combo-num{flex:0;text-align:right;white-space:nowrap}
+.smm-combo-row.is-off{opacity:.55}

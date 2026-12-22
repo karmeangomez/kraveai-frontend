@@ -2,7 +2,7 @@
 (function(){
 const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={'Me gusta':'likes',Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Vistas Shorts':'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares',Republicaciones:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Vistas en vivo':'live','Live Views':'live','Chat en vivo':'live',Chatters:'live','Oyentes mensuales':'views'};
-let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,wallet:null,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
+let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,comboBudget:10000,comboLink:'',comboInclude:{likes:true,views:true,comments:true,saves:true,shares:true},comboComments:'',comboAnalysis:null,comboSending:false,wallet:null,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brandText=s=>String(s??'').normalize('NFKC').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');
 async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){let msg=d.error||'Error '+r.status;msg=brandText(msg);if(/api key|invalid key|unauthorized/i.test(msg))msg='KraveAI no pudo completar la acción. Inténtalo de nuevo.';const e=new Error(msg);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);}}
@@ -226,7 +226,9 @@ function serviceGroups(){
   if(!map.has(key))map.set(key,{key,network:s.network,type:s.type,label:groupLabel(s.network,s.type),count:0});
   map.get(key).count++;
  }
- return [...map.values()].sort((a,b)=>(NET_ORDER.indexOf(a.network)-NET_ORDER.indexOf(b.network))||(TYPE_ORDER.indexOf(a.type)-TYPE_ORDER.indexOf(b.type)));
+ const groups=[...map.values()].sort((a,b)=>(NET_ORDER.indexOf(a.network)-NET_ORDER.indexOf(b.network))||(TYPE_ORDER.indexOf(a.type)-TYPE_ORDER.indexOf(b.type)));
+ if(groups.some(g=>g.network==='instagram'))groups.unshift({key:'instagram|combo',network:'instagram',type:'combo',label:'Instagram ✨ Combo foto/video',count:5});
+ return groups;
 }
 const fold=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 function matchesQ(s){
@@ -290,9 +292,140 @@ async function loadOwnAccounts(){
  }catch(e){state.ownAccounts=[];state.ownAccountsError=e.message||'No se pudieron cargar las cuentas propias';}
  return state.ownAccounts;
 }
+
+/* ===== ✨ Combo foto/video (opcional, solo Instagram) ===== */
+const COMBO_TYPES=[['likes','❤️ Me gusta'],['views','▶️ Vistas'],['comments','💬 Comentarios'],['saves','🔖 Guardados'],['shares','↗️ Compartidos']];
+function comboKind(link){const l=String(link||'');if(/instagram\.com\/(reel|tv)\//i.test(l))return'video';if(/instagram\.com\/p\//i.test(l))return'foto';if(/instagram\.com\/share\//i.test(l))return'foto/video';return'';}
+function comboRecommended(type){const opts=groupServices('instagram|'+type).filter(x=>x.enabled&&x.salePricePer1000>0&&!isOwnIgService(x));return opts.find(x=>x.stats?.badges?.includes('recommended'))||opts[0]||null;}
+function comboPlan(){
+ const kind=comboKind(state.comboLink)||'foto/video';
+ const baseLikes=Number(state.comboBudget||10000); // tamaño: me gusta base
+ const ratios={likes:1,views:10,comments:.02,saves:.10,shares:.05};
+ const rows=[];
+ for(const [type,label] of COMBO_TYPES){
+  if(!state.comboInclude[type])continue;
+  if(type==='views'&&kind==='foto')continue;
+  const svc=comboRecommended(type);if(!svc)continue;
+  let qty=Math.round(baseLikes*ratios[type]);
+  if(type==='comments')qty=Math.min(Math.max(qty,100),300);
+  qty=Math.max(effectiveMin(svc),Math.min(svc.max,qty));
+  rows.push({type,label,svc,qty,coins:orderTotal(svc,qty)});
+ }
+ return {kind,rows,total:Math.round(rows.reduce((a,r)=>a+r.coins,0)*100)/100};
+}
+function renderCombo(box,groups){
+ const plan=comboPlan(),bal=state.wallet?Number(state.wallet.coins||0):null;
+ const missing=(!state.admin&&bal!=null)?Math.max(0,Math.round((plan.total-bal)*100)/100):0;
+ const networkGroups=groups.filter(g=>g.network==='instagram');
+ box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="Combo foto video">
+  <div class="smm-context"><span class="smm-context-logo"><svg aria-hidden="true"><use href="#ig"></use></svg></span>
+  <span class="smm-context-main"><b>Instagram</b><small>Combo opcional · recomendado preseleccionado en cada servicio</small></span>
+  <button type="button" class="smm-change" id="smmChange">Redes</button></div>
+  <label class="smm-field"><span>Servicio</span><select class="input" id="smmGroup" aria-label="Servicio de Instagram">
+   ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Combo foto/video · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
+  </select></label>
+  <div class="smm-combo-head"><b>✨ Combo foto/video</b><small>Pega el link y KraveAI detecta si es foto o video y reparte proporcional. Puedes apagar lo que no quieras.</small></div>
+  <label class="smm-field"><span>🔗 Link de la foto o video</span><input class="input" id="comboLink" type="url" inputmode="url" placeholder="https://www.instagram.com/p/… o /reel/…" value="${esc(state.comboLink)}" autocomplete="off" autocapitalize="none" spellcheck="false">
+  <small class="smm-custom-hint" id="comboKind">${state.comboLink?(plan.kind?`Detectado: <b>${plan.kind==='video'?'▶️ Video / reel':plan.kind==='foto'?'📷 Foto':'📷▶️ Foto/video (link de Compartir)'}</b>`:'⚠️ Pega un link de Instagram /p/, /reel/ o /share/'):'Al pegar el link detecto foto o video y analizo los comentarios.'}</small></label>
+  <div class="smm-analysis" id="comboAnalysis">${state.comboAnalysis?analysisHtml(state.comboAnalysis):'<small>👀 Los comentarios se generan de la foto al pegar el link.</small>'}</div>
+  <label class="smm-field"><span>Tamaño del combo</span><select class="input" id="comboBudget">
+   <option value="5000" ${Number(state.comboBudget)===5000?'selected':''}>Pequeño · 5,000 me gusta base</option>
+   <option value="10000" ${Number(state.comboBudget)===10000?'selected':''}>Mediano · 10,000 me gusta base</option>
+   <option value="25000" ${Number(state.comboBudget)===25000?'selected':''}>Grande · 25,000 me gusta base</option>
+   <option value="50000" ${Number(state.comboBudget)===50000?'selected':''}>Artista · 50,000 me gusta base</option></select>
+  <small class="smm-custom-hint">Reparto proporcional natural: vistas ×10 · comentarios 2% · guardados 10% · compartidos 5% de los me gusta (con mínimos de cada servicio). Total: <b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
+  <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>★ Recomendado preseleccionado</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small>🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
+  ${COMBO_TYPES.filter(([t])=>!state.comboInclude[t]||(t==='views'&&plan.kind==='foto')).map(([t,label])=>`<label class="smm-combo-row is-off"><input type="checkbox" data-combo-type="${t}" ${state.comboInclude[t]?'checked disabled':''}><span><b>${label}</b><small>${t==='views'&&plan.kind==='foto'?'No aplica en foto':'Apagado'}</small></span></label>`).join('')}</div>
+  ${state.comboInclude.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del combo (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>`:''}
+  ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>${bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para el combo':'Saldo después: '+coinsFmt(bal-plan.total)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
+  <button type="button" class="btn primary smm-send${missing>0?' is-blocked':''}" id="comboOrder" ${state.comboSending?'disabled':''}>${missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):state.admin?'Enviar combo ahora · 🪙 '+coinsFmt(plan.total)+' coins':'Pagar combo · 🪙 '+coinsFmt(plan.total)+' coins y enviar todo'}</button>
+  <div class="smm-pay"></div></section>`;
+ const groupEl=document.getElementById('smmGroup');
+ groupEl.onchange=e=>{state.group=e.target.value;state.expanded=false;const opts=groupServices(state.group);const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts[0];state.selected=best?.id??null;state.quantity=defaultQty(best);render();};
+ document.getElementById('smmChange').onclick=()=>{if(typeof showView==='function')showView('home');};
+ const wb=document.getElementById('smmWalletBtn');if(wb)wb.onclick=()=>openWallet();
+ if(!state.admin&&state.user&&!state.wallet)loadWallet().then(d=>{if(d&&state.group==='instagram|combo')render();});
+ let analyzeTimer=null;
+ const linkEl=document.getElementById('comboLink');
+ linkEl.oninput=e=>{state.comboLink=e.target.value.trim();state.comboAnalysis=null;clearTimeout(analyzeTimer);
+   const k=document.getElementById('comboKind');const kind=comboKind(state.comboLink);
+   if(k)k.innerHTML=kind?`Detectado: <b>${kind==='video'?'▶️ Video / reel':kind==='foto'?'📷 Foto':'📷▶️ Foto/video (link de Compartir)'}</b> · analizando…`:'⚠️ Pega un link de Instagram /p/, /reel/ o /share/';
+   analyzeTimer=setTimeout(async()=>{
+     if(!comboKind(state.comboLink)){render();return;}
+     const commentsRow=comboPlan().rows.find(r=>r.type==='comments');
+     const count=commentsRow?commentsRow.qty:100;
+     try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count,seed:Date.now()},25000);
+       state.comboAnalysis=d;if(d.comments?.length)state.comboComments=d.comments.slice(0,count).join('\n');
+     }catch(err){state.comboAnalysis={read:false};}
+     if(state.group==='instagram|combo')render();
+   },700);};
+ const budgetEl=document.getElementById('comboBudget');
+ budgetEl.onchange=e=>{state.comboBudget=Number(e.target.value||10000);state.comboComments='';render();};
+ box.querySelectorAll('[data-combo-type]').forEach(cb=>cb.onchange=()=>{state.comboInclude[cb.dataset.comboType]=cb.checked;render();});
+ const commentsEl=document.getElementById('comboComments');
+ if(commentsEl)commentsEl.oninput=e=>{state.comboComments=e.target.value;};
+ const payBox=box.querySelector('.smm-pay');
+ const showPay=html=>{payBox.innerHTML=html;payBox.scrollIntoView({behavior:'smooth',block:'nearest'});};
+ document.getElementById('comboOrder').onclick=async()=>{
+  if(state.comboSending)return;
+  const plan2=comboPlan();
+  if(!comboKind(state.comboLink)){showPay('<div class="smm-payment smm-error"><b>❌ Falta el link</b><p>Pega el link de la foto o video. No se descontó nada.</p></div>');linkEl.focus();return;}
+  if(!plan2.rows.length){showPay('<div class="smm-payment smm-error"><b>❌ Combo vacío</b><p>Activa al menos un servicio.</p></div>');return;}
+  const commentsRow=plan2.rows.find(r=>r.type==='comments');
+  let commentLines=customCommentLines(state.comboComments);
+  if(commentsRow){
+    if(commentLines.length!==commentsRow.qty){
+      showPay('<div class="smm-payment"><b>⏳ Generando comentarios de la foto…</b></div>');
+      try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count:commentsRow.qty,seed:Date.now()},25000);
+        state.comboAnalysis=d;commentLines=(d.comments||[]).slice(0,commentsRow.qty);state.comboComments=commentLines.join('\n');
+      }catch(e){}
+      if(commentLines.length!==commentsRow.qty){showPay(`<div class="smm-payment smm-error"><b>❌ Faltan comentarios</b><p>El combo pide ${commentsRow.qty} comentarios únicos y hay ${commentLines.length}. Pega el link otra vez o apaga Comentarios. No se descontó nada.</p></div>`);render();return;}
+    }
+    if(new Set(commentLines.map(commentCoreKey)).size!==commentLines.length){showPay('<div class="smm-payment smm-error"><b>❌ Comentarios repetidos</b><p>Edita los repetidos. No se descontó nada.</p></div>');return;}
+  }
+  if(!state.admin&&!state.user){showPay('<div class="smm-payment smm-error"><b>❌ Inicia sesión</b><p>No se descontó nada.</p></div>');return;}
+  state.comboSending=true;render();
+  try{
+   if(!state.admin){
+     const fresh=await loadWallet();const bal2=fresh?Number(state.wallet?.coins||0):null;
+     if(bal2==null){showPay('<div class="smm-payment smm-error"><b>❌ No se pudo verificar tu saldo</b><p>No se creó ningún pedido.</p></div>');return;}
+     if(plan2.total>bal2){const miss=Math.round((plan2.total-bal2)*100)/100;
+       showPay(`<div class="smm-payment smm-error"><b>🪙 Coins insuficientes</b><p>El combo cuesta <b>${coinsFmt(plan2.total)} coins</b>, tienes <b>${coinsFmt(bal2)}</b> y te faltan <b>${coinsFmt(miss)}</b>. No se envió nada.</p><button class="btn primary" type="button" id="comboRecharge">Recargar coins</button></div>`);
+       document.getElementById('comboRecharge').onclick=()=>openWallet(Math.ceil(miss));return;}
+   }
+   const ok=await new Promise(resolve=>{
+     showPay(`<div class="smm-payment" role="alertdialog"><b>${state.admin?'¿Enviar el combo ahora?':'¿Pagar '+coinsFmt(plan2.total)+' coins y enviar todo?'}</b>
+     <p>${plan2.rows.map(r=>`${r.label}: <b>${r.qty.toLocaleString('es-MX')}</b> · 🪙 ${coinsFmt(r.coins)}`).join('<br>')}<br>Link: ${esc(state.comboLink)}${state.admin?'':`<br>Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-plan2.total)} coins</b>`}</p>
+     <div class="smm-confirm-row"><button class="btn" type="button" id="comboNo">No, cancelar</button><button class="btn primary" type="button" id="comboYes">${state.admin?'Sí, enviar todo':'Sí, pagar y enviar todo'}</button></div></div>`);
+     document.getElementById('comboYes').onclick=()=>resolve(true);
+     document.getElementById('comboNo').onclick=()=>resolve(false);
+   });
+   if(!ok){showPay('<div class="smm-payment"><b>Cancelado</b><p>No se envió nada ni se descontó ningún coin.</p></div>');return;}
+   const sent=[],failed=[];
+   for(const r of plan2.rows){
+     showPay(`<div class="smm-payment"><b>⏳ Enviando ${esc(r.label)}… (${sent.length+failed.length+1}/${plan2.rows.length})</b><p class="muted">No cierres la app…</p></div>`);
+     try{
+       const requestId=(crypto.randomUUID?crypto.randomUUID():'combo-'+Date.now()+'-'+r.type);
+       const d=await api('add',{service:r.svc.id,link:state.comboLink,quantity:r.qty,...(r.type==='comments'?{comments:commentLines.join('\n')}:{}),requestId},35000);
+       if(d.record?.status==='send_failed')throw new Error('No se envió'+(d.record.coinsRefunded?' · coins regresados':''));
+       if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
+       sent.push({...r,order:d.order});
+     }catch(err){failed.push({...r,error:err.message});}
+   }
+   await loadWallet();
+   showPay(`<div class="smm-payment ${failed.length?'smm-error':'smm-sent'}"><b>${failed.length?'⚠️ Combo enviado en parte':'✅ Combo enviado completo'}</b>
+   <p>${sent.map(r=>`${r.label}: <b>${r.qty.toLocaleString('es-MX')}</b> · Pedido #${esc(r.order)}`).join('<br>')}${failed.length?'<br>'+failed.map(r=>`❌ ${r.label}: ${esc(r.error)}`).join('<br>'):''}${state.admin?'':`<br>Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b>.`}</p>
+   <button class="btn primary" type="button" id="comboOrders">Ver en Pedidos</button></div>`);
+   document.getElementById('comboOrders').onclick=()=>openOrders();
+   showToast(failed.length?'⚠️ Combo parcial: revisa Pedidos':'✅ Combo enviado completo');
+  }finally{state.comboSending=false;const b=document.getElementById('comboOrder');if(b)b.disabled=false;}
+ };
+}
+
 function render(){
  const box=document.getElementById('smmResults');if(!box)return;
- const groups=serviceGroups().filter(g=>!state.q||groupServices(g.key).length);
+ const groups=serviceGroups().filter(g=>g.type==='combo'||!state.q||groupServices(g.key).length);
+ if(state.group==='instagram|combo'){if(state.network==='instagram'){renderCombo(box,groups);return;}state.group='instagram|followers';}
  if(groups.length&&!groups.some(g=>g.key===state.group))state.group=groups[0].key;
  const options=groupServices(state.group);
  let s=options.find(x=>x.id===state.selected)||options.find(x=>x.stats?.badges?.includes('recommended'))||options.find(x=>x.stats?.badges?.includes('best'))||options[0];
@@ -311,7 +444,7 @@ function render(){
   </div>
   <label class="smm-field"><span>Servicio</span>
    <select class="input" id="smmGroup" aria-label="Servicio de ${esc(NET_ES[group.network]||group.network)}">
-    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${esc(typeLabel(g.network,g.type))} · ${g.count.toLocaleString('es-MX')} opciones</option>`).join('')}
+    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Combo foto/video · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
    </select>
   </label>`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>
   <label class="smm-field"><span>Servicio</span>
