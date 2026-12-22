@@ -417,28 +417,9 @@
   setInterval(()=>{const e=["esfera","laptop","idle"];estadoMascota=e[(e.indexOf(estadoMascota)+1)%3];pintarEstadoMascota();if(estadoMascota==="idle")hablar();},45000);
   /* Estados según tarea: esfera analiza/piensa/procesa pedido;
      laptop escribe/trabaja/carga; idle flota y respira. */
-  document.addEventListener("input", (e) => {
-    if (e.target.matches("input,textarea,select")) setEstadoMascota("laptop", 3500);
-  }, true);
-  document.addEventListener("click", (e) => {
-    const t = (e.target.closest("button,a")?.textContent || "").toLowerCase();
-    if (/analiz|proces|pagar|enviar pedido|confirmar|generar comentarios|otros comentarios/.test(t)) setEstadoMascota("esfera", 8000);
-    else if (/cargar|actualizar|consultar|sincronizar|guardar|recargar|subir|enviar comprobante/.test(t)) setEstadoMascota("laptop", 6000);
-  }, true);
-  if (!window.__kraveMascotaFetchHook) {
-    window.__kraveMascotaFetchHook = true;
-    const fetchOriginal = window.fetch.bind(window);
-    window.fetch = async (...args) => {
-      const texto = String(args[0]?.url || args[0] || "") + " " + String(args[1]?.body || "");
-      const esAnalisisPedido = /analyze-link|analyze-photo|create-order|order-coins|confirm-payment|create-payment|custom-comments|own.*order/.test(texto);
-      const esCarga = /catalog|orders|wallet|recharge|upload|sync|status|balance|clients|accounts/.test(texto);
-      if (esAnalisisPedido) setEstadoMascota("esfera");
-      else if (esCarga) setEstadoMascota("laptop");
-      try { return await fetchOriginal(...args); }
-      finally { if (esAnalisisPedido || esCarga) setEstadoMascota("idle", 1200); }
-    };
-  }
-
+  
+  
+  
   function pintar() {
     const c = cfg();
     /* Perfil arriba: la mascota elegida como avatar, toca para elegir. */
