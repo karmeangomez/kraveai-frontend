@@ -587,3 +587,4 @@ body{background:radial-gradient(700px 500px at 10% 0%,rgba(34,211,238,.55),trans
 .nav .item{transition:transform .18s ease,background .18s ease!important}
 .nav .item:active{transform:scale(.92)}
 img{content-visibility:auto}
+@media(min-width:1024px){body{max-width:1280px;margin:0 auto}.grid,.networks{grid-template-columns:repeat(5,1fr)!important}}
