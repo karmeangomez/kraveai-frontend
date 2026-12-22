@@ -205,9 +205,14 @@ function fallbackStats(list){
  Object.values(groups).forEach(g=>{const best=[...g].sort((a,b)=>b.stats.score-a.stats.score)[0],fast=[...g].filter(s=>s.stats.speedMax).sort((a,b)=>b.stats.speedMax-a.stats.speedMax)[0],cheap=[...g].filter(s=>s.salePricePer1000!=null).sort((a,b)=>a.salePricePer1000-b.salePricePer1000)[0],value=[...g].filter(s=>s.salePricePer1000&&s.stats.speedMax).sort((a,b)=>(b.stats.speedMax/b.salePricePer1000)-(a.stats.speedMax/a.salePricePer1000))[0];
   const priced=g.filter(s=>s.salePricePer1000>0),prices=priced.map(s=>s.salePricePer1000),speeds=priced.map(s=>s.stats.speedMax).filter(Boolean);
   const logNorm=(v,arr,inv=false)=>{if(!v||!arr.length)return .25;const lo=Math.log(Math.min(...arr)),hi=Math.log(Math.max(...arr));const x=hi>lo?(Math.log(v)-lo)/(hi-lo):1;return inv?1-x:x;};
-  priced.forEach(s=>{const x=s.stats;x.convenience=Math.round((30*logNorm(s.salePricePer1000,prices,true)+25*logNorm(x.speedMax,speeds)+(x.lifetime?15:s.refill?12:0)+(x.nonDrop?10:0)+(x.startHours===0?4:x.startHours!=null?2:1)+(s.cancel?2:0)+15*((x.score||50)/100))*10)/10;});
-  const igCustom=g[0]?.network==='instagram'&&g[0]?.type==='comments'?priced.filter(x=>isCustomIgComments(x)&&(x.stats.nonDrop||/non ?drop|no drop|sin ca[ií]da/i.test(String(x.name||'')+' '+String(x.category||'')))).sort((a,b)=>customQualityScore(b)-customQualityScore(a))[0]:null;
-  const recommended=igCustom||g.find(s=>s.stats.badges?.includes('recommended'))||[...priced].sort((a,b)=>(b.stats.convenience||0)-(a.stats.convenience||0)||b.stats.score-a.stats.score)[0];
+  /* Predeterminado SIEMPRE barato + muy rápido (2026-12-22): 48% coins
+     bajos + 48% velocidad; inicio/sin caída/reposición solo desempatan.
+     Se recalcula aquí para que un snapshot viejo no deje otro defecto. */
+  priced.forEach(s=>{const x=s.stats;x.convenience=Math.round((48*logNorm(s.salePricePer1000,prices,true)+48*logNorm(x.speedMax,speeds)+(x.startHours===0?1.5:x.startHours!=null?.75:0)+(x.nonDrop?1:0)+(x.lifetime||s.refill?1.5:0)+(s.cancel?.5:0))*10)/10;});
+  const eligible=priced.filter(s=>s.enabled!==false&&s.min<=s.max&&!(s.network==='instagram'&&s.type==='comments'&&!isCustomIgComments(s)));
+  /* El servidor ya elige por costo real bajo + velocidad; aquí solo se
+     respeta ese predeterminado y la fórmula visible es respaldo. */
+  const recommended=eligible.find(s=>s.stats.badges?.includes('recommended'))||[...(eligible.length?eligible:priced)].sort((a,b)=>(b.stats.convenience||0)-(a.stats.convenience||0)||(b.stats.speedMax||0)-(a.stats.speedMax||0)||b.stats.score-a.stats.score)[0];
   g.forEach(s=>{const b=new Set((s.stats.badges||[]).filter(x=>x!=='recommended'));if(s===best)b.add('best');if(s===fast)b.add('fastest');if(s===cheap)b.add('cheapest');if(s===value)b.add('value');if(s===recommended)b.add('recommended');s.stats.badges=[...b];});});
  return list;
 }
@@ -298,7 +303,7 @@ function categoryOptions(){const net=(state.network||'').toLowerCase();const syn
 function optionTitle(s){
  if(isOwnIgService(s))return '📸 Cuentas propias · comentarios reales';
  const b=s.stats?.badges||[];
- if(b.includes('recommended'))return isCustomIgComments(s)?'★ Recomendado · personalizado, alta calidad y sin caída':s.refill||s.stats?.lifetime?'★ Recomendado · barato, rápido y con reposición':'★ Recomendado · el que más conviene';
+ if(b.includes('recommended'))return isCustomIgComments(s)?'★ Recomendado · personalizado, barato y muy rápido':'★ Recomendado · barato y muy rápido';
  if(b.includes('best'))return '★ Mejor opción';
  if(b.includes('cheapest'))return '🪙 Más barato';
  if(b.includes('fastest'))return '⚡ Más rápido';

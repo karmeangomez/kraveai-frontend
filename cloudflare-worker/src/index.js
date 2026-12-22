@@ -133,12 +133,14 @@ function enrichStats(services){
    if(x.speedMax&&(!fastest||x.speedMax>fastest._stats.speedMax||(x.speedMax===fastest._stats.speedMax&&x.score>fastest._stats.score)))fastest=s;
    if(s._rate>0&&(!cheapest||s._rate<cheapest._rate||(s._rate===cheapest._rate&&x.score>cheapest._stats.score)))cheapest=s;
    if(s._rate>0&&x.speedMax&&(!value||x.speedMax/s._rate>value._stats.speedMax/value._rate))value=s;}
-  /* Recomendado automático para Karmean: costo bajo + velocidad + refill.
-     Se calcula con costo proveedor (oculto) para que el ancla IG sea el preseleccionado. */
+  /* Predeterminado SIEMPRE barato + muy rápido (pedido Karmean 2026-12-22):
+     48% costo proveedor bajo (oculto) + 48% velocidad alta; inicio,
+     sin caída, reposición y cancelación solo desempatan (máx. 4.5). */
   const logRate=makeLogNorm(rates,true),logSpeed=makeLogNorm(speeds);
   let recommended=null;
-  for(const s of list){const x=s._stats;x.convenience=Math.round((35*logRate(s._rate)+30*logSpeed(x.speedMax)+(x.lifetime?20:s.refill?16:0)+(x.nonDrop?7:0)+(x.startHours===0?5:x.startHours!=null?2:1)+(s.cancel?3:0))*10)/10;
-   if(s._rate>0&&(!recommended||x.convenience>recommended._stats.convenience||(x.convenience===recommended._stats.convenience&&x.score>recommended._stats.score)))recommended=s;}
+  for(const s of list){const x=s._stats;x.convenience=Math.round((48*logRate(s._rate)+48*logSpeed(x.speedMax)+(x.startHours===0?1.5:x.startHours!=null?.75:0)+(x.nonDrop?1:0)+(x.lifetime||s.refill?1.5:0)+(s.cancel?.5:0))*10)/10;
+   const eligible=s._rate>0&&s.min<=s.max&&!(s.network==='instagram'&&s.type==='comments'&&!isCustomComments(s));
+   if(eligible&&(!recommended||x.convenience>recommended._stats.convenience||(x.convenience===recommended._stats.convenience&&((x.speedMax||0)>(recommended._stats.speedMax||0)||((x.speedMax||0)===(recommended._stats.speedMax||0)&&x.score>recommended._stats.score)))))recommended=s;}
   for(const s of list)s._stats.badges=[...(s===recommended?['recommended']:[]),...(s===best?['best']:[]),...(s===fastest?['fastest']:[]),...(s===cheapest?['cheapest']:[]),...(s===value?['value']:[])];
  }
  return services;
@@ -177,7 +179,9 @@ function applyPricing(services,cfg){
  cfg=mergePricing(cfg);
  const anchor=services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('recommended')&&s._rate>0)||services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('best')&&s._rate>0)
   ||services.filter(s=>s.network==='instagram'&&s.type==='followers'&&s._rate>0).sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||0))[0];
- const anchorRate=anchor?._rate||4.224,anchorScore=anchor?._stats?.score||72;
+ /* El ancla de precio queda fija: cambiar el predeterminado a uno más
+    barato no debe inflar precios ni bajar el margen 73.248%. */
+ const anchorRate=IG_ANCHOR_RATE_USD,anchorScore=anchor?._stats?.score||72;
  for(const s of services){
   const auto=autoPriceFor(s,cfg,anchorRate,anchorScore);
   s._autoPrice=auto.price;
@@ -200,8 +204,9 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
   const k=`${s.network}|${s.type}`;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(s);}
  for(const list of groups.values()){
   const priced=list.filter(s=>s._effEnabled);
-  /* Defecto ultra inteligente para Karmean: mayor ganancia esperada sin perder.
-     Costo bajo + precio premium atractivo + margen + velocidad + refill + estabilidad. */
+  /* Predeterminado SIEMPRE barato + muy rápido: 48% costo bajo +
+     48% velocidad; lo demás solo desempata. La ganancia ya va protegida
+     por el precio seguro/margen mínimo, no decide el preseleccionado. */
   const fx=cfg.fxMXN;
   const salePrices=[],rates=[],speeds=[],profits=[];
   for(const s of priced){if(s._effPrice>0)salePrices.push(s._effPrice);if(s._rate>0)rates.push(s._rate);if(s._stats?.speedMax)speeds.push(s._stats.speedMax);
@@ -213,18 +218,14 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
    const profit=Math.max(0,sale-costMXN),marginRatio=costMXN>0?sale/costMXN:0;
    s._profitPer1000MXN=Math.round(profit*100)/100;
    s._marginRatio=Math.round(marginRatio*100)/100;
-   x.convenience=Math.round((20*logRate(s._rate)+10*logSale(sale)+22*logSpeed(x.speedMax)+(x.lifetime?15:s.refill?12:0)+(x.nonDrop?10:0)+(x.startHours===0?4:x.startHours!=null?2:1)+(s.cancel?2:0)+10*Math.min(1,Math.log(Math.max(marginRatio,1))/Math.log(6))+8*logProfit(profit))*10)/10;
+   x.convenience=Math.round((48*logRate(s._rate)+48*logSpeed(x.speedMax)+(x.startHours===0?1.5:x.startHours!=null?.75:0)+(x.nonDrop?1:0)+(x.lifetime||s.refill?1.5:0)+(s.cancel?.5:0))*10)/10;
    if(s.min<=s.max&&(!cheapest||sale<cheapest._effPrice||(sale===cheapest._effPrice&&(x.score||0)>(cheapest._stats?.score||0))))cheapest=s;
    if(s.min<=s.max&&x.speedMax&&(!value||x.speedMax/sale>value._stats.speedMax/value._effPrice))value=s;
-   if(s.min<=s.max&&sale>=s._minSafePrice&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&(x.score||0)>(recommended._stats?.score||0))))recommended=s;
+   const eligible=s.min<=s.max&&sale>=s._minSafePrice&&!(s.network==='instagram'&&s.type==='comments'&&!isCustomComments(s));
+   if(eligible&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&((x.speedMax||0)>(recommended._stats?.speedMax||0)||((x.speedMax||0)===(recommended._stats?.speedMax||0)&&(x.score||0)>(recommended._stats?.score||0))))))recommended=s;
   }
-  /* Instagram Comentarios: recomendado = personalizado, mejor calidad
-     y sin caída (no emoji/aleatorio), aunque otro convenga por precio. */
-  if(list[0]?.network==='instagram'&&list[0]?.type==='comments'){
-    const quality=x=>{const h=String(x.name||'')+' '+String(x.category||'');return (/high quality|alta calidad|\bhq\b/i.test(h)?40:0)+(/\breal\b|cuentas reales/i.test(h)?25:0)+(/refill|reposici/i.test(h)?20:0)+(x._stats?.nonDrop||/non ?drop|no drop|sin caida/i.test(norm(h))?30:0)+(x._stats?.score||0)-Math.min(20,Number(x._effPrice||0)*10/500);};
-    const custom=priced.filter(x=>isCustomComments(x)&&(x._stats?.nonDrop||/non ?drop|no drop|sin caida/i.test(norm(String(x.name||'')+' '+String(x.category||''))))).sort((a,b)=>quality(b)-quality(a))[0];
-    if(custom)recommended=custom;
-  }
+  /* Instagram Comentarios: el predeterminado sigue siendo personalizado
+     (nunca emoji/aleatorio), elegido entre esos por barato + muy rápido. */
   for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended'].includes(x)));
    if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');if(s._stats)s._stats.badges=[...b];}
  }
@@ -232,7 +233,7 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
 async function pricingConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('pricing-config','json').catch(()=>null):null;return mergePricing(saved);}
 function fingerprint(p,cfg){const t=JSON.stringify([p,cfg]);let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;}
 /* Catálogo preparado UNA vez por huella: precios premium, badges,
-   recomendado por mayor ganancia, índices y ordenamientos precomputados.
+   predeterminado barato + muy rápido, índices y ordenamientos precomputados.
    Las páginas siguientes salen de memoria sin recalcular nada. */
 async function preparedCatalog(env, force = false) {
   const [p, cfg] = await Promise.all([prices(env), pricingConfig(env)]);
@@ -307,7 +308,7 @@ async function buildPrivateChunk(env, pageIndex, meta, pageServices, cfg){
     const wanted = new Set(pageServices.map(x => x.id)); wanted.add(meta.anchorId);
     const rates = await providerRates(env, wanted);
     if (!rates) return;
-    const anchorRate = rates[meta.anchorId] || 4.224, anchorScore = meta.anchorScore || 72;
+    const anchorRate = IG_ANCHOR_RATE_USD, anchorScore = meta.anchorScore || 72;
     const fields = {};
     for (const svc of pageServices) {
       const rate = rates[svc.id]; if (rate == null) continue;
