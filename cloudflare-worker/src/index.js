@@ -800,7 +800,8 @@ function naturalComments(name,context,count,details=[],seed=1,username=''){
     @usuario, como en Instagram. */
  const handleRaw=String(username||'').trim().replace(/^@/,'').toLowerCase();
  const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)?'@'+handleRaw:'';
- const first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
+ let first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
+ if(first&&(first===handleRaw||/\d/.test(String(name||''))))first=''; /* si el "nombre" es el usuario, solo va con @ */
  const dim=first&&first.length>2?(first.replace(/[ao]$/,'')+(first.endsWith('o')?'ito':'ita')):'';
  const det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
  const cores=new Set((exclude||[]).map(commentCoreKey));
