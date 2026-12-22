@@ -195,9 +195,9 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261222-vip-dorado-v149">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-vip-dorado-v149">
-<link rel="stylesheet" href="/krave-mascota.css?v=20261221-vip-dorado-v149">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261222-vip-colores-v150">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261221-vip-colores-v150">
+<link rel="stylesheet" href="/krave-mascota.css?v=20261221-vip-colores-v150">
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin></head>
 <body>
   <div class="background-3d"></div>
@@ -480,10 +480,18 @@ themeToggle.onclick=(e)=>{
 const views={home:document.getElementById('view-home'),orders:document.getElementById('view-orders'),clients:document.getElementById('view-clients'),accounts:document.getElementById('view-accounts'),network:document.getElementById('view-network')};
 let kraveViewStack=['home'],kraveGoingBack=false;
 let navLiquidTimer=0;
+let kraveNavKey='home';
+function kraveSetNav(key){
+  kraveNavKey=key;
+  document.querySelectorAll('.nav .item').forEach(i=>i.classList.toggle('active',i.getAttribute('data-go')===key));
+  const el=document.querySelector('.nav .item[data-go="'+key+'"]:not([hidden])');
+  if(el)moveNavLiquid(el);
+}
+window.kraveSetNav=kraveSetNav;
 function moveNavLiquid(target){
   const nav=document.querySelector('.nav'),pill=nav&&nav.querySelector('.nav-liquid');
   if(!nav||!pill)return;
-  const el=target||nav.querySelector('.item.active:not([hidden])')||nav.querySelector('.item:not([hidden])');
+  const el=target||nav.querySelector('.item[data-go="'+kraveNavKey+'"]:not([hidden])')||nav.querySelector('.item.active:not([hidden])');
   if(!el||el.hidden||!el.offsetWidth)return;
   requestAnimationFrame(()=>{
     const x=el.offsetLeft,y=el.offsetTop;
@@ -500,14 +508,15 @@ function showView(key){
   if(key==='accounts'&&!sessionStorage.getItem('krave_admin'))key='home';
   if(key==='clients'&&!sessionStorage.getItem('krave_admin')&&sessionStorage.getItem('krave_vip')!=='1')key='home';
   Object.entries(views).forEach(([k,v])=>{if(k===key){v.style.display='block';v.offsetHeight;v.classList.add('active')}else{v.classList.remove('active');v.style.display='none'}});
-  document.querySelectorAll('.nav .item').forEach(i=>i.classList.toggle('active',i.getAttribute('data-go')===key));
-  moveNavLiquid();
+  /* network (servicio/coins) conserva la selección que la abrió;
+     las demás vistas seleccionan su propio botón (Clientes incluido). */
+  if(key!=='network')kraveSetNav(key);else moveNavLiquid();
   window.scrollTo({top:0,behavior:'smooth'});
   if(key==='accounts'&&window.kraveOpenAccountsPanel)window.kraveOpenAccountsPanel();
 }
 document.querySelectorAll('.nav .item').forEach(el=>el.addEventListener('click',()=>{
-  moveNavLiquid(el);
   const key=el.getAttribute('data-go');
+  kraveSetNav(key);
   if(key==='coins'){if(window.openWallet)window.openWallet();return;}
   if(key==='profile'){if(window.kraveOpenProfile)window.kraveOpenProfile();return;}
   showView(key);
@@ -1427,8 +1436,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261221-vip-dorado-v149" defer></script>
-<script src="/krave-dashboard.js?v=20261221-vip-dorado-v149" defer></script>
-<script src="/krave-mascota.js?v=20261221-vip-dorado-v149" defer></script>
+<script src="/smm-catalog.js?v=20261221-vip-colores-v150" defer></script>
+<script src="/krave-dashboard.js?v=20261221-vip-colores-v150" defer></script>
+<script src="/krave-mascota.js?v=20261221-vip-colores-v150" defer></script>
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>
 </html>

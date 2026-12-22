@@ -854,8 +854,9 @@ function methodDest(raw,m){
  if(m==='binance')return `<p><b>Binance Pay ID:</b> ${esc(b.binancePayId)} <button type="button" class="btn smm-copy" data-copy="${esc(b.binancePayId)}">Copiar ID</button><br><small>Paga en USDT y pon tu código único en la nota.</small></p>`;
  return `<p><b>Wallet USDT:</b> ${esc(b.usdtAddress)} <button type="button" class="btn smm-copy" data-copy="${esc(b.usdtAddress)}">Copiar wallet</button><br>${b.usdtNetwork?`<b>Red:</b> ${esc(b.usdtNetwork)}<br>`:''}<small>Envía solo USDT por esa red y guarda tu comprobante/TxID.</small></p>`;
 }
-function ensureResultsView(title,sub){
+function ensureResultsView(title,sub,navKey){
  const host=document.getElementById('networkServices')||document.getElementById('netServices');
+ if(navKey&&window.kraveSetNav)window.kraveSetNav(navKey);
  if(typeof showView==='function')showView('network');
  const titleEl=document.getElementById('networkTitle'),subEl=document.getElementById('networkSub');
  if(titleEl){titleEl.textContent=title;titleEl.dataset.network='';}
@@ -866,7 +867,7 @@ function ensureResultsView(title,sub){
 }
 async function openWallet(prefill=''){
  state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
- const box=ensureResultsView('Mis coins','Saldo y recarga en coins');
+ const box=ensureResultsView('Mis coins','Saldo y recarga en coins','coins');
  if(!box)return;
  if(state.admin){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Coins de clientes</b><p>Admin controla clientes, coins, pagos por código y pedidos en Cuentas.</p><button class="btn" id="walletBack">← Volver</button></section>';document.getElementById('walletBack').onclick=()=>showView('home');return;}
  if(!state.user){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Mis coins</b><p>Inicia sesión con tu cuenta para recargar.</p></section>';return;}
@@ -945,7 +946,7 @@ setInterval(async()=>{
 async function openPayments(){
  state.admin=sessionStorage.getItem('krave_admin')||state.admin;
  if(!state.admin){showToast('Entra como Admin');return;}
- const box=ensureResultsView('Pagos','Métodos de recarga y comprobantes');
+ const box=ensureResultsView('Pagos','Métodos de recarga y comprobantes','accounts');
  if(!box)return;
  box.innerHTML='<section class="smm-easy smm-one"><b>🧾 Pagos / Métodos de recarga</b><div class="muted">Cargando métodos…</div></section>';
  let cfg,d,rd;

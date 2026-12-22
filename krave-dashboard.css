@@ -726,3 +726,75 @@ body.krave-vip .krave-vip-card small{color:#d8b878!important}
 body.krave-vip .krave-vip-enter{background:linear-gradient(160deg,#e2c98f,#c3a15f)!important;background-color:#c3a15f!important;color:#1a150d!important}
 body.krave-vip .krave-sidebar button{color:rgba(245,239,228,.78)!important}
 body.krave-vip .krave-sidebar button.active{background:linear-gradient(160deg,rgba(230,201,140,.9),rgba(195,161,95,.88))!important;color:#1a150d!important}
+
+/* ===== VIP v150: tarjetas de servicios/pedidos/coins en negro dorado =====
+   Las capturas mostraban texto azul oscuro invisible sobre negro y tarjetas
+   blancas (Pedidos/Mis coins) dentro del modo VIP. Todo .smm-* pasa a
+   cristal oscuro con texto crema legible; nada blanco dentro de VIP. */
+body.krave-vip .smm-easy,body.krave-vip .smm-clean,body.krave-vip .smm-guide,body.krave-vip .smm-description{background:linear-gradient(160deg,rgba(38,35,30,.92),rgba(16,15,13,.94))!important;color:#f5efe4!important;border:1px solid rgba(212,175,105,.30)!important;box-shadow:0 18px 42px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,244,214,.12)!important;backdrop-filter:blur(20px) saturate(135%)!important;-webkit-backdrop-filter:blur(20px) saturate(135%)!important}
+body.krave-vip .smm-easy b,body.krave-vip .smm-easy strong,body.krave-vip .smm-clean b,body.krave-vip .smm-clean strong,body.krave-vip .smm-guide b,body.krave-vip .smm-context-main b,body.krave-vip .smm-main strong,body.krave-vip .smm-order-card>b,body.krave-vip .smm-wallet-hero b{color:#fbf6ea!important}
+body.krave-vip .smm-easy p,body.krave-vip .smm-easy small,body.krave-vip .smm-clean p,body.krave-vip .smm-clean small,body.krave-vip .smm-guide small,body.krave-vip .smm-context-main small,body.krave-vip .smm-main>small,body.krave-vip .smm-meta,body.krave-vip .smm-price-note,body.krave-vip .smm-service-id,body.krave-vip .smm-id,body.krave-vip .smm-orders-head small,body.krave-vip .smm-order-top small,body.krave-vip .smm-wallet-hero small,body.krave-vip .smm-tx-list small,body.krave-vip .smm-custom-hint,body.krave-vip .smm-admin-details summary{color:rgba(245,239,228,.70)!important}
+body.krave-vip .smm-easy>label,body.krave-vip .smm-field,body.krave-vip .smm-orderbox label,body.krave-vip .smm-choice-head span,body.krave-vip .smm-payform label,body.krave-vip .smm-payment label{color:#f5efe4!important}
+body.krave-vip .smm-easy .input,body.krave-vip .smm-field .input,body.krave-vip .smm-search,body.krave-vip .smm-charge{background:rgba(255,248,230,.07)!important;color:#fbf6ea!important;border:1px solid rgba(212,175,105,.35)!important}
+body.krave-vip .smm-search input{color:#fbf6ea!important;background:transparent!important}
+body.krave-vip .smm-search span,body.krave-vip .smm-chevron,body.krave-vip .smm-check,body.krave-vip .smm-info{color:#d8b878!important}
+body.krave-vip select.input option{background:#171512;color:#fbf6ea}
+body.krave-vip .smm-context{border-bottom-color:rgba(212,175,105,.25)!important}
+body.krave-vip .smm-context-logo{background:linear-gradient(145deg,rgba(255,248,230,.14),rgba(255,248,230,.05))!important;border-color:rgba(212,175,105,.35)!important}
+body.krave-vip .smm-change{background:rgba(212,175,105,.16)!important;color:#e6c98c!important;border:1px solid rgba(212,175,105,.40)!important}
+body.krave-vip .smm-selected,body.krave-vip .smm-option,body.krave-vip .smm-options,body.krave-vip .smm-clean .smm-selected{background:linear-gradient(160deg,rgba(255,248,230,.10),rgba(255,248,230,.04))!important;color:#fbf6ea!important;border-color:rgba(212,175,105,.35)!important}
+body.krave-vip .smm-selected small,body.krave-vip .smm-option small{color:rgba(245,239,228,.68)!important}
+body.krave-vip .smm-options-head{background:rgba(212,175,105,.14)!important;color:#e6c98c!important}
+body.krave-vip .smm-option{border-bottom-color:rgba(212,175,105,.18)!important}
+body.krave-vip .smm-option.active,body.krave-vip .smm-clean .smm-option.active{background:rgba(212,175,105,.18)!important;box-shadow:inset 4px 0 0 #d8b878!important}
+body.krave-vip .smm-combo-head{background:rgba(212,175,105,.12)!important;border-color:rgba(212,175,105,.40)!important;color:#f5efe4!important}
+body.krave-vip .smm-combo-head b{color:#e6c98c!important}
+body.krave-vip .smm-combo-row{background:linear-gradient(160deg,rgba(255,248,230,.09),rgba(255,248,230,.03))!important;border-color:rgba(212,175,105,.28)!important;color:#f5efe4!important}
+body.krave-vip .smm-combo-row b,body.krave-vip .smm-combo-num{color:#fbf6ea!important}
+body.krave-vip .smm-combo-row small{color:rgba(245,239,228,.66)!important}
+body.krave-vip .smm-combo-row input[type=checkbox]{accent-color:#c3a15f}
+body.krave-vip .smm-custom-generator,body.krave-vip .smm-own-accounts{background:rgba(212,175,105,.08)!important;border-color:rgba(212,175,105,.32)!important;color:#f5efe4!important}
+body.krave-vip .smm-comments-preview,body.krave-vip .smm-analysis,body.krave-vip .smm-own-account{background:rgba(255,248,230,.06)!important;color:#f5efe4!important;border-color:rgba(212,175,105,.25)!important}
+body.krave-vip .smm-count-chips button{background:rgba(255,248,230,.08)!important;color:#f5efe4!important;border-color:rgba(212,175,105,.35)!important}
+body.krave-vip .smm-order-card{background:linear-gradient(160deg,rgba(255,248,230,.09),rgba(255,248,230,.03))!important;border-color:rgba(212,175,105,.28)!important;color:#f5efe4!important;box-shadow:0 12px 30px rgba(0,0,0,.45)!important}
+body.krave-vip .smm-order-grid span{background:rgba(255,248,230,.06)!important;border:1px solid rgba(212,175,105,.18)}
+body.krave-vip .smm-order-grid small{color:rgba(245,239,228,.62)!important}
+body.krave-vip .smm-order-grid b{color:#fbf6ea!important}
+body.krave-vip .smm-order-info{color:rgba(245,239,228,.82)!important}
+body.krave-vip .smm-order-info b{color:#fbf6ea!important}
+body.krave-vip .smm-order-info a{color:#e6c98c!important}
+body.krave-vip .smm-progress{background:rgba(255,248,230,.14)!important}
+body.krave-vip .smm-progress i{background:linear-gradient(90deg,#c3a15f,#e6c98c)!important}
+body.krave-vip .smm-progress-label{color:#e6c98c!important}
+body.krave-vip .smm-status{background:rgba(212,175,105,.16)!important;color:#e6c98c!important}
+body.krave-vip .smm-status.ok{background:rgba(46,160,90,.22)!important;color:#7fe3ae!important}
+body.krave-vip .smm-status.wait{background:rgba(212,175,105,.20)!important;color:#f0d49a!important}
+body.krave-vip .smm-status.bad{background:rgba(200,60,70,.22)!important;color:#ff9aa4!important}
+body.krave-vip .smm-wallet-hero,body.krave-vip .smm-wallet-strip{background:linear-gradient(145deg,rgba(212,175,105,.20),rgba(255,248,230,.05))!important;border-color:rgba(212,175,105,.50)!important;color:#f5efe4!important}
+body.krave-vip .smm-payment{background:rgba(255,248,230,.05)!important;border-color:rgba(212,175,105,.30)!important;color:#f5efe4!important}
+body.krave-vip .smm-payment b{color:#fbf6ea!important}
+body.krave-vip .smm-coin-presets button{background:rgba(255,248,230,.07)!important;color:#e6c98c!important;border-color:rgba(212,175,105,.40)!important}
+body.krave-vip .smm-coin-presets button.active{background:linear-gradient(160deg,#e2c98f,#c3a15f)!important;color:#1a150d!important;border-color:rgba(255,244,214,.6)!important}
+body.krave-vip .smm-tx-list>div{border-top-color:rgba(212,175,105,.20)!important;color:#f5efe4!important}
+body.krave-vip .smm-payrow{border-top-color:rgba(212,175,105,.22)!important;color:#f5efe4!important}
+body.krave-vip .btn{background:linear-gradient(160deg,rgba(255,248,230,.12),rgba(255,248,230,.05))!important;color:#f5efe4!important;border:1px solid rgba(212,175,105,.38)!important;box-shadow:inset 0 1px 0 rgba(255,244,214,.14)!important;text-shadow:none!important}
+body.krave-vip .btn.primary,body.krave-vip button.primary{background:linear-gradient(160deg,#e2c98f,#c3a15f)!important;color:#1a150d!important;border-color:rgba(255,244,214,.5)!important}
+body.krave-vip .smm-tabs{background:rgba(255,248,230,.06)!important;border-color:rgba(212,175,105,.30)!important}
+body.krave-vip .smm-tabs button{color:rgba(245,239,228,.66)!important;background:transparent!important}
+body.krave-vip .smm-tabs button.active{background:linear-gradient(160deg,#e2c98f,#c3a15f)!important;color:#1a150d!important}
+body.krave-vip .smm-sort button,body.krave-vip .smm-logos button,body.krave-vip .smm-guide button{background:rgba(255,248,230,.07)!important;color:#f5efe4!important;border-color:rgba(212,175,105,.32)!important}
+body.krave-vip .smm-sort button.active,body.krave-vip .smm-logos button.active{background:rgba(212,175,105,.22)!important;color:#fbf6ea!important;border-color:#d8b878!important}
+body.krave-vip .smm-stats span{background:rgba(212,175,105,.12)!important;color:#e6c98c!important;border-color:rgba(212,175,105,.30)!important}
+body.krave-vip .smm-side b,body.krave-vip .smm-side em,body.krave-vip .smm-summary li b,body.krave-vip .smm-meta b{color:#e6c98c!important}
+body.krave-vip .smm-side small{color:rgba(245,239,228,.66)!important}
+body.krave-vip .back{color:#d8b878!important}
+body.krave-vip .brand small,body.krave-vip .brand .tag{color:rgba(216,184,120,.75)!important}
+body.krave-vip .client-card .client-user,body.krave-vip .clients-grid b{color:#fbf6ea!important}
+body.krave-vip #socialGrid .card{background:linear-gradient(160deg,rgba(255,248,230,.10),rgba(255,248,230,.03))!important;border:1px solid rgba(212,175,105,.26)!important;box-shadow:0 14px 32px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,244,214,.12)!important;color:#f5efe4!important}
+body.krave-vip #socialGrid .card .title,body.krave-vip .card .title{color:#fbf6ea!important}
+body.krave-vip .aa-options button,body.krave-vip .menu{background:rgba(255,248,230,.08)!important;color:#f5efe4!important;border-color:rgba(212,175,105,.35)!important}
+body.krave-vip .krave-accounts-section,body.krave-vip .krave-client-account,body.krave-vip .krave-accounts-summary,body.krave-vip .krave-account-order,body.krave-vip .krave-exact-coins,body.krave-vip .krave-receipt-preview{background:linear-gradient(160deg,rgba(255,248,230,.08),rgba(255,248,230,.03))!important;color:#f5efe4!important;border:1px solid rgba(212,175,105,.28)!important}
+body.krave-vip .krave-accounts-section b,body.krave-vip .krave-client-account b,body.krave-vip .krave-exact-coins label{color:#fbf6ea!important}
+body.krave-vip .krave-accounts-section small,body.krave-vip .krave-client-account small,body.krave-vip .krave-create-note,body.krave-vip .krave-ig-mini-note,body.krave-vip .krave-ig-mini-meta{color:rgba(245,239,228,.68)!important}
+body.krave-vip .krave-sheet,body.krave-vip .sheet{color:#f5efe4!important}
+body.krave-vip .krave-sheet p,body.krave-vip .sheet p,body.krave-vip .bio{color:rgba(245,239,228,.80)!important}

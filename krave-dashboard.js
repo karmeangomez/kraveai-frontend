@@ -133,7 +133,7 @@ function refreshProfile(){
   $('#profileAaState').textContent=(document.documentElement.dataset.fontScale||100)+'%';
   applyTheme(themeMode(),false);
 }
-function openProfile(){refreshProfile();openSheet('profileSheet');}
+function openProfile(){if(window.kraveSetNav)window.kraveSetNav('profile');refreshProfile();openSheet('profileSheet');}
 window.kraveOpenProfile=openProfile;
 window.kraveProfileChanged=function(){refreshProfile();refreshAdminUI();const id=currentIdentity();const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);};
 async function kraveLogout(nextMode){
