@@ -240,6 +240,12 @@
   force = true
 
 [[redirects]]
+  from = "/enigma-cerrado.webp"
+  to = "/.netlify/functions/krave-enigma-cerrado"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
