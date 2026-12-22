@@ -697,7 +697,7 @@ document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[da
 const RECHARGE_METHODS=[['bank','🏦 Banco / transferencia'],['card','💳 Tarjeta'],['binance','🟡 Binance Pay'],['usdt','💵 USDT']];
 const methodLabel=m=>(RECHARGE_METHODS.find(x=>x[0]===m)||RECHARGE_METHODS[0])[1];
 const bankCfg=b=>({...b,cardLink:b?.cardLink||b?.card||'',binancePayId:b?.binancePayId||b?.binanceId||'',usdtRateMXN:Number(b?.usdtRateMXN||b?.usdtRate)||19});
-const methodConfigured=(raw,m)=>{const b=bankCfg(raw||{});return m==='bank'?((()=>{try{return String(JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'').toLowerCase()==='pasu'}catch(e){return false}})()?false:!!(b.clabe||b.account)):m==='card'?!!b.cardLink:m==='binance'?!!b.binancePayId:!!b.usdtAddress;};
+const methodConfigured=(raw,m)=>{const b=bankCfg(raw||{});return m==='bank'?((()=>{try{return String(JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'').toLowerCase()==='pasu'||String(JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'').toLowerCase()==='alejandro'}catch(e){return false}})()?false:!!(b.clabe||b.account)):m==='card'?!!b.cardLink:m==='binance'?!!b.binancePayId:!!b.usdtAddress;};
 const dueOf=(raw,m,coins)=>{const b=bankCfg(raw||{}),mxn=coins/COINS_PER_MXN;return(m==='binance'||m==='usdt')?{amount:Math.round(mxn/(Number(b.usdtRateMXN)||19)*10000)/10000,text:(Math.round(mxn/(Number(b.usdtRateMXN)||19)*10000)/10000).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:4})+' USDT'}:{amount:mxn,text:mxnFmt(mxn)};};
 function methodDest(raw,m){
  const b=bankCfg(raw||{});
