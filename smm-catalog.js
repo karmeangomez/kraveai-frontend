@@ -884,7 +884,7 @@ async function openOrders(refresh=true){
   const d=await api('orders',{refresh},30000);
   const list=d.orders||[];
   box.innerHTML=`<section class="smm-easy smm-one smm-orders">
-   <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>${'Seguimiento KraveAI'} · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div>
+   <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>${'Seguimiento KraveAI'} · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div><div class="smm-incident-tabs"><button type="button" class="active">📦 Pedidos</button><button type="button" id="openIncidentsTab">⚠️ Incidencias automáticas${d.openIncidents?' · '+d.openIncidents:''}</button></div>
    ${list.length?list.map(o=>{const[st,cls]=orderStatus(o);const pct=o.percent;const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};
     return `<article class="smm-order-card">
      <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}${o.combo?' · ✨ Servicio Premium Artista '+(o.comboDiscount||'-50%'):''}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
@@ -904,13 +904,13 @@ async function openOrders(refresh=true){
       ${o.paymentCode?`<b>Código pago:</b> ${esc(o.paymentCode)} · ${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[o.paymentStatus]||o.paymentStatus||'')}<br>`:o.paymentStatus?`<b>Pago:</b> ${esc({coins_paid:'coins descontados',refunded:'coins regresados',partial_refund:'reembolso parcial',admin_direct:'Admin directo'}[o.paymentStatus]||o.paymentStatus)}<br>`:''}
       <b>Enviado:</b> ${esc(fmtDate(o.orderedAt||o.createdAt))} · <b>Desde envío:</b> ${esc(fmtElapsed(o.orderedAt||o.createdAt))}<br>
       <b>Última consulta real:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
-      ${o.lastError?`<br><span class="smm-order-error">⚠️ ${esc(brandText(o.lastError))}</span>`:''}
+      ${(o.incidents||[]).some(i=>i.status!=='resolved')?`<br><span class="smm-order-error">⚠️ Incidencia automática abierta: ${esc((o.incidents||[]).find(i=>i.status!=='resolved').label)} · ${esc((o.incidents||[]).find(i=>i.status!=='resolved').actionLabel)}</span>`:''}${o.lastError?`<br><span class="smm-order-error">⚠️ ${esc(brandText(o.lastError))}</span>`:''}
      </p>
      ${(o.providerOrder||o.ownService)?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}
     </article>`;}).join(''):'<p class="muted">Aún no hay pedidos. Cuando envíes uno aparecerá aquí con su seguimiento.</p>'}
   </section>`;
   if(hadOrders)window.scrollTo(0,scrollY);
-  document.getElementById('ordersRefresh').onclick=()=>openOrders(true);
+  document.getElementById('ordersRefresh').onclick=()=>openOrders(true);document.getElementById('openIncidentsTab').onclick=()=>openIncidents(true);
   box.querySelectorAll('.smm-order-refresh').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando KraveAI…';try{await api('order-status',{id:b.dataset.order},30000);openOrders(false);}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar este pedido';}});
  }catch(e){
   box.innerHTML=`<section class="smm-easy smm-one"><b>📦 Pedidos</b><p>${esc(e.message)}</p><p class="muted">Si acabas de actualizar, el seguimiento se activa al desplegar el servidor nuevo.</p><button class="btn primary" id="ordersRetry" type="button">Reintentar</button></section>`;
@@ -920,6 +920,42 @@ async function openOrders(refresh=true){
  ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active'))openOrders(true);else clearInterval(ordersTimer);},20000);
 }
 window.openOrders=openOrders;
+let incidentsTimer=null;
+async function openIncidents(refresh=true){
+ state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
+ if(typeof showView==='function')showView('orders');
+ const box=document.getElementById('ordersResults');if(!box)return;
+ if(!box.querySelector('.smm-incident-card'))box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">Revisando incidencias automáticas KraveAI…</div></section>`;
+ try{
+  const d=await api('incidents',{},30000),list=d.incidents||[];
+  const statusLabel=i=>i.status==='resolved'?'✅ Resuelta':i.status==='in_progress'?'🔁 En curso':'⚠️ Abierta';
+  box.innerHTML=`<section class="smm-easy smm-one smm-orders">
+   <div class="smm-orders-head"><div><b>⚠️ Incidencias automáticas</b><small>KraveAI vigila retrasos, caídas y reposiciones solo · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="incidentsRefresh" type="button">↻ Actualizar</button></div>
+   <div class="smm-incident-tabs"><button type="button" id="backOrdersTab">📦 Pedidos</button><button type="button" class="active">⚠️ Incidencias automáticas${d.open?' · '+d.open:''}</button></div>
+   <p class="smm-incident-note">No tienes que pedir nada: si un pedido tarda, se detiene, va lento o baja la cantidad, KraveAI crea la incidencia y pide la reposición automáticamente cuando el servicio la permite.</p>
+   ${list.length?list.map(i=>`<article class="smm-order-card smm-incident-card ${i.status==='resolved'?'resolved':''}">
+     <div class="smm-order-top"><span class="smm-status ${i.status==='resolved'?'ok':i.status==='in_progress'?'live':'wait'}">${esc(statusLabel(i))}</span><small>${esc(fmtDate(i.updatedAt||i.createdAt))}</small></div>
+     <b>${esc(i.label)}</b>
+     <p class="smm-order-info">
+      ${state.admin&&i.accountName?`<b>Cuenta:</b> ${esc(i.accountName)}${i.username?' (@'+esc(i.username)+')':''}<br>`:''}
+      <b>Servicio:</b> ${esc(i.serviceName?categoryLabel(i.serviceName):'KraveAI')} · <b>Cantidad:</b> ${Number(i.quantity||0).toLocaleString('es-MX')}<br>
+      ${i.link?`<b>Enlace:</b> <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a><br>`:''}
+      ${esc(i.detail||'')}<br><b>Acción automática:</b> ${esc(i.actionLabel||'KraveAI lo está revisando automáticamente')}<br>
+      <b>Creada:</b> ${esc(fmtDate(i.createdAt))}${i.resolvedAt?' · <b>Resuelta:</b> '+esc(fmtDate(i.resolvedAt)):''}
+     </p>
+    </article>`).join(''):'<p class="muted">✅ Sin incidencias. KraveAI sigue vigilando tus pedidos automáticamente.</p>'}
+  </section>`;
+  document.getElementById('incidentsRefresh').onclick=()=>openIncidents(true);
+  document.getElementById('backOrdersTab').onclick=()=>openOrders(true);
+ }catch(e){
+  box.innerHTML=`<section class="smm-easy smm-one"><b>⚠️ Incidencias automáticas</b><p>${esc(e.message)}</p><button class="btn primary" id="incidentsRetry" type="button">Reintentar</button></section>`;
+  document.getElementById('incidentsRetry').onclick=()=>openIncidents(true);
+ }
+ clearInterval(ordersTimer);clearInterval(incidentsTimer);
+ incidentsTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&document.getElementById('incidentsRefresh'))openIncidents(true);else clearInterval(incidentsTimer);},30000);
+}
+window.openIncidents=openIncidents;
+
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-go="orders"]'))setTimeout(()=>openOrders(true),0);});
 
 

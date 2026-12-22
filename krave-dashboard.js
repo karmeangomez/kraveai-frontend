@@ -55,6 +55,7 @@ document.body.insertAdjacentHTML('beforeend',`
  <small>Coins para comprar: costo se muestra solo al recargar · IG Seguidores recomendado 3,000 coins/1,000 (10k=30,000) · todos los demás servicios al mismo 73.2% según su costo</small></div>
  <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
  <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
+ <button class="krave-secondary" id="adminIncidents" type="button">⚠️ Incidencias automáticas</button>
  <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
  <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
  <div class="pricing-config krave-accounts"><b>👥 Cuentas de clientes</b><small>Controla clientes como Jimena: saldo de coins, pagos por código esperando Sí/No y seguimiento de pedidos de cada cliente.</small>
@@ -83,6 +84,7 @@ document.body.insertAdjacentHTML('beforeend',`
   <div class="krave-settings-list">
     <button type="button" data-profile="mascot"><span>🐾</span><b>Tu mascota</b><small>Especie, ropa y accesorio</small><i>›</i></button>
     <button type="button" data-profile="orders"><span>📦</span><b>Pedidos</b><small>Seguimiento KraveAI</small><i>›</i></button>
+    <button type="button" data-profile="incidents"><span>⚠️</span><b>Incidencias automáticas</b><small>Retrasos · caídas · reposición</small><i>›</i></button>
     <button type="button" data-profile="wallet"><span>🪙</span><b>Mis coins</b><small>Saldo y recarga en coins</small><i>›</i></button>
     <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
     <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
@@ -173,6 +175,7 @@ $$('[data-profile]').forEach(b=>b.addEventListener('click',async()=>{
   if(k==='accounts'&&window.kraveOpenAccountsPanel)window.kraveOpenAccountsPanel(true);
   if(k==='payments'&&window.openPayments)window.openPayments();
   if(k==='orders'&&window.openOrders)window.openOrders(true);
+  if(k==='incidents'&&window.openIncidents)window.openIncidents(true);
   if(k==='wallet'&&window.openWallet)window.openWallet();
   if(k==='clients'&&typeof showView==='function')showView('clients');
   if(k==='sync')$('#adminSync')?.click();
@@ -654,6 +657,7 @@ function refreshAdminUI(){
 $('#adminPrices').addEventListener('click',()=>{closeSheets();if(window.openSmmCatalog)window.openSmmCatalog(null,'');});
 $('#adminClients')?.addEventListener('click',()=>{closeSheets();if(typeof showView==='function')showView('clients');});
 $('#adminOrders')?.addEventListener('click',()=>{closeSheets();if(window.openOrders)window.openOrders(true);});
+$('#adminIncidents')?.addEventListener('click',()=>{closeSheets();if(window.openIncidents)window.openIncidents(true);});
 $('#adminSync').addEventListener('click',async()=>{
   const token=sessionStorage.getItem('krave_admin')||'';
   try{await adminApi('catalog',token,{refresh:true,limit:1});if(typeof showToast==='function')showToast('🔄 Catálogo sincronizado');}
