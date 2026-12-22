@@ -53,6 +53,18 @@
   force = true
 
 [[redirects]]
+  from = "/mascotas-animadas/esfera.webp"
+  to = "/.netlify/functions/krave-mascota-video/esfera.webp"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/mascotas-animadas/laptop.webp"
+  to = "/.netlify/functions/krave-mascota-video/laptop.webp"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

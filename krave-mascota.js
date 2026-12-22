@@ -390,10 +390,10 @@
   let fraseIdx = 0, hablandoTimer = null, creditoTimer = null, creditoActivo = false;
   let identidadSaludada = "", saludoPendiente = false;
 
-  const VIDEOS_MASCOTA = { esfera: "/mascotas-animadas/esfera.mp4", laptop: "/mascotas-animadas/laptop.mp4" };
+  const VIDEOS_MASCOTA = { esfera: "/mascotas-animadas/esfera.webp", laptop: "/mascotas-animadas/laptop.webp" };
   let estadoMascota = "esfera", estadoTimer = null;
   function videoMascotaHtml(clase) {
-    const v=VIDEOS_MASCOTA[estadoMascota]||VIDEOS_MASCOTA.esfera; return `<video class="${clase}" src="${v}" poster="${v.replace(".mp4",".jpg")}" autoplay muted loop playsinline preload="auto" aria-hidden="true"></video>`;
+    const v=VIDEOS_MASCOTA[estadoMascota]||VIDEOS_MASCOTA.esfera; return `<img class="${clase}" src="${v}" alt="" aria-hidden="true">`;
   }
   function contenidoMascota(c, estadoFigura) {
     if (estadoMascota === "esfera" || estadoMascota === "laptop") {
