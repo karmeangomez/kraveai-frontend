@@ -400,6 +400,81 @@ function publicService(s, p, admin) {
   return out;
 }
 
+/* ===== Actualizaciones KraveAI en vivo (2026-12-23) =====
+   Conectado real al catálogo: cada revisión compara el catálogo vivo
+   contra la última foto guardada y registra servicios nuevos, precios
+   que cambian y servicios que salen. El cliente SOLO ve precios KraveAI
+   en coins por 1,000 (ajustados con la misma fórmula/margen de siempre);
+   nunca costo ni tarifa del proveedor. La primera foto se siembra desde
+   el snapshot público, así el primer feed ya trae los cambios reales
+   desde la última sincronización. Avisos del creador (Admin) van en el
+   mismo feed. Revisión automática en el cron y al abrir si ya venció. */
+const UPDATES_KEY='catalog-updates-v1';
+const UPDATES_TTL_MS=10*60*1000;
+function updateRow(svc,coins){return[coins==null?null:Math.round(coins*100)/100,brandText(svc.name||'').slice(0,180),svc.network||'other',svc.type||'other',Number(svc.min||1),Number(svc.max||0),svc.refill?1:0,svc.cancel?1:0];}
+async function updatesSeedFromSnapshot(env){
+ try{
+  const [meta,manual]=await Promise.all([getSnapshotMeta(env),prices(env)]);if(!meta||!meta.pages)return null;
+  const services={};
+  for(let i=0;i<meta.pages;i++){
+   const r=await fetch(`${snapshotBase(env)}/page-${i}.json`,{cf:{cacheTtl:600,cacheEverything:true}}).catch(()=>null);
+   if(!r||!r.ok)return null;
+   const body=await r.json().catch(()=>null);
+   if(!body||!Array.isArray(body.services))return null;
+   for(const svc of body.services){let coins=svc.enabled?svc.salePricePer1000:null;const sale=manual&&manual[String(svc.id)];if(sale&&Number(sale.price)>0){const floor=svc.network==='instagram'&&IG_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0;coins=sale.enabled?Math.max(mxnToCoins(sale.price),floor):null;}services[String(svc.id)]=updateRow(svc,coins);}
+  }
+  if(Object.keys(services).length<100)return null;
+  return{checkedAt:null,baselineAt:meta.generatedAt||meta.version||null,total:Object.keys(services).length,services,events:[]};
+ }catch{return null;}
+}
+async function catalogUpdates(env,force=false){
+ if(!env.KRAVE_SMM)throw Object.assign(new Error('Actualizaciones no configuradas'),{status:503});
+ let state=await env.KRAVE_SMM.get(UPDATES_KEY,'json').catch(()=>null);
+ const now=Date.now();
+ if(state&&state.checkedAt&&!force&&now-Date.parse(state.checkedAt)<UPDATES_TTL_MS)return state;
+ const [raw,p,cfg]=await Promise.all([provider(env,'services'),prices(env),pricingConfig(env)]);
+ if(!Array.isArray(raw)||raw.length<100)throw Object.assign(new Error('Catálogo en vivo no disponible'),{status:502});
+ if(!state||!state.services)state=await updatesSeedFromSnapshot(env)||{checkedAt:null,baselineAt:new Date(now).toISOString(),total:0,services:{},events:[]};
+ const prev=state.services||{},next={},fresh=[],hasPrev=Object.keys(prev).length>100;
+ const at=new Date(now).toISOString();
+ for(const s of raw){
+  const id=Number(s.service);if(!(id>0))continue;
+  const svc={id,name:String(s.name||''),category:String(s.category||''),min:Number(s.min||1),max:Number(s.max||0),refill:!!s.refill,cancel:!!s.cancel,_rate:Number(s.rate||0),...classify(s)};
+  const auto=autoPriceFor(svc,cfg,IG_ANCHOR_RATE_USD,72);svc._autoPrice=auto.price;svc._minSafePrice=auto.minSafe;
+  const eff=effectivePrice(svc,p);
+  const coins=eff.enabled&&eff.price!=null&&svc.min<=svc.max?mxnToCoins(eff.price):null;
+  const row=updateRow(svc,coins);next[String(id)]=row;
+  const old=prev[String(id)];
+  if(!old){if(hasPrev)fresh.push({at,kind:'new',id,name:row[1],network:row[2],type:row[3],oldCoins:null,newCoins:row[0]});}
+  else if(old[0]!==row[0]&&old[0]!=null&&row[0]!=null)fresh.push({at,kind:row[0]<old[0]?'price_down':'price_up',id,name:row[1],network:row[2],type:row[3],oldCoins:old[0],newCoins:row[0]});
+  else if(old[1]!==row[1]||old[4]!==row[4]||old[5]!==row[5]||old[6]!==row[6]||old[7]!==row[7])fresh.push({at,kind:'updated',id,name:row[1],network:row[2],type:row[3],oldCoins:old[0],newCoins:row[0]});
+ }
+ for(const id of Object.keys(prev))if(!next[id])fresh.push({at,kind:'removed',id:Number(id),name:prev[id][1],network:prev[id][2],type:prev[id][3],oldCoins:prev[id][0],newCoins:null});
+ const seen=new Set((state.events||[]).map(e=>[e.kind,e.id,e.oldCoins,e.newCoins,e.at].join('|')));
+ const events=[...fresh.filter(e=>!seen.has([e.kind,e.id,e.oldCoins,e.newCoins,e.at].join('|'))),...(state.events||[])].slice(0,300);
+ state={checkedAt:at,baselineAt:state.baselineAt||at,total:Object.keys(next).length,services:next,events};
+ await env.KRAVE_SMM.put(UPDATES_KEY,JSON.stringify(state)).catch(()=>null);
+ return state;
+}
+function publicUpdates(state){
+ const events=(state.events||[]).slice(0,200);
+ const today=new Date().toISOString().slice(0,10);
+ return{ok:true,live:true,checkedAt:state.checkedAt,baselineAt:state.baselineAt,total:state.total||0,
+  newToday:events.filter(e=>e.kind==='new'&&String(e.at).startsWith(today)).length,
+  changesToday:events.filter(e=>String(e.at).startsWith(today)).length,events};
+}
+async function postCreatorUpdate(env,input){
+ let state=await env.KRAVE_SMM.get(UPDATES_KEY,'json').catch(()=>null);
+ if(!state||!state.services)state=await catalogUpdates(env,true);
+ const title=brandText(String(input.title||'').trim()).slice(0,120);
+ const text=brandText(String(input.text||'').trim()).slice(0,400);
+ if(!title&&!text)throw Object.assign(new Error('Escribe la actualización del creador'),{status:400});
+ const ev={at:new Date().toISOString(),kind:'creator',id:null,name:title||'Actualización del creador',text,network:'kraveai',type:'creator',oldCoins:null,newCoins:null};
+ state.events=[ev,...(state.events||[])].slice(0,300);
+ await env.KRAVE_SMM.put(UPDATES_KEY,JSON.stringify(state));
+ return publicUpdates(state);
+}
+
 /* Clientes existentes: perfil público real de Instagram, caché KV 15 min.
    Ruta 1: HTML público del perfil (conteos exactos embebidos + meta og).
    Ruta 2: web_profile_info. Sin inventar: si IG limita, vacío y el frontend
@@ -2047,7 +2122,7 @@ export default {
   async scheduled(event, env, ctx) { env=withStore(env);
     /* Cola automática exacta: cada minuto procesa comentarios vencidos
        y mantiene verificadas las sesiones esperando una orden. */
-    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);})());
+    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);})());
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -2597,6 +2672,12 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         await notifyKrave(env,['admin'],'support_client','🛡️ Kravion atendió a @'+account.username,`${brandText(text).slice(0,140)} → ${resolved.action}${resolved.escalate?' · necesita a Karmean':''}`,'support:'+account.username+':'+Date.now());
         await notifyKrave(env,[account.username],'support_reply','💬 Kravion te respondió',brandText(resolved.reply).slice(0,180),'support-reply:'+account.username+':'+Date.now());
         return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action});
+      }
+      if(action==='catalog-updates'||action==='catalog-update-post'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver las actualizaciones'});
+        if(action==='catalog-update-post'){if(!admin)return json(env,req,401,{error:'Admin requerido'});return json(env,req,200,await postCreatorUpdate(env,input));}
+        return json(env,req,200,publicUpdates(await catalogUpdates(env,!!input.refresh)));
       }
       if(action==='notifications'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
