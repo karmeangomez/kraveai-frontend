@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v167 enigma-mascota — actualización automática.
+/* KraveAI Service Worker v168 enigma-3d-difuminado — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v167";
+const CACHE_NAME = "kraveai-v168";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

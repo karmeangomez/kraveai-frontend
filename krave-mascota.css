@@ -1634,17 +1634,24 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 #kraveMascotaCuadro{background:transparent!important;border:0!important;box-shadow:none!important}
 .krave-aura,.masc-fondo,.masc-escenario::before{display:none!important;background:none!important}
 
-/* ===== Enigma mascota VIP v167: dentro de VIP la mascota es el Enigma
-   resplandeciente (misma imagen de ojos abiertos); fuera, normal. ===== */
-.krave-enigma-masc{position:relative;display:block;width:100%;height:100%;min-height:100%;border-radius:22px;overflow:hidden;background:#07041a;box-shadow:0 0 26px 4px rgba(139,92,246,.75),0 0 58px 12px rgba(122,0,255,.38),inset 0 0 0 1px rgba(196,181,253,.45);animation:kraveEnigmaResplandor 2.6s ease-in-out infinite}
-.krave-enigma-masc img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%;display:block;pointer-events:none;filter:brightness(1.12) saturate(1.18);animation:kraveEnigmaRespira 3.6s ease-in-out infinite}
-.krave-enigma-rayo{position:absolute;left:-8%;right:-8%;top:42%;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(168,85,247,.9) 24%,#fff 50%,rgba(168,85,247,.9) 76%,transparent);box-shadow:0 0 14px 4px rgba(196,43,255,.7),0 0 34px 10px rgba(122,0,255,.4);animation:kraveEnigmaRayo 2.6s ease-in-out infinite}
-@keyframes kraveEnigmaResplandor{0%,100%{box-shadow:0 0 20px 3px rgba(139,92,246,.6),0 0 44px 9px rgba(122,0,255,.3),inset 0 0 0 1px rgba(196,181,253,.4)}50%{box-shadow:0 0 34px 7px rgba(167,139,250,.9),0 0 74px 18px rgba(122,0,255,.5),inset 0 0 0 1px rgba(221,214,254,.65)}}
-@keyframes kraveEnigmaRespira{0%,100%{transform:scale(1.02)}50%{transform:scale(1.06)}}
-@keyframes kraveEnigmaRayo{0%,100%{opacity:.55}50%{opacity:1}}
-/* avatar chiquito de arriba y avatar de Perfil */
-#kraveMascotaPerfil .krave-enigma-masc{width:100%;height:100%;min-height:100%;border-radius:50%}
-#profileMascot .krave-enigma-masc{width:100%;height:100%;border-radius:50%}
-/* flotante en VIP: sin marco blanco, marco violeta oscuro */
-body.krave-vip #kraveMascotaFlotante{background:#07041a!important;border-color:rgba(196,181,253,.55)!important;box-shadow:0 14px 34px rgba(60,10,140,.55),0 0 26px rgba(139,92,246,.55)!important}
+/* ===== Enigma mascota VIP v168: mascota 3D como las demás, sin cuadro.
+   La misma imagen aprobada, integrada al fondo: bordes difuminados por
+   todos lados (máscara radial), halo violeta detrás, profundidad 3D con
+   giro suave y la misma respiración de las otras mascotas. Nada de marco,
+   fondo sólido ni borde: flota sobre el hero como el robotito/gatito. */
+.krave-enigma-masc{position:relative;display:block;width:100%;height:100%;min-height:100%;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible;perspective:520px;transform-style:preserve-3d;animation:kraveEnigma3D 4.8s ease-in-out infinite;transform-origin:50% 62%}
+.krave-enigma-masc img{position:absolute;inset:-4% -7%;width:114%;height:108%;object-fit:cover;object-position:center 30%;display:block;pointer-events:none;-webkit-mask-image:radial-gradient(ellipse 68% 62% at 50% 47%,#000 54%,rgba(0,0,0,.72) 68%,transparent 84%);mask-image:radial-gradient(ellipse 68% 62% at 50% 47%,#000 54%,rgba(0,0,0,.72) 68%,transparent 84%)}
+.krave-enigma-masc img.enigma-halo{filter:blur(16px) brightness(1.25) saturate(1.45);opacity:.62;transform:translateZ(-34px) scale(1.08);animation:kraveEnigmaHalo 2.8s ease-in-out infinite}
+.krave-enigma-masc img.enigma-figura{filter:brightness(1.12) saturate(1.18) drop-shadow(0 16px 22px rgba(35,0,90,.62)) drop-shadow(0 0 18px rgba(139,92,246,.58));transform:translateZ(24px);animation:kraveEnigmaRespira 3.6s ease-in-out infinite}
+.krave-enigma-rayo{position:absolute;left:-14%;right:-14%;top:40%;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(168,85,247,.85) 26%,#fff 50%,rgba(168,85,247,.85) 74%,transparent);box-shadow:0 0 14px 4px rgba(196,43,255,.65),0 0 34px 10px rgba(122,0,255,.36);-webkit-mask-image:linear-gradient(90deg,transparent,#000 24%,#000 76%,transparent);mask-image:linear-gradient(90deg,transparent,#000 24%,#000 76%,transparent);transform:translateZ(38px);animation:kraveEnigmaRayo 2.6s ease-in-out infinite}
+@keyframes kraveEnigma3D{0%,100%{transform:rotateY(-4deg) rotateX(1.5deg) translateY(0)}50%{transform:rotateY(4deg) rotateX(-1deg) translateY(-5px)}}
+@keyframes kraveEnigmaHalo{0%,100%{opacity:.48;transform:translateZ(-34px) scale(1.05)}50%{opacity:.72;transform:translateZ(-34px) scale(1.12)}}
+@keyframes kraveEnigmaRespira{0%,100%{transform:translateZ(24px) scale(1.015)}50%{transform:translateZ(24px) scale(1.05) translateY(-2px)}}
+@keyframes kraveEnigmaRayo{0%,100%{opacity:.5}50%{opacity:1}}
+/* avatar chiquito de arriba y avatar de Perfil: también sin cuadro */
+body.krave-vip #kraveMascotaPerfil{background:transparent!important;overflow:visible!important}
+#kraveMascotaPerfil .krave-enigma-masc,#profileMascot .krave-enigma-masc{width:100%;height:100%;min-height:100%;border-radius:0}
+#kraveMascotaPerfil .krave-enigma-rayo,#profileMascot .krave-enigma-rayo{display:none}
+/* flotante en VIP: transparente y sin marco, como las demás mascotas */
+body.krave-vip #kraveMascotaFlotante{background:transparent!important;border:0!important;border-color:transparent!important;box-shadow:none!important;overflow:visible!important}
 @media(prefers-reduced-motion:reduce){.krave-enigma-masc,.krave-enigma-masc img,.krave-enigma-rayo{animation:none}}
