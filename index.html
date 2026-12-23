@@ -198,7 +198,15 @@
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
-<link rel="preload" href="/clients-snapshot.json" as="fetch" crossorigin></head>
+<link rel="preload" href="/clients-snapshot.json" as="fetch" crossorigin><script>/* Fluidez Android: cristal ligero solo en Android, iPhone igual */
+(function(){try{if(!/Android/i.test(navigator.userAgent))return;document.documentElement.classList.add('android-perf');
+function fix(el){try{if(!el||el.nodeType!==1||(el.dataset&&el.dataset.perfGlass))return;var cs=getComputedStyle(el);var bf=cs.backdropFilter||cs.webkitBackdropFilter;if(bf&&bf!=='none'){el.style.setProperty('backdrop-filter','blur(7px) saturate(145%)','important');el.style.setProperty('-webkit-backdrop-filter','blur(7px) saturate(145%)','important');if(el.dataset)el.dataset.perfGlass='1';}}catch(e){}}
+function scan(root){if(!root||!root.querySelectorAll)return;fix(root);var els=root.querySelectorAll('*');for(var i=0;i<els.length;i++)fix(els[i]);}
+document.addEventListener('DOMContentLoaded',function(){scan(document.body);document.querySelectorAll('img:not([loading])').forEach(function(i){i.loading='lazy';i.decoding='async';});
+try{new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var a=ms[i].addedNodes;for(var j=0;j<a.length;j++)scan(a[j]);}}).observe(document.body,{childList:true,subtree:true});}catch(e){}});
+}catch(e){}})();
+</script>
+</head>
 <body>
   <div class="background-3d"></div>
 
