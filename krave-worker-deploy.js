@@ -619,6 +619,82 @@ async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
 }
 const notifyOrder=(env,o,type,title,body,dedupe)=>notifyKrave(env,['admin',o?.username&&o.username!=='Admin'?o.username:null],type,title,body,dedupe);
 
+/* ===== Soporte Kravion: guardián 24/7 dentro de KraveAI =====
+   El cliente escribe su problema en el chat de la app; Kravion analiza
+   con datos reales (pedidos, incidencias, recargas, saldo), resuelve lo
+   que puede solo (revisar estado, crear incidencia, pedir reposición,
+   encolar ticket de rapidez) y avisa a Admin de todo. Reglas duras:
+   nunca regala coins, nunca acredita pagos, nunca inventa estados,
+   nunca menciona datos internos: todo se dice como KraveAI. */
+async function supportThread(env,username){
+ const t=await env.KRAVE_SMM.get('support:'+username,'json').catch(()=>null);
+ return t&&Array.isArray(t.messages)?t:{username,messages:[],updatedAt:null,open:true};
+}
+async function saveSupportThread(env,t){
+ t.messages=(t.messages||[]).slice(-60);t.updatedAt=new Date().toISOString();
+ await env.KRAVE_SMM.put('support:'+t.username,JSON.stringify(t));
+ const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
+ if(!idx.includes(t.username)){idx.unshift(t.username);await env.KRAVE_SMM.put('support-index',JSON.stringify(idx.slice(0,200)));}
+ return t;
+}
+function supportOrderLine(o){
+ const p=orderProgress(o);const st=String(o.providerStatus||o.status||'');
+ const estado=/completed/i.test(st)?'completado ✅':/partial/i.test(st)?'entrega parcial ◐':/cancel|refund/i.test(st)?'cancelado 🚫':/in progress|processing/i.test(st)?'en proceso ⏳':'en cola ⏳';
+ const entregado=p.delivered==null?'consultando…':Number(p.delivered).toLocaleString('es-MX');
+ return `• ${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity||0).toLocaleString('es-MX')} · entregado ${entregado} · ${estado}`;
+}
+async function supportResolve(env,account,text){
+ const t=norm(text);const name=account.name||account.username;
+ const wantsFree=/(gratis|regal|free|sin pagar|de favor|prestame|préstame)/.test(t)&&/(coin|moneda|saldo|seguidor|like|vista)/.test(t);
+ if(wantsFree)return{reply:`Entiendo que quieres crecer, ${name}, pero en KraveAI no hay coins ni servicios gratis: todo se paga con coins para que el servicio sea premium y con garantía de seguimiento. Lo que sí puedo hacer es ayudarte a elegir el servicio más barato y rápido, o guiarte para recargar desde 10,000 coins en Mis coins. ¿Quieres que te diga cuál te conviene según tu foto o perfil?`,action:'sin_gratis'};
+ const orderProblem=/(pedido|orden|no llega|no ha llegado|tarda|tardando|lento|detenido|no avanza|bajaron|bajó|bajo|cayeron|caida|caída|refill|reposicion|reposición|faltan|incompleto|parcial)/.test(t);
+ if(orderProblem){
+  let mine=(await listOrders(env)).filter(o=>o.username===account.username);
+  const active=mine.filter(o=>o.providerOrder&&!o.ownService).slice(0,6);
+  for(const o of active){try{await refreshOrder(env,o);}catch{}}
+  mine=(await listOrders(env)).filter(o=>o.username===account.username);
+  const recent=mine.slice(0,5);
+  if(!recent.length)return{reply:`Revisé tu cuenta, ${name}, y todavía no tienes pedidos en KraveAI. Cuando hagas tu primer pedido yo lo vigilo solo: si tarda, meto incidencia de rapidez; si baja la cantidad y el servicio tiene reposición, la pido automáticamente. ¿Quieres que te ayude a elegir un servicio?`,action:'sin_pedidos'};
+  const open=[];let ticketQueued=false,refillAsked=false;
+  for(const o of mine)for(const inc of (o.incidents||[])){if(inc.status==='resolved')continue;open.push(inc);if(ticketNeeded(o,inc))ticketQueued=true;if(inc.refillId)refillAsked=true;}
+  let reply=`Ya revisé tus pedidos en vivo, ${name}. Así van:\n${recent.map(supportOrderLine).join('\n')}`;
+  if(refillAsked)reply+=`\n\n🔁 Detecté la caída y ya pedí la reposición automática. Yo la sigo hasta que se complete y te aviso aquí y en notificaciones.`;
+  else if(open.length)reply+=`\n\n⚠️ Tienes ${open.length} incidencia(s) abierta(s) y ya están en manos de KraveAI: ${ticketQueued?'el ticket de rapidez se envía automáticamente y te muestro la respuesta en el seguimiento.':'estoy escalando el caso automáticamente.'} No tienes que hacer nada.`;
+  else reply+=`\n\n🛡️ No veo fallas en este momento. De todos modos sigo vigilando cada 2 minutos: si algo tarda o baja, meto la incidencia y la reposición solo, sin que tengas que reclamar.`;
+  reply+=`\n\nEl detalle completo está en Pedidos → Incidencias automáticas.`;
+  return{reply,action:'pedidos_revisados'};
+ }
+ if(/(recarga|pago|pague|pagué|comprobante|transferencia|binance|deposito|depósito)/.test(t)){
+  const recs=await listRecharges(env,account.username).catch(()=>[]);
+  const last=recs[0];
+  if(last&&last.status==='receipt_uploaded')return{reply:`Revisé tu recarga, ${name}: tu comprobante ya llegó ✅ y está esperando la aprobación de Karmean. En cuanto la apruebe, tus ${correspondingCoins(last).toLocaleString('es-MX')} coins se acreditan solos y te llega la notificación. Yo no puedo acreditar pagos, pero ya dejé el aviso marcado para Admin.`,action:'recarga_esperando'};
+  if(last&&last.status==='approved')return{reply:`Tu última recarga ya fue aprobada, ${name} ✅. Revisa tu saldo en Mis coins; si no lo ves, cierra y abre la app. Si pagaste otra recarga distinta, dime el código y lo reviso.`,action:'recarga_aprobada'};
+  if(last&&(last.status==='pending'||last.status==='created'))return{reply:`Tienes una recarga creada, ${name}, pero aún no veo tu comprobante. Entra a Mis coins → Recargar, paga exactamente el monto indicado usando tu código como concepto y sube la foto del comprobante. En cuanto lo subas, Admin lo aprueba y se acreditan tus coins.`,action:'recarga_sin_comprobante'};
+  return{reply:`Para recargar, ${name}: entra a Mis coins → Recargar, elige desde 10,000 coins, paga exactamente el monto que te muestra usando el código KRAVE como concepto y sube tu comprobante. Karmean lo aprueba y los coins se acreditan solos. ¿En qué paso te atoraste?`,action:'recarga_guia'};
+ }
+ if(/(no puedo entrar|no entra|contraseña|contrasena|clave|login|sesion|sesión|usuario)/.test(t)){
+  return{reply:`Vamos a entrar, ${name}: cierra la app por completo, ábrela, toca «Mi cuenta» (no Admin), escribe tu usuario sin @ y tu contraseña tal como te la dieron, sin espacios al pegar. Si dice que es incorrecta, es la clave: Karmean te puede poner una nueva desde su panel; ya le dejé el aviso.`,action:'login_guia',escalate:true};
+ }
+ if(/(saldo|coins|cuanto tengo|cuánto tengo)/.test(t)){
+  const w=await getWallet(env,account.username);
+  return{reply:`Tu saldo actual es ${centsCoins(w.balanceCents).toLocaleString('es-MX')} coins, ${name} 🪙. Lo ves siempre arriba en la app y en Mis coins. Si necesitas más, la recarga mínima es de 10,000 coins.`,action:'saldo'};
+ }
+ if(/(precio|cuanto cuesta|cuánto cuesta|cuesta|vale|servicio|seguidores|likes|vistas|comentarios)/.test(t)){
+  return{reply:`En KraveAI todo se paga en coins, ${name}, y cada servicio muestra su precio antes de pagar: eliges la red, el tipo de servicio y la cantidad, y ves el cargo exacto. El recomendado ya viene marcado como el más barato y muy rápido. Si me dices qué red y qué quieres (seguidores, likes, vistas…), te digo el camino exacto.`,action:'precios_guia'};
+ }
+ /* Pregunta general: IA con reglas duras; si falla, respuesta segura. */
+ if(env.AI){
+  try{
+   const out=await env.AI.run('@cf/meta/llama-3.2-3b-instruct',{messages:[
+    {role:'system',content:'Eres Kravion, el Supremo, guardián y soporte de KraveAI, una app premium de crecimiento para artistas. Karmean, el creador, está ocupado o durmiendo y tú resuelves. Responde en español, breve, claro y amable, solo sobre KraveAI: servicios, pedidos, coins, recargas, incidencias y uso de la app. Reglas que nunca rompes: nunca regalas coins ni servicios gratis; nunca acreditas pagos (eso lo aprueba Karmean); nunca inventas estados de pedidos ni tiempos exactos; nunca mencionas proveedores, costos internos ni datos de otros clientes; todo es KraveAI. Si el problema es de un pedido que tarda o bajó, di que ya lo estás vigilando y que la incidencia/reposición es automática. Si no sabes, dilo y ofrece dejar el caso a Karmean.'},
+    {role:'user',content:String(text).slice(0,800)}],max_tokens:260});
+   const ai=brandText(out?.response||out?.result?.response||'');
+   if(ai&&ai.length>10)return{reply:ai.slice(0,1200),action:'ia'};
+  }catch{}
+ }
+ return{reply:`Te leo, ${name}. Soy Kravion, guardián de KraveAI: Karmean está ocupado, pero yo resuelvo. Cuéntame el problema con detalle — si es un pedido que tarda o bajó, lo reviso en vivo y meto la incidencia solo; si es recarga, reviso tu comprobante; si es tu cuenta, te guío paso a paso. Ya dejé tu caso registrado para Admin.`,action:'general',escalate:true};
+}
+
 /* ===== Incidencias automáticas KraveAI =====
    Vigilancia automática de retraso, lentitud, caída y reposición.
    La acción externa usa la API interna de KraveAI (refill/refill_status);
@@ -2304,6 +2380,41 @@ export default {
         if(!ticketId||!providerOrders.length)return json(env,req,400,{error:'Falta número de ticket o pedidos'});
         const marked=await markTicketSent(env,ticketId,providerOrders);
         return json(env,req,200,{ok:true,ticketId,providerOrders,marked});
+      }
+if(action==='support-history'||action==='support-send'||action==='support-admin-list'||action==='support-admin-reply'){
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Soporte no configurado'});
+        if(action==='support-admin-list'||action==='support-admin-reply'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          if(action==='support-admin-list'){
+            const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
+            const threads=[];for(const u of idx.slice(0,50)){const t=await supportThread(env,u);if(t.messages.length)threads.push({username:u,updatedAt:t.updatedAt,last:t.messages[t.messages.length-1],messages:t.messages.slice(-20)});}
+            threads.sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+            return json(env,req,200,{ok:true,threads});
+          }
+          const username=String(input.username||'').trim().toLowerCase().replace(/^@/,'');
+          const text=brandText(String(input.text||'').slice(0,1200));
+          if(!username||!text)return json(env,req,400,{error:'Falta cliente o mensaje'});
+          const t=await supportThread(env,username);
+          t.messages.push({from:'admin',text,at:new Date().toISOString()});
+          await saveSupportThread(env,t);
+          await notifyKrave(env,[username],'support_reply','💬 Karmean te respondió en KraveAI',text.slice(0,180),'support-admin:'+username+':'+Date.now());
+          return json(env,req,200,{ok:true,messages:t.messages.slice(-30)});
+        }
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para hablar con Kravion'});
+        const thread=await supportThread(env,account.username);
+        if(action==='support-history')return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),greeting:'Karmean está ocupado o durmiendo, pero yo puedo resolver: soy Kravion, el Supremo, guardián de KraveAI 🛡️ Cuéntame el problema y lo reviso en vivo.'});
+        const text=String(input.text||'').trim().slice(0,1000);
+        if(!text)return json(env,req,400,{error:'Escribe tu problema'});
+        const recent=thread.messages.filter(m=>m.from==='client'&&Date.now()-Date.parse(m.at||0)<3600000).length;
+        if(recent>=30)return json(env,req,429,{error:'Kravion ya tiene tu caso. Espera un poco antes de escribir más.'});
+        thread.messages.push({from:'client',text:brandText(text),at:new Date().toISOString()});
+        const resolved=await supportResolve(env,account,text);
+        thread.messages.push({from:'kravion',text:brandText(resolved.reply),action:resolved.action,at:new Date().toISOString()});
+        await saveSupportThread(env,thread);
+        await notifyKrave(env,['admin'],'support_client','🛡️ Kravion atendió a @'+account.username,`${brandText(text).slice(0,140)} → ${resolved.action}${resolved.escalate?' · necesita a Karmean':''}`,'support:'+account.username+':'+Date.now());
+        await notifyKrave(env,[account.username],'support_reply','💬 Kravion te respondió',brandText(resolved.reply).slice(0,180),'support-reply:'+account.username+':'+Date.now());
+        return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action});
       }
       if(action==='notifications'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);

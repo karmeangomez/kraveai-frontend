@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v184 comentarios-visibles — actualización automática.
+/* KraveAI Service Worker v185 soporte-kravion — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v184";
+const CACHE_NAME = "kraveai-v185";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
