@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v174 ticket-automatico — actualización automática.
+/* KraveAI Service Worker v175 notificaciones-enigma — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v174";
+const CACHE_NAME = "kraveai-v175";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
@@ -42,4 +42,23 @@ self.addEventListener("fetch", (event) => {
     const net = fetch(req).then(r => { if (r.ok) c.put(req, r.clone()).catch(() => {}); return r; }).catch(() => null);
     return hit || (await net) || Response.error();
   })());
+});
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = { body: event.data ? event.data.text() : "" }; }
+  const title = data.title || "KraveAI";
+  event.waitUntil(self.registration.showNotification(title, {
+    body: data.body || "Tienes una notificación nueva",
+    icon: "/icons/robot-192.png", badge: "/icons/robot-192.png",
+    tag: data.id || "kraveai", renotify: true, vibrate: [120, 60, 180],
+    data: { url: data.url || "/" }
+  }));
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+    for (const c of list) { if ("focus" in c) return c.focus(); }
+    return clients.openWindow(url);
+  }));
 });

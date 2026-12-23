@@ -758,3 +758,29 @@ setTimeout(kraveVipAnnounce,600);
 
 refreshAdminUI();refreshAccessUI();
 })();
+
+/* ===== Notificaciones KraveAI: todo lo que llega o se hace =====
+   Campana con contador + aviso al instante dentro de la app.
+   En Android registra la sesión en el puente nativo para que el
+   servicio avise fuera de la app con sonido Enigma. */
+(function(){
+ const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ let items=[],seen=new Set(JSON.parse(localStorage.getItem('krave_notif_seen')||'[]')),first=true,busy=false;
+ document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Todo lo que llega o se hace en KraveAI, automático.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
+ const sheet=document.getElementById('kraveNotifSheet'),list=document.getElementById('kraveNotifList');
+ sheet.querySelector('[data-notif-close]').onclick=()=>{sheet.classList.remove('open');document.body.style.overflow='';};
+ function auth(){const a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';return a?{h:{'x-krave-admin':a},admin:true,token:a}:u?{h:{'x-krave-user':u},admin:false,token:u}:null;}
+ function registerNative(){const a=auth();try{if(window.KraveAIApp&&KraveAIApp.registrarNotificaciones){if(a)KraveAIApp.registrarNotificaciones(a.token,a.admin);else if(KraveAIApp.borrarNotificaciones)KraveAIApp.borrarNotificaciones();}}catch(e){}}
+ function bell(){let b=document.querySelector('.krave-bell');if(!b)return null;if(b.tagName!=='BUTTON'){const n=document.createElement('button');n.className=b.className;n.type='button';n.innerHTML='🔔<i></i><b class="krave-notif-count" hidden></b>';b.replaceWith(n);b=n;b.onclick=openNotifs;}b.style.display='grid';return b;}
+ function paint(){const b=bell();const unread=items.filter(n=>!seen.has(n.id)).length;if(b){const c=b.querySelector('.krave-notif-count');if(c){c.hidden=!unread;c.textContent=unread>99?'99+':unread;c.style.cssText='position:absolute;top:-.35rem;right:-.35rem;min-width:1.15rem;height:1.15rem;padding:0 .25rem;border-radius:999px;background:#e11d48;color:#fff;font-size:.68rem;display:grid;place-items:center';}const dot=b.querySelector('i');if(dot)dot.style.display=unread?'block':'none';}
+  list.innerHTML=items.length?items.map(n=>`<article style="padding:.8rem;border-radius:1rem;background:rgba(127,160,220,.12);opacity:${seen.has(n.id)?.72:1}"><b>${esc(n.title)}</b><div>${esc(n.body)}</div><small>${esc(new Date(n.createdAt).toLocaleString('es-MX'))}</small></article>`).join(''):'<p>Sin notificaciones todavía. Aquí llegará todo automáticamente.</p>';}
+ function openNotifs(){paint();sheet.classList.add('open');document.body.style.overflow='hidden';items.forEach(n=>seen.add(n.id));localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));setTimeout(paint,50);
+  try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission();}catch(e){}
+  try{if(window.KraveAIApp&&KraveAIApp.pedirPermisoNotificaciones)KraveAIApp.pedirPermisoNotificaciones();}catch(e){}registerNative();}
+ async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();
+  try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));if(r.ok&&Array.isArray(d.notifications)){const fresh=d.notifications.filter(n=>!items.some(x=>x.id===n.id));items=d.notifications;if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();}}catch(e){}finally{busy=false;}}
+ window.kraveRefreshNotifications=poll;
+ bell();paint();setTimeout(poll,800);setInterval(poll,15000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
+})();

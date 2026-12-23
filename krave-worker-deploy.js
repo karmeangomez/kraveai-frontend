@@ -538,7 +538,7 @@ async function syncPaymentOrder(env,pay,svc=null){
 }
 async function refreshOrder(env,o,opts={}){
  if(!o?.providerOrder)return o;
- const prevDelivered=o.delivered==null?null:Number(o.delivered),prevRemains=o.remains==null?null:Number(o.remains),prevStatus=String(o.providerStatus||o.status||'');
+ const prevDelivered=o.delivered==null?null:Number(o.delivered),prevRemains=o.remains==null?null:Number(o.remains),prevStatus=String(o.providerStatus||o.status||'');const prevIncidents=new Map((o.incidents||[]).map(i=>[i.id,i.status+'|'+(i.ticketId||'')+'|'+(i.refillId||'')]));
  try{
   const d=await provider(env,'status',{order:String(o.providerOrder)});
   o.providerStatus=String(d.status||o.providerStatus||'Pending');
@@ -555,6 +555,19 @@ async function refreshOrder(env,o,opts={}){
   if(/completed/i.test(o.providerStatus||'')&&!o.completedAt)o.completedAt=nowIso;
   o.lastMonitorAt=nowIso;
   await evaluateOrderIncidents(env,o,{...opts,prevDelivered,prevStatus});
+  const newStatus=String(o.providerStatus||o.status||'');
+  if(newStatus&&newStatus.toLowerCase()!==prevStatus.toLowerCase()){
+   const label=/completed/i.test(newStatus)?'✅ Pedido completado':/partial/i.test(newStatus)?'◐ Pedido parcial':/cancel|refund/i.test(newStatus)?'🚫 Pedido cancelado':'📦 Pedido actualizado';
+   await notifyOrder(env,o,'order_status',label,`${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity||0).toLocaleString('es-MX')} · ${newStatus}`,'status:'+o.id+':'+newStatus.toLowerCase());
+  }
+  for(const inc of (o.incidents||[])){
+   const sig=inc.status+'|'+(inc.ticketId||'')+'|'+(inc.refillId||'');
+   if(prevIncidents.get(inc.id)===sig)continue;
+   const isNew=!prevIncidents.has(inc.id);
+   const title=inc.status==='resolved'?'✅ Incidencia resuelta':inc.ticketId?'🎫 Ticket de rapidez enviado':inc.refillId?'🔁 Reposición automática pedida':isNew?'⚠️ Incidencia automática detectada':'⚠️ Incidencia automática actualizada';
+   await notifyOrder(env,o,'incident',title,`${INCIDENT_LABELS[inc.type]||'Incidencia'} · ${brandText(inc.detail||inc.actionLabel||'')}`,'incident:'+inc.id+':'+sig);
+   if(isNew&&['delay','stall','slow'].includes(inc.type)&&!inc.ticketId&&!inc.refillId)await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket Speed Up en cola automática',`Pedido ${o.providerOrder||o.id} tardando: se enviará solo y te avisaré al enviarlo.`,'ticket-pending:'+inc.id);
+  }
   if(o.coinsCharged&&o.username&&o.username!=='Admin'){
    const st=String(o.providerStatus||'').toLowerCase();
    if(/cancel|refund/.test(st))await refundOrderCoins(env,o,coinCents(o.coinsCharged),'Reembolso automático: KraveAI canceló/reembolsó el pedido','refund:'+o.id);
@@ -580,6 +593,25 @@ async function listOrders(env){
  return[...map.values()].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
 }
 
+
+/* ===== Notificaciones KraveAI (app + Android fuera de la app) =====
+   Todo lo que llega o se hace deja aviso: pedidos, estados, incidencias,
+   tickets automáticos, reposiciones, recargas, comprobantes y coins.
+   Admin recibe todo; cada cliente solo lo suyo. Sin datos internos. */
+async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
+ if(!env?.KRAVE_SMM)return null;
+ try{
+  const aud=[...new Set((Array.isArray(audiences)?audiences:[audiences]).filter(Boolean).map(String))];
+  if(!aud.length)return null;
+  const list=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
+  if(dedupeKey&&list.some(n=>n.dedupeKey===dedupeKey))return null;
+  const n={id:'NTF-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),audiences:aud,type:String(type||'info'),title:brandText(title||'KraveAI'),body:brandText(body||''),dedupeKey:dedupeKey||null,createdAt:new Date().toISOString()};
+  list.unshift(n);
+  await env.KRAVE_SMM.put('notifications',JSON.stringify(list.slice(0,300)));
+  return n;
+ }catch{return null;}
+}
+const notifyOrder=(env,o,type,title,body,dedupe)=>notifyKrave(env,['admin',o?.username&&o.username!=='Admin'?o.username:null],type,title,body,dedupe);
 
 /* ===== Incidencias automáticas KraveAI =====
    Vigilancia automática de retraso, lentitud, caída y reposición.
@@ -737,7 +769,7 @@ async function markTicketSent(env,ticketId,providerOrders){
     inc.ticketId=String(ticketId);inc.ticketSentAt=now;inc.status='in_progress';inc.updatedAt=now;
     inc.actionLabel='Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo';changed=true;marked++;
    }}
-  if(changed)await saveOrder(env,o);
+  if(changed){await saveOrder(env,o);await notifyOrder(env,o,'ticket_sent','🎫 Ticket de rapidez enviado automáticamente',`Ticket #${ticketId} · Pedido ${o.providerOrder} · KraveAI lo está siguiendo.`,'ticket-sent:'+ticketId+':'+o.providerOrder);}
  }
  return marked;
 }
@@ -781,7 +813,9 @@ async function walletMoveUnlocked(env,username,amountCents,type,note,ref){
  if(amountCents<0&&w.balanceCents+amountCents<0)throw Object.assign(new Error(`Coins insuficientes: tienes ${centsCoins(w.balanceCents)} y necesitas ${centsCoins(-amountCents)}. Recarga ${centsCoins(-amountCents-w.balanceCents)} coins.`),{status:409,coins:centsCoins(w.balanceCents),needed:centsCoins(-amountCents),missing:centsCoins(-amountCents-w.balanceCents)});
  w.balanceCents+=amountCents;
  const tx={id:payCode().replace('KRAVE-','KRAVE-TX-'),type,amountCents,balanceAfterCents:w.balanceCents,note:String(note||'').slice(0,160),ref:ref||null,createdAt:new Date().toISOString()};
- w.transactions.unshift(tx);await saveWallet(env,w);return{wallet:w,transaction:tx,duplicate:false};
+ w.transactions.unshift(tx);await saveWallet(env,w);
+ if(type!=='order'){const coins=centsCoins(Math.abs(amountCents));const sign=amountCents>=0?'+':'−';await notifyKrave(env,['admin',username],'coins',amountCents>=0?'🪙 Coins recibidos':'🪙 Coins ajustados',`@${username} · ${sign}${coins.toLocaleString('es-MX')} coins · ${brandText(note||type)}`,'tx:'+tx.id);}
+ return{wallet:w,transaction:tx,duplicate:false};
 }
 async function walletSetBalance(env,username,targetCents,type,note){
  /* Saldo exacto/cancelar coins: el delta se calcula DENTRO del candado
@@ -1972,7 +2006,7 @@ export default {
           let code=rechargeCode(coins);while(await getRecharge(env,code))code=rechargeCode(coins);
           const due=rechargeDue(bank,method,amountMXN);
           const r={code,username:account.username,accountName:account.name||account.username,method,methodLabel:RECHARGE_METHODS[method],amountMXN,...due,coins,coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
-          await saveRecharge(env,r);
+          await saveRecharge(env,r);await notifyKrave(env,['admin',account.username],'recharge_created','🧾 Recarga creada',`@${account.username} · ${coins.toLocaleString('es-MX')} coins · código ${code}`,'recharge-created:'+code);
           const dest=method==='bank'?`${bank.bank||'la cuenta indicada'}${bank.clabe?' CLABE '+bank.clabe:bank.account?' cuenta '+bank.account:''}`:method==='card'?'el enlace de pago con tarjeta':method==='binance'?`Binance Pay ID ${bank.binancePayId}`:`la wallet USDT ${bank.usdtAddress}${bank.usdtNetwork?' ('+bank.usdtNetwork+')':''}`;
           return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:configured,methodConfigured:configured,instructions:`Paga exactamente ${due.amountDue} ${due.currencyDue} por ${RECHARGE_METHODS[method]} a ${dest} y pon como concepto/nota ${code}. Sube tu comprobante; al aprobar Admin recibes ${coins.toLocaleString('es-MX')} coins.`});
         }
@@ -1983,7 +2017,7 @@ export default {
           if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
           if(r.status==='cancelled'||r.status==='rejected')return json(env,req,409,{error:'Esta recarga ya no está activa; genera una nueva'});
           const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
-          r.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};r.status='receipt_uploaded';r.adminNotice={type:'recharge_receipt',seen:false,at:new Date().toISOString()};await saveRecharge(env,r);
+          r.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};r.status='receipt_uploaded';r.adminNotice={type:'recharge_receipt',seen:false,at:new Date().toISOString()};await saveRecharge(env,r);await notifyKrave(env,['admin',r.username],'recharge_receipt','📎 Comprobante recibido',`@${r.username} subió comprobante · ${correspondingCoins(r).toLocaleString('es-MX')} coins · código ${r.code}`,'recharge-receipt:'+r.code+':'+r.receipt.uploadedAt);
           return json(env,req,200,{ok:true,recharge:publicRecharge(r,admin)});
         }
         if(action==='recharges'){
@@ -2002,7 +2036,7 @@ export default {
           if(action==='reject-recharge'){
             if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
             if(r.status==='cancelled'||r.status==='rejected')return json(env,req,200,{ok:true,duplicate:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
-            r.status='rejected';r.rejectedAt=new Date().toISOString();r.rejectedBy='Admin';await saveRecharge(env,r);
+            r.status='rejected';r.rejectedAt=new Date().toISOString();r.rejectedBy='Admin';await saveRecharge(env,r);await notifyKrave(env,['admin',r.username],'recharge_rejected','❌ Recarga rechazada',`@${r.username} · código ${r.code}`,'recharge-rejected:'+r.code);
             return json(env,req,200,{ok:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
           }
           if(r.status==='approved')return json(env,req,200,{ok:true,duplicate:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
@@ -2119,7 +2153,7 @@ export default {
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
         if(action==='ticket-queue'){
           await monitorIncidents(env,null,20).catch(()=>null);
-          const pending=pendingSpeedTickets(await listOrders(env));
+          const pending=pendingSpeedTickets(await listOrders(env));if(pending.length)await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket Speed Up automático en proceso',`Estoy enviando ticket para ${pending.length} pedido(s) tardando: ${pending.join(', ')}`,'ticket-queue:'+pending.join(','));
           return json(env,req,200,{ok:true,pending,subject:'Order',request:'Speed Up',message:pending.length?`Please speed up these orders, they have not started or are moving too slowly: ${pending.join(', ')}. Thank you.`:null,checkedAt:new Date().toISOString()});
         }
         const ticketId=String(input.ticketId||'').replace(/\D/g,'').slice(0,20);
@@ -2127,6 +2161,15 @@ export default {
         if(!ticketId||!providerOrders.length)return json(env,req,400,{error:'Falta número de ticket o pedidos'});
         const marked=await markTicketSent(env,ticketId,providerOrders);
         return json(env,req,200,{ok:true,ticketId,providerOrders,marked});
+      }
+      if(action==='notifications'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver notificaciones'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Notificaciones no configuradas'});
+        const since=String(input.since||'');
+        const all=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
+        const mine=all.filter(n=>(n.audiences||[]).includes(admin?'admin':account.username)&&(!since||String(n.createdAt)>since)).slice(0,100);
+        return json(env,req,200,{ok:true,notifications:mine,latest:mine[0]?.createdAt||since||null,checkedAt:new Date().toISOString(),admin});
       }
       if(action==='incidents'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
@@ -2226,7 +2269,7 @@ export default {
             const allocation=selected.map(a=>({id:a.id,username:a.username,count:queued.filter(t=>t.accountId===a.id).length})).filter(x=>x.count>0);
             record.ownAccounts=allocation;record.ownTaskIds=queued.map(t=>t.id);
             record.ownTasks={done:0,failed:0,queued:queued.length,nextAttemptAt:queued.map(t=>t.nextAttemptAt).sort()[0]||null};
-            record=await saveOrder(env,record);
+            record=await saveOrder(env,record);await notifyOrder(env,record,'order_created','📦 Pedido en cola',`Comentarios cuentas propias · ${quantity} · @${account.username}`,'order-created:'+record.id);
             return json(env,req,200,{ok:true,order:record.id,record:publicOrder(record,admin),service:OWN_IG_SERVICE_ID,quantity,saleTotalCoins:amountCoins,...(admin?{saleTotalMXN:amountMXN}:{}),coinsCharged:record.coinsCharged||0,queued:queued.length,accounts:allocation,nextAttemptAt:record.ownTasks.nextAttemptAt,wallet:admin?null:publicWallet(await getWallet(env,account.username))});
           }catch(e){
             record.status='send_failed';record.providerStatus='No se envió';record.lastError=e.message||'No se pudo encolar';
@@ -2305,6 +2348,7 @@ export default {
         record.providerOrder=sent.order;record.orderedAt=new Date().toISOString();record.status='Pending';record.providerStatus='Pending';record.lastError=null;
         try{record=await saveOrder(env,record);record=await refreshOrder(env,record);}
         catch{await saveOrder(env,record).catch(()=>{});}
+        await notifyOrder(env,record,'order_created','📦 Pedido enviado',`${brandText(record.serviceName||svc.name||'Pedido KraveAI')} · ${Number(quantity||record.quantity||0).toLocaleString('es-MX')} · @${record.username||account.username}`,'order-created:'+record.id);
         scheduleOwnIgAutoComment(env,ctx,record); /* cuenta propia comenta sola la foto del pedido */
         return json(env, req, 200, { ok:true, order:sent.order, record:publicOrder(record,admin), service:svc.id, quantity, saleTotalCoins:record.amountCoins, ...(admin?{saleTotalMXN:record.amountMXN}:{}), coinsCharged:record.coinsCharged||0, wallet:admin?null:publicWallet(await getWallet(env,account.username)) });
       }
