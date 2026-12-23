@@ -766,7 +766,18 @@ refreshAdminUI();refreshAccessUI();
 (function(){
  const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- let items=[],seen=new Set(JSON.parse(localStorage.getItem('krave_notif_seen')||'[]')),first=true,busy=false;
+ let items=[],seen=new Set(JSON.parse(localStorage.getItem('krave_notif_seen')||'[]')),bigSeen=new Set(JSON.parse(localStorage.getItem('krave_big_seen')||'[]')),first=true,busy=false;
+ function showBig(n){if(document.getElementById('kraveBigGift'))return;const lines=String(n.body||'').split('\n');const main=lines[0]||'',extra=lines.slice(1).join(' ');
+  const box=document.createElement('div');box.id='kraveBigGift';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');
+  box.style.cssText='position:fixed;inset:0;z-index:10001;display:grid;place-items:center;padding:1.2rem;background:radial-gradient(circle at 50% 30%,rgba(124,58,237,.55),rgba(3,7,18,.96) 65%);backdrop-filter:blur(8px)';
+  box.innerHTML=`<style>@keyframes kraveGiftPop{0%{transform:scale(.7);opacity:0}60%{transform:scale(1.06)}100%{transform:scale(1);opacity:1}}@keyframes kraveGiftFloat{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-14px) rotate(4deg)}}</style><section style="max-width:26rem;width:100%;text-align:center;color:#f7faff;background:rgba(7,20,46,.82);border:1px solid rgba(232,238,247,.45);border-radius:2rem;padding:2.2rem 1.4rem;box-shadow:0 24px 80px rgba(0,0,0,.55),0 0 60px rgba(167,139,250,.35);animation:kraveGiftPop .55s ease both">
+   <div style="font-size:4.6rem;line-height:1;animation:kraveGiftFloat 2.4s ease-in-out infinite">🎁🪙</div>
+   <h2 style="font-size:1.7rem;margin:1rem 0 .4rem">${esc(n.title)}</h2>
+   <p style="font-size:1.55rem;font-weight:800;line-height:1.25;margin:.6rem 0">${esc(main)}</p>
+   ${extra?`<p style="font-size:1.35rem;font-weight:900;color:#fbbf24;margin:.4rem 0 1.2rem">${esc(extra)}</p>`:''}
+   <button type="button" style="font-size:1.15rem;font-weight:900;border:0;border-radius:999px;padding:.95rem 2.2rem;background:linear-gradient(135deg,#f7faff,#a9c8f5);color:#07142e;cursor:pointer">¡Gracias! 🎉</button></section>`;
+  box.querySelector('button').onclick=()=>{bigSeen.add(n.id);localStorage.setItem('krave_big_seen',JSON.stringify([...bigSeen].slice(-100)));seen.add(n.id);localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));box.remove();paint();};
+  document.body.appendChild(box);}
  document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Todo lo que llega o se hace en KraveAI, automático.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
  const sheet=document.getElementById('kraveNotifSheet'),list=document.getElementById('kraveNotifList');
  sheet.querySelector('[data-notif-close]').onclick=()=>{sheet.classList.remove('open');document.body.style.overflow='';};
@@ -779,7 +790,7 @@ refreshAdminUI();refreshAccessUI();
   try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission();}catch(e){}
   try{if(window.KraveAIApp&&KraveAIApp.pedirPermisoNotificaciones)KraveAIApp.pedirPermisoNotificaciones();}catch(e){}registerNative();}
  async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();
-  try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));if(r.ok&&Array.isArray(d.notifications)){const fresh=d.notifications.filter(n=>!items.some(x=>x.id===n.id));items=d.notifications;if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();}}catch(e){}finally{busy=false;}}
+  try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));if(r.ok&&Array.isArray(d.notifications)){const fresh=d.notifications.filter(n=>!items.some(x=>x.id===n.id));items=d.notifications;if(!a.admin){const big=items.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);}if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();}}catch(e){}finally{busy=false;}}
  window.kraveRefreshNotifications=poll;
  bell();paint();setTimeout(poll,800);setInterval(poll,15000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
