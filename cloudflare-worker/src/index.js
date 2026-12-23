@@ -2473,13 +2473,20 @@ export default {
         return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:order?publicOrder(order,true):null});}
       if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:publicOrder(order,admin)});}
 
-      if(action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'){
+      if(action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'){
         if(!admin&&!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
         if(action==='ticket-queue'){
           await monitorIncidents(env,null,30).catch(()=>null);
           const pending=pendingSpeedTickets(await listOrders(env));if(pending.length)await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket Speed Up automático en proceso',`Estoy enviando ticket para ${pending.length} pedido(s) tardando: ${pending.join(', ')}`,'ticket-queue:'+pending.join(','));
           return json(env,req,200,{ok:true,pending,subject:'Order',request:'Speed Up',message:pending.length?`Please speed up these orders, they have not started or are moving too slowly: ${pending.join(', ')}. Thank you.`:null,checkedAt:new Date().toISOString()});
+        }
+        if(action==='rescue-status'){
+          const wanted=new Set((input.providerOrders||[]).map(String));
+          let orders=(await listOrders(env)).filter(o=>!wanted.size||wanted.has(String(o.providerOrder||'')));
+          if(input.refresh)for(const o of orders)await refreshOrder(env,o).catch(()=>o);
+          orders=(await listOrders(env)).filter(o=>!wanted.size||wanted.has(String(o.providerOrder||'')));
+          return json(env,req,200,{ok:true,orders:orders.map(o=>({id:o.id,providerOrder:o.providerOrder,username:o.username,service:o.service,type:o.type,quantity:o.quantity,delivered:o.delivered,remains:o.remains,status:o.providerStatus||o.status,orderedAt:o.orderedAt||o.createdAt,serviceCancel:o.serviceCancel,rescueState:o.rescueState||null,rescueCheckedAt:o.rescueCheckedAt||null,replacementProviderOrder:o.replacementProviderOrder||null,incidents:(o.incidents||[]).map(i=>({type:i.type,status:i.status,ticketId:i.ticketId||null,ticketSentAt:i.ticketSentAt||null,ticketReplyAt:i.ticketReplyAt||null,ticketAttempts:i.ticketAttempts||null,actionLabel:i.actionLabel}))})),checkedAt:new Date().toISOString()});
         }
         if(action==='ticket-open'){
           const open=[];for(const o of await listOrders(env))for(const inc of (o.incidents||[]))if(inc.ticketId&&inc.status!=='resolved')open.push({ticketId:String(inc.ticketId),providerOrder:String(o.providerOrder||''),username:o.username||'',lastReplyAt:inc.ticketReplyAt||null,lastReply:inc.ticketReply?ticketReplyText(inc.ticketReply):null});
