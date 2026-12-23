@@ -932,7 +932,8 @@ async function openIncidents(refresh=true){
   box.innerHTML=`<section class="smm-easy smm-one smm-orders">
    <div class="smm-orders-head"><div><b>⚠️ Incidencias automáticas</b><small>KraveAI vigila retrasos, caídas y reposiciones solo · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="incidentsRefresh" type="button">↻ Actualizar</button></div>
    <div class="smm-incident-tabs"><button type="button" id="backOrdersTab">📦 Pedidos</button><button type="button" class="active">⚠️ Incidencias automáticas${d.open?' · '+d.open:''}</button></div>
-   <p class="smm-incident-note">No tienes que pedir nada: si un pedido tarda, se detiene, va lento o baja la cantidad, KraveAI crea la incidencia y pide la reposición automáticamente cuando el servicio la permite.</p>
+   <p class="smm-incident-note">${state.admin?'Admin: la incidencia se crea sola y la reposición se pide por API cuando el servicio la permite. El ticket Speed Up NO se envía solo (la API no crea tickets): abajo están los IDs listos para pegar en el panel.':'No tienes que pedir nada: si un pedido tarda, se detiene, va lento o baja la cantidad, KraveAI crea la incidencia y pide la reposición automáticamente cuando el servicio la permite.'}</p>
+   ${state.admin&&list.some(i=>i.ticketPending&&i.providerOrder)?`<p class="smm-incident-note">⚠️ <b>Ticket Speed Up pendiente (no enviado):</b> ${esc(list.filter(i=>i.ticketPending&&i.providerOrder).map(i=>i.providerOrder).join(','))} <button class="btn" type="button" data-copy-ids="${esc(list.filter(i=>i.ticketPending&&i.providerOrder).map(i=>i.providerOrder).join(','))}">📋 Copiar IDs</button></p>`:''}
    ${list.length?list.map(i=>`<article class="smm-order-card smm-incident-card ${i.status==='resolved'?'resolved':''}">
      <div class="smm-order-top"><span class="smm-status ${i.status==='resolved'?'ok':i.status==='in_progress'?'live':'wait'}">${esc(statusLabel(i))}</span><small>${esc(fmtDate(i.updatedAt||i.createdAt))}</small></div>
      <b>${esc(i.label)}</b>
@@ -941,11 +942,13 @@ async function openIncidents(refresh=true){
       <b>Servicio:</b> ${esc(i.serviceName?categoryLabel(i.serviceName):'KraveAI')} · <b>Cantidad:</b> ${Number(i.quantity||0).toLocaleString('es-MX')}<br>
       ${i.link?`<b>Enlace:</b> <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a><br>`:''}
       ${esc(i.detail||'')}<br><b>Acción automática:</b> ${esc(i.actionLabel||'KraveAI lo está revisando automáticamente')}<br>
+      ${state.admin&&i.providerOrder?`<b>ID pedido panel:</b> ${esc(i.providerOrder)}${i.ticketPending?' · ⚠️ <b>Ticket Speed Up NO enviado todavía</b>':i.ticketSent?' · ✅ Ticket Speed Up enviado':''}<br>`:''}
       <b>Creada:</b> ${esc(fmtDate(i.createdAt))}${i.resolvedAt?' · <b>Resuelta:</b> '+esc(fmtDate(i.resolvedAt)):''}
      </p>
     </article>`).join(''):'<p class="muted">✅ Sin incidencias. KraveAI sigue vigilando tus pedidos automáticamente.</p>'}
   </section>`;
   document.getElementById('incidentsRefresh').onclick=()=>openIncidents(true);
+  box.querySelectorAll('[data-copy-ids]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copyIds);showToast('📋 IDs copiados: '+b.dataset.copyIds);}catch{showToast('IDs: '+b.dataset.copyIds);}});
   document.getElementById('backOrdersTab').onclick=()=>openOrders(true);
  }catch(e){
   box.innerHTML=`<section class="smm-easy smm-one"><b>⚠️ Incidencias automáticas</b><p>${esc(e.message)}</p><button class="btn primary" id="incidentsRetry" type="button">Reintentar</button></section>`;

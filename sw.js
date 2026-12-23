@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v171 kravion-ojos-brillan — actualización automática.
+/* KraveAI Service Worker v172 incidencia-verdad-admin — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v171";
+const CACHE_NAME = "kraveai-v172";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
