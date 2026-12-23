@@ -1633,3 +1633,18 @@ body #chatView .chat-mi-avatar.is-talking .av-boca{
 /* Sin círculo azul v136 */
 #kraveMascotaCuadro{background:transparent!important;border:0!important;box-shadow:none!important}
 .krave-aura,.masc-fondo,.masc-escenario::before{display:none!important;background:none!important}
+
+/* ===== Enigma mascota VIP v167: dentro de VIP la mascota es el Enigma
+   resplandeciente (misma imagen de ojos abiertos); fuera, normal. ===== */
+.krave-enigma-masc{position:relative;display:block;width:100%;height:100%;min-height:100%;border-radius:22px;overflow:hidden;background:#07041a;box-shadow:0 0 26px 4px rgba(139,92,246,.75),0 0 58px 12px rgba(122,0,255,.38),inset 0 0 0 1px rgba(196,181,253,.45);animation:kraveEnigmaResplandor 2.6s ease-in-out infinite}
+.krave-enigma-masc img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 30%;display:block;pointer-events:none;filter:brightness(1.12) saturate(1.18);animation:kraveEnigmaRespira 3.6s ease-in-out infinite}
+.krave-enigma-rayo{position:absolute;left:-8%;right:-8%;top:42%;height:2px;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(168,85,247,.9) 24%,#fff 50%,rgba(168,85,247,.9) 76%,transparent);box-shadow:0 0 14px 4px rgba(196,43,255,.7),0 0 34px 10px rgba(122,0,255,.4);animation:kraveEnigmaRayo 2.6s ease-in-out infinite}
+@keyframes kraveEnigmaResplandor{0%,100%{box-shadow:0 0 20px 3px rgba(139,92,246,.6),0 0 44px 9px rgba(122,0,255,.3),inset 0 0 0 1px rgba(196,181,253,.4)}50%{box-shadow:0 0 34px 7px rgba(167,139,250,.9),0 0 74px 18px rgba(122,0,255,.5),inset 0 0 0 1px rgba(221,214,254,.65)}}
+@keyframes kraveEnigmaRespira{0%,100%{transform:scale(1.02)}50%{transform:scale(1.06)}}
+@keyframes kraveEnigmaRayo{0%,100%{opacity:.55}50%{opacity:1}}
+/* avatar chiquito de arriba y avatar de Perfil */
+#kraveMascotaPerfil .krave-enigma-masc{width:100%;height:100%;min-height:100%;border-radius:50%}
+#profileMascot .krave-enigma-masc{width:100%;height:100%;border-radius:50%}
+/* flotante en VIP: sin marco blanco, marco violeta oscuro */
+body.krave-vip #kraveMascotaFlotante{background:#07041a!important;border-color:rgba(196,181,253,.55)!important;box-shadow:0 14px 34px rgba(60,10,140,.55),0 0 26px rgba(139,92,246,.55)!important}
+@media(prefers-reduced-motion:reduce){.krave-enigma-masc,.krave-enigma-masc img,.krave-enigma-rayo{animation:none}}

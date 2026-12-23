@@ -128,7 +128,7 @@ function refreshProfile(){
   $('#profileSubtitle').textContent=id.admin?'Tu perfil y ajustes de KraveAI.':('Cuenta @'+id.username+' creada por Admin.');
   $$('[data-admin-only]').forEach(b=>b.hidden=!id.admin);
   const src=$('#kraveMascotaPerfil'),dst=$('#profileMascot');
-  if(dst&&window.kraveMascota)dst.innerHTML=window.kraveMascota.figura(window.kraveMascota.cfg(),'saludando');
+  if(dst&&window.kraveMascota)dst.innerHTML=(window.kraveMascota.enVIP&&window.kraveMascota.enVIP())?window.kraveMascota.enigmaHTML():window.kraveMascota.figura(window.kraveMascota.cfg(),'saludando');
   else if(src&&dst)dst.innerHTML=src.innerHTML;
   const name=$('#kraveMascotaNombre')?.textContent?.replace(/^✦\s*/,'');
   if(name)$('#profileMascotName').textContent=name;
@@ -745,6 +745,7 @@ $('#kraveVipEnter')?.addEventListener('click',()=>{
     if(enter)enter.disabled=false;if(later)later.disabled=false;
     kraveVipDespertando=false;
     refreshAccessUI();
+    if(window.kraveMascota&&window.kraveMascota.pintar)window.kraveMascota.pintar();
     if(typeof showView==='function')showView('clients');
     if(typeof showToast==='function')showToast('Artistas VIP');
   },reduce?350:1950);

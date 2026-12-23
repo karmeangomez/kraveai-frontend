@@ -403,7 +403,15 @@
   let identidadSaludada = "", saludoPendiente = false;
 
   let estadoMascota = "esfera", estadoTimer = null;
+  /* Enigma VIP v167: dentro de VIP la mascota ES el Enigma
+     resplandeciente (ojos abiertos, como ya es); fuera de VIP,
+     la mascota normal elegida (robotito por defecto). */
+  function enVIP() { return sessionStorage.getItem("krave_vip") === "1"; }
+  function enigmaHTML() {
+    return `<span class="krave-enigma-masc" aria-hidden="true"><img src="/enigma-vip.webp" alt=""><i class="krave-enigma-rayo"></i></span>`;
+  }
   function contenidoMascota(c, estadoFigura) {
+    if (enVIP()) return enigmaHTML();
     /* Todas las especies tienen su pose esfera/laptop como el gatito,
        con la misma clase krave-pose = mismo movimiento (respira y
        gira suave). Si una pose fallara, cae a la del robotito. */
@@ -439,7 +447,7 @@
     const c = cfg();
     /* Perfil arriba: la mascota elegida como avatar, toca para elegir. */
     const perfil = document.getElementById("kraveMascotaPerfil");
-    if (perfil) perfil.innerHTML = figura(c, "normal");
+    if (perfil) perfil.innerHTML = enVIP() ? enigmaHTML() : figura(c, "normal");
     /* Cuadro del hero: mascota viva donde iba el robot / signo. */
     const cuadro = document.getElementById("kraveMascotaCuadro");
     if (cuadro) cuadro.innerHTML = contenidoMascota(c, "saludando");
@@ -447,7 +455,7 @@
     const flotante = document.getElementById("kraveMascotaFlotante");
     if (flotante) flotante.innerHTML = contenidoMascota(c, "normal");
     const nombre = document.getElementById("kraveMascotaNombre");
-    if (nombre) nombre.textContent = "✦ " + porId(ESPECIES, c.especie).nombre;
+    if (nombre) nombre.textContent = enVIP() ? "✦ Enigma" : "✦ " + porId(ESPECIES, c.especie).nombre;
   }
 
   function hablar(texto, duracionMs) {
@@ -494,7 +502,10 @@
     hablar(saludo(), SALUDO_VISIBLE_MS);
     programarCredito(SALUDO_VISIBLE_MS + 700);
   }
+  let vipPintado = null;
   function vigilarEntrada() {
+    const vip = enVIP();
+    if (vip !== vipPintado) { vipPintado = vip; pintar(); }
     const dentro = !document.body.classList.contains("locked");
     if (dentro && !creditoActivo) {
       creditoActivo = true;
@@ -628,5 +639,5 @@
   /* Detecta también el cambio de cuenta (Admin ↔ cliente) sin recargar. */
   setInterval(vigilarEntrada, 1500);
   vigilarEntrada();
-  window.kraveMascota = { figura, cfg, abrirSelector, hablar, decirCredito, saludo, nombreUsuario, setEstado: setEstadoMascota, estado: () => estadoMascota };
+  window.kraveMascota = { figura, cfg, abrirSelector, hablar, decirCredito, saludo, nombreUsuario, setEstado: setEstadoMascota, estado: () => estadoMascota, enVIP, enigmaHTML, pintar };
 })();
