@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v175 notificaciones-enigma — actualización automática.
+/* KraveAI Service Worker v176 respuestas-ticket — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v175";
+const CACHE_NAME = "kraveai-v176";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

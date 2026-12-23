@@ -10,7 +10,12 @@
 let cache = { at: 0, services: null, byId: null, categories: [], sorted: null, fingerprint: null, prices: {}, cfg: null, pageCache: new Map() };
 let snapshotMeta = { at: 0, meta: null };
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-const brandText = s => String(s ?? '').normalize('NFKC').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');
+const brandText = s => String(s ?? '').normalize('NFKC')
+ .replace(/https?:\/\/[^\s)]+/gi,'KraveAI').replace(/\b[\w.-]*smm[\w.-]*\.(?:co|com|net|io|org)\b/gi,'KraveAI')
+ .replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI')
+ .replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI')
+ .replace(/(KraveAI[\s,·-]*){2,}/g,'KraveAI ').replace(/\s{2,}/g,' ').trim();
+const ticketReplyText = s => brandText(String(s||'').slice(0,2000)).slice(0,1200);
 function cors(env, req) {
   const allowed = String(env.ALLOWED_ORIGINS || 'https://kraveai.netlify.app').split(',').map(x => x.trim());
   const origin = req.headers.get('Origin') || '';
@@ -619,7 +624,7 @@ const notifyOrder=(env,o,type,title,body,dedupe)=>notifyKrave(env,['admin',o?.us
    al cliente/Admin solo se le muestra lenguaje KraveAI, sin datos internos. */
 const INCIDENT_LABELS={delay:'⏳ Retraso de inicio',stall:'🐌 Pedido detenido',slow:'⚡ Rapidez baja',drop:'📉 Caída detectada',refill:'🔁 Reposición automática',partial:'◐ Entrega parcial',cancelled:'🚫 Pedido cancelado'};
 function publicIncidents(o,admin=false){
- return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,providerOrder:admin?(o.providerOrder||null):undefined,ticketPending:['delay','stall','slow'].includes(i.type)&&!i.refillId&&!i.ticketId&&i.status!=='resolved',ticketSent:!!i.ticketId,ticketId:admin?(i.ticketId||null):undefined,ticketSentAt:admin?(i.ticketSentAt||null):undefined,type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia automática',status:i.status||'open',detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,username:o.username||'',accountName:o.accountName||o.username||''})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
+ return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,providerOrder:admin?(o.providerOrder||null):undefined,ticketPending:['delay','stall','slow'].includes(i.type)&&!i.refillId&&!i.ticketId&&i.status!=='resolved',ticketSent:!!i.ticketId,ticketId:admin?(i.ticketId||null):undefined,ticketSentAt:admin?(i.ticketSentAt||null):undefined,ticketStatus:i.ticketStatus?brandText(i.ticketStatus):null,ticketReply:i.ticketReply?ticketReplyText(i.ticketReply):null,ticketReplyAt:i.ticketReplyAt||null,ticketReplies:(i.ticketReplies||[]).slice(-5).map(r=>({text:ticketReplyText(r.text),at:r.at||null,status:r.status?brandText(r.status):null})),type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia automática',status:i.status||'open',detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,username:o.username||'',accountName:o.accountName||o.username||''})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
 }
 function upsertIncident(o,type,detail,actionLabel){
  o.incidents=Array.isArray(o.incidents)?o.incidents:[];
@@ -772,6 +777,36 @@ async function markTicketSent(env,ticketId,providerOrders){
   if(changed){await saveOrder(env,o);await notifyOrder(env,o,'ticket_sent','🎫 Ticket de rapidez enviado automáticamente',`Ticket #${ticketId} · Pedido ${o.providerOrder} · KraveAI lo está siguiendo.`,'ticket-sent:'+ticketId+':'+o.providerOrder);}
  }
  return marked;
+}
+
+
+async function recordTicketReply(env,ticketId,rawText,rawStatus='',providerOrders=[]){
+ const text=ticketReplyText(rawText);if(!text)return{marked:0,duplicate:true};
+ const status=brandText(rawStatus||'').slice(0,80),now=new Date().toISOString();
+ const wanted=new Set((providerOrders||[]).map(String));let marked=0,duplicate=false;
+ // huella estable para no notificar dos veces la misma respuesta
+ let h=0;for(const ch of (ticketId+'|'+status+'|'+text)){h=((h<<5)-h+ch.charCodeAt(0))|0;}
+ const replyKey='ticket-reply:'+ticketId+':'+(h>>>0).toString(36);
+ for(const o of await listOrders(env)){
+  if(wanted.size&&!wanted.has(String(o.providerOrder||'')))continue;
+  let changed=false;
+  for(const inc of (o.incidents||[])){
+   if(String(inc.ticketId||'')!==String(ticketId))continue;
+   inc.ticketReplies=Array.isArray(inc.ticketReplies)?inc.ticketReplies:[];
+   if(inc.ticketReplies.some(r=>r.key===replyKey)){duplicate=true;continue;}
+   inc.ticketReplies.push({key:replyKey,text,status:status||null,at:now});inc.ticketReplies=inc.ticketReplies.slice(-10);
+   inc.ticketReply=text;inc.ticketReplyAt=now;if(status)inc.ticketStatus=status;
+   inc.updatedAt=now;if(inc.status!=='resolved')inc.status='in_progress';
+   inc.actionLabel='Respuesta recibida · KraveAI te la muestra aquí y sigue vigilando tu pedido';
+   changed=true;marked++;
+  }
+  if(changed){
+   await saveOrder(env,o);
+   await notifyKrave(env,['admin'],'ticket_reply','💬 Respuesta de ticket recibida',`Ticket #${ticketId} · Pedido ${o.providerOrder||o.id} · @${o.username||''}: ${text}`,replyKey+':admin:'+o.id);
+   if(o.username&&o.username!=='Admin')await notifyKrave(env,[o.username],'ticket_reply','💬 KraveAI respondió tu incidencia',`Respuesta sobre tu pedido: ${text}`,replyKey+':client:'+o.id);
+  }
+ }
+ return{marked,duplicate:duplicate&&!marked,reply:text,status:status||null};
 }
 
 
@@ -2148,7 +2183,7 @@ export default {
         return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:order?publicOrder(order,true):null});}
       if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:publicOrder(order,admin)});}
 
-      if(action==='ticket-queue'||action==='ticket-sent'){
+      if(action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'){
         if(!admin&&!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
         if(action==='ticket-queue'){
@@ -2156,7 +2191,17 @@ export default {
           const pending=pendingSpeedTickets(await listOrders(env));if(pending.length)await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket Speed Up automático en proceso',`Estoy enviando ticket para ${pending.length} pedido(s) tardando: ${pending.join(', ')}`,'ticket-queue:'+pending.join(','));
           return json(env,req,200,{ok:true,pending,subject:'Order',request:'Speed Up',message:pending.length?`Please speed up these orders, they have not started or are moving too slowly: ${pending.join(', ')}. Thank you.`:null,checkedAt:new Date().toISOString()});
         }
+        if(action==='ticket-open'){
+          const open=[];for(const o of await listOrders(env))for(const inc of (o.incidents||[]))if(inc.ticketId&&inc.status!=='resolved')open.push({ticketId:String(inc.ticketId),providerOrder:String(o.providerOrder||''),username:o.username||'',lastReplyAt:inc.ticketReplyAt||null,lastReply:inc.ticketReply?ticketReplyText(inc.ticketReply):null});
+          return json(env,req,200,{ok:true,open,checkedAt:new Date().toISOString()});
+        }
         const ticketId=String(input.ticketId||'').replace(/\D/g,'').slice(0,20);
+        if(action==='ticket-reply'){
+          if(!ticketId||!String(input.text||'').trim())return json(env,req,400,{error:'Falta número de ticket o respuesta'});
+          const providerOrders=Array.isArray(input.providerOrders)?input.providerOrders.map(x=>String(x).replace(/\D/g,'')).filter(Boolean).slice(0,50):[];
+          const r=await recordTicketReply(env,ticketId,input.text,input.status||'',providerOrders);
+          return json(env,req,200,{ok:true,ticketId,...r});
+        }
         const providerOrders=Array.isArray(input.providerOrders)?input.providerOrders.map(x=>String(x).replace(/\D/g,'')).filter(Boolean).slice(0,50):[];
         if(!ticketId||!providerOrders.length)return json(env,req,400,{error:'Falta número de ticket o pedidos'});
         const marked=await markTicketSent(env,ticketId,providerOrders);

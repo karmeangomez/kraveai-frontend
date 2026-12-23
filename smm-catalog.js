@@ -928,11 +928,12 @@ async function openIncidents(refresh=true){
  if(!box.querySelector('.smm-incident-card'))box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">Revisando incidencias automáticas KraveAI…</div></section>`;
  try{
   const d=await api('incidents',{},30000),list=d.incidents||[];
+  const cleanBrand=t=>String(t||'').replace(/https?:\/\/[^\s)]+/gi,'KraveAI').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');
   const statusLabel=i=>i.status==='resolved'?'✅ Resuelta':i.status==='in_progress'?'🔁 En curso':'⚠️ Abierta';
   box.innerHTML=`<section class="smm-easy smm-one smm-orders">
    <div class="smm-orders-head"><div><b>⚠️ Incidencias automáticas</b><small>KraveAI vigila retrasos, caídas y reposiciones solo · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="incidentsRefresh" type="button">↻ Actualizar</button></div>
    <div class="smm-incident-tabs"><button type="button" id="backOrdersTab">📦 Pedidos</button><button type="button" class="active">⚠️ Incidencias automáticas${d.open?' · '+d.open:''}</button></div>
-   <p class="smm-incident-note">${state.admin?'Admin: la incidencia se crea sola, la reposición se pide por API cuando el servicio la permite y el ticket Speed Up se envía automáticamente en el panel; aquí ves si ya se envió (con su número) o si sigue en cola.':'No tienes que pedir nada: si un pedido tarda, se detiene, va lento o baja la cantidad, KraveAI crea la incidencia y pide la reposición automáticamente cuando el servicio la permite.'}</p>
+   <p class="smm-incident-note">${state.admin?'Admin: la incidencia se crea sola, la reposición se pide por API cuando el servicio la permite y el ticket Speed Up se envía automáticamente en el panel; aquí ves si ya se envió (con su número), si sigue en cola y la respuesta cuando llegue; te llega notificación y al cliente también, siempre como KraveAI.':'No tienes que pedir nada: si un pedido tarda, se detiene, va lento o baja la cantidad, KraveAI crea la incidencia y pide la reposición automáticamente cuando el servicio la permite.'}</p>
    ${state.admin&&list.some(i=>i.ticketPending&&i.providerOrder)?`<p class="smm-incident-note">⚠️ <b>Ticket Speed Up en cola automática (aún no enviado):</b> ${esc(list.filter(i=>i.ticketPending&&i.providerOrder).map(i=>i.providerOrder).join(','))} <button class="btn" type="button" data-copy-ids="${esc(list.filter(i=>i.ticketPending&&i.providerOrder).map(i=>i.providerOrder).join(','))}">📋 Copiar IDs</button></p>`:''}
    ${list.length?list.map(i=>`<article class="smm-order-card smm-incident-card ${i.status==='resolved'?'resolved':''}">
      <div class="smm-order-top"><span class="smm-status ${i.status==='resolved'?'ok':i.status==='in_progress'?'live':'wait'}">${esc(statusLabel(i))}</span><small>${esc(fmtDate(i.updatedAt||i.createdAt))}</small></div>
@@ -943,6 +944,7 @@ async function openIncidents(refresh=true){
       ${i.link?`<b>Enlace:</b> <a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a><br>`:''}
       ${esc(i.detail||'')}<br><b>Acción automática:</b> ${esc(i.actionLabel||'KraveAI lo está revisando automáticamente')}<br>
       ${state.admin&&i.providerOrder?`<b>ID pedido panel:</b> ${esc(i.providerOrder)}${i.ticketPending?' · ⚠️ <b>Ticket Speed Up en cola automática (aún no enviado)</b>':i.ticketSent?' · ✅ <b>Ticket Speed Up enviado'+(i.ticketId?' · #'+esc(i.ticketId):'')+'</b>':''}<br>`:''}
+      ${i.ticketReply?`<span class="smm-ticket-reply">💬 <b>Respuesta KraveAI${i.ticketReplyAt?' · '+esc(fmtDate(i.ticketReplyAt)):''}:</b> ${esc(cleanBrand(i.ticketReply))}</span><br>`:''}
       <b>Creada:</b> ${esc(fmtDate(i.createdAt))}${i.resolvedAt?' · <b>Resuelta:</b> '+esc(fmtDate(i.resolvedAt)):''}
      </p>
     </article>`).join(''):'<p class="muted">✅ Sin incidencias. KraveAI sigue vigilando tus pedidos automáticamente.</p>'}
