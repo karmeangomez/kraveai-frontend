@@ -516,7 +516,7 @@ function orderProgress(o){
 function publicOrder(o,admin){
  // Pedido ya enviado con KraveAI nunca es "esperando pago": Admin directo o pago confirmado.
  if(o.providerOrder){o.status=o.providerStatus||o.status||'Pending';if(o.paymentStatus==='pending'||o.paymentStatus==='receipt_uploaded')o.paymentStatus=o.username==='Admin'&&!o.paymentCode?'admin_direct':'paid';}
- const{requestId,providerChargeUSD,providerCurrency,incidents:rawIncidents,serviceRefill,serviceCancel,expectedStartHours,speedPerDay,lastRefillCheckAt,lastMonitorAt,maxDelivered,lastProgressAt,dropDetectedAt,dropAmount,history,monitorErrors,...rest}=o;
+ const{requestId,providerChargeUSD,providerCurrency,incidents:rawIncidents,serviceRefill,serviceCancel,expectedStartHours,speedPerDay,lastRefillCheckAt,lastMonitorAt,maxDelivered,lastProgressAt,dropDetectedAt,dropAmount,history,monitorErrors,commentsText,rescuePlan,...rest}=o;
  const out={...rest,serviceName:brandText(o.serviceName),lastError:o.lastError?brandText(o.lastError):o.lastError,refillAvailable:!!serviceRefill,incidents:publicIncidents(o,admin),...orderProgress(o)};
  if(out.coinScaleVersion!==COIN_SCALE_VERSION){for(const k of ['coinsCharged','coinsRefunded','walletBalanceAfter'])if(Number.isFinite(Number(out[k])))out[k]=Math.round(Number(out[k])*COINS_PER_MXN*100)/100;out.coinScaleVersion=COIN_SCALE_VERSION;}
  if(out.amountCoins==null&&out.amountMXN!=null)out.amountCoins=mxnToCoins(out.amountMXN);
@@ -576,7 +576,7 @@ async function refreshOrder(env,o,opts={}){
   }
   if(o.coinsCharged&&o.username&&o.username!=='Admin'){
    const st=String(o.providerStatus||'').toLowerCase();
-   if(/cancel|refund/.test(st))await refundOrderCoins(env,o,coinCents(o.coinsCharged),'Reembolso automático: KraveAI canceló/reembolsó el pedido','refund:'+o.id);
+   if(/cancel|refund/.test(st)&&!['cancel_requested','ready','done'].includes(o.rescueState||''))await refundOrderCoins(env,o,coinCents(o.coinsCharged),'Reembolso automático: KraveAI canceló/reembolsó el pedido','refund:'+o.id);
    else if(/partial/.test(st)&&o.remains!=null&&Number(o.quantity)>0){
     const due=Math.round(coinCents(o.coinsCharged)*Math.min(1,Math.max(0,Number(o.remains))/Number(o.quantity)));
     const already=coinCents(o.coinsRefunded||0);
@@ -699,7 +699,7 @@ async function supportResolve(env,account,text){
    Vigilancia automática de retraso, lentitud, caída y reposición.
    La acción externa usa la API interna de KraveAI (refill/refill_status);
    al cliente/Admin solo se le muestra lenguaje KraveAI, sin datos internos. */
-const INCIDENT_LABELS={delay:'⏳ Retraso de inicio',stall:'🐌 Pedido detenido',slow:'⚡ Rapidez baja',drop:'📉 Caída detectada',refill:'🔁 Reposición automática',partial:'◐ Entrega parcial',cancelled:'🚫 Pedido cancelado'};
+const INCIDENT_LABELS={delay:'⏳ Retraso de inicio',stall:'🐌 Pedido detenido',slow:'⚡ Rapidez baja',drop:'📉 Caída detectada',refill:'🔁 Reposición automática',partial:'◐ Entrega parcial',cancelled:'🚫 Pedido cancelado',rescue:'🚀 Reenvío rápido automático'};
 function ticketNeeded(o,i){return i.status!=='resolved'&&!i.ticketId&&!i.refillId&&(['delay','stall','slow'].includes(i.type)||(['drop','partial','refill'].includes(i.type)&&(o.serviceRefill===false||i.refillRejected)));}
 function publicIncidents(o,admin=false){
  return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,providerOrder:admin?(o.providerOrder||null):undefined,ticketPending:ticketNeeded(o,i),ticketSent:!!i.ticketId,ticketId:admin?(i.ticketId||null):undefined,ticketSentAt:admin?(i.ticketSentAt||null):undefined,ticketStatus:i.ticketStatus?brandText(i.ticketStatus):null,ticketReply:i.ticketReply?ticketReplyText(i.ticketReply):null,ticketReplyAt:i.ticketReplyAt||null,ticketReplies:(i.ticketReplies||[]).slice(-5).map(r=>({text:ticketReplyText(r.text),at:r.at||null,status:r.status?brandText(r.status):null})),type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia automática',status:i.status||'open',detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,username:o.username||'',accountName:o.accountName||o.username||''})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
@@ -744,6 +744,120 @@ async function checkRefillIncident(env,o,inc){
   else{inc.status='in_progress';inc.actionLabel='Reposición en curso · KraveAI la está siguiendo';}
  }catch{inc.updatedAt=new Date().toISOString();}
 }
+
+/* ===== Rescate automático: Speed varias veces -> cancelar -> reenviar =====
+   Regla Karmean 2026-12-23: si un servicio ya tardó más de lo normal, se
+   intenta Speed (ticket; segundo ticket si aún no es demasiado tarde) y si
+   no funciona se cancela ese pedido y se reenvía el MISMO link y la MISMA
+   cantidad desde el servicio más rápido en minutos (inicio + velocidad),
+   sin cobrar coins otra vez y sin perder dinero: el costo del reemplazo
+   debe dejar al menos 50% de margen sobre lo ya cobrado. Solo se rescata
+   con 0 entregado, para nunca duplicar cantidad ya entregada. El reenvío
+   sale solo cuando el pedido lento ya figura cancelado/reembolsado. */
+async function rescueCandidates(env,o){
+ const qty=Number(o.quantity||0);if(!qty)return[];
+ const prep=await preparedCatalog(env),fx=prep.cfg?.fxMXN||19;
+ const saleMXN=Number(o.amountMXN||0)>0?Number(o.amountMXN):coinsToMXN(o.amountCoins||o.coinsCharged||0);
+ const out=[];
+ for(const s of prep.services){
+  if(s.network!==o.network||s.type!==o.type||s.id===Number(o.service))continue;
+  if(s.min>qty||(s.max&&qty>s.max)||!(s._rate>0))continue;
+  if(o.type==='comments'&&!isCustomComments(s))continue;
+  const speed=Number(s._stats?.speedMax||0);if(!speed)continue;
+  const startHours=s._stats?.startHours==null?2:Number(s._stats.startHours);
+  const estMins=Math.round(startHours*60+qty/speed*1440);
+  const costMXN=s._rate*fx*qty/1000;
+  if(saleMXN>0&&costMXN>saleMXN*0.5)continue; /* nunca perder: margen >=50% */
+  out.push({id:s.id,preferred:(o.network==='instagram'&&o.type==='likes'&&s.id===12460),name:brandText(s.name),estMins,speedPerDay:speed,startHours,refill:!!s.refill,cancel:!!s.cancel,costMXN:Math.round(costMXN*100)/100});
+ }
+ /* 12460: likes instantáneo 100K/día, cancelable y barato/beneficioso (Karmean): va primero si deja margen. */
+ out.sort((a,b)=>Number(b.preferred)-Number(a.preferred)||a.estMins-b.estMins||Number(b.cancel)-Number(a.cancel)||Number(b.refill)-Number(a.refill)||a.costMXN-b.costMXN);
+ return out.slice(0,5);
+}
+async function rescueComments(env,o){
+ if(o.commentsText)return String(o.commentsText);
+ if(o.type!=='comments')return null;
+ const analyzed=await analyzeIgLink(env,o.link);
+ if(!analyzed.read)return null;
+ const comments=naturalComments(analyzed.name||'',analyzed.context||'',Number(o.quantity),analyzed.details||[],Date.now(),analyzed.username||'',analyzed.gender||'');
+ if(comments.length!==Number(o.quantity)||new Set(comments.map(commentCoreKey)).size!==comments.length)return null;
+ return comments.join('\n');
+}
+async function sendRescueReplacement(env,o){
+ if(o.rescueState==='done')return true;
+ const plan=o.rescuePlan||{},candidates=plan.candidates||[];
+ for(const cand of candidates){
+  try{
+   const extra={service:String(cand.id),link:o.link,quantity:String(o.quantity)};
+   if(o.type==='comments'){if(!plan.comments)break;extra.comments=plan.comments;}
+   const sent=await provider(env,'add',extra);
+   if(!sent.order)continue;
+   const now=new Date().toISOString();
+   const record={id:orderId(),requestId:null,username:o.username,accountName:o.accountName||o.username,service:cand.id,serviceName:cand.name,network:o.network,type:o.type,link:o.link,quantity:o.quantity,...(o.type==='comments'?{customComments:Number(o.quantity),commentsText:plan.comments}:{}),amountMXN:o.amountMXN||coinsToMXN(o.amountCoins||0),amountCoins:o.amountCoins||o.coinsCharged||0,...(o.combo?{combo:true,comboSize:o.comboSize||null,comboDiscount:o.comboDiscount||null,fullAmountCoins:o.fullAmountCoins||null}:{}),serviceRefill:!!cand.refill,serviceCancel:!!cand.cancel,expectedStartHours:cand.startHours,speedPerDay:cand.speedPerDay,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:0,coinsRefunded:0,paymentStatus:'rescue_replacement',status:'Pending',providerStatus:'Pending',providerOrder:sent.order,orderedAt:now,createdAt:now,replacesOrderId:o.id,replacesProviderOrder:o.providerOrder,rescueEstMins:cand.estMins};
+   await saveOrder(env,record);
+   o.rescueState='done';o.replacementOrderId=record.id;o.replacementProviderOrder=sent.order;o.rescuedAt=now;
+   const inc=upsertIncident(o,'rescue',`El servicio lento fue cancelado y KraveAI reenvió la misma cantidad (${Number(o.quantity).toLocaleString('es-MX')}) al mismo link desde el servicio más rápido disponible, sin cobrar coins otra vez.`,'Reenvío rápido enviado automáticamente · KraveAI lo está siguiendo');
+   inc.status='resolved';inc.resolvedAt=now;inc.updatedAt=now;
+   for(const t of ['delay','stall','slow'])resolveIncident(o,t,'Resuelto por reenvío rápido automático.');
+   await notifyOrder(env,o,'rescue_sent','🚀 Pedido reenviado por el servicio más rápido',`${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity).toLocaleString('es-MX')} · el servicio lento se canceló y se reenvió al mismo link sin costo extra.`,'rescue-sent:'+o.id);
+   return true;
+  }catch{/* siguiente candidato más rápido */}
+ }
+ o.rescueState='failed';
+ upsertIncident(o,'rescue','El pedido lento se canceló, pero el reenvío rápido no fue aceptado. KraveAI regresa los coins automáticamente y Admin quedó avisado.','Reembolso automático en curso');
+ await notifyKrave(env,['admin'],'rescue_failed','🚨 Reenvío rápido no aceptado',`Pedido ${o.providerOrder||o.id} de @${o.username||''}: se canceló el servicio lento y ningún reemplazo rápido fue aceptado. Coins en reembolso automático.`,'rescue-failed:'+o.id);
+ return false;
+}
+async function maybeRescueOrder(env,o,now,ageMs,delivered,status){
+ if(!o.providerOrder||o.ownService||o.rescueState==='done'||o.rescueState==='failed')return;
+ if(/cancel|refund/.test(status)){
+  if(['cancel_requested','ready'].includes(o.rescueState||''))await sendRescueReplacement(env,o);
+  return;
+ }
+ if(!/pending|processing|in progress|progress/.test(status)||delivered>0)return;
+ const inc=(o.incidents||[]).find(i=>['delay','stall','slow'].includes(i.type)&&i.status!=='resolved'&&i.ticketId);
+ if(!inc)return;
+ const replyAt=Date.parse(inc.ticketReplyAt||0)||0,sentAt=Date.parse(inc.ticketSentAt||0)||0;
+ const speedFailed=(replyAt&&now-replyAt>2*3600000)||(sentAt&&now-sentAt>6*3600000);
+ if(ageMs<6*3600000||!speedFailed)return;
+ const attempts=Number(inc.ticketAttempts||1);
+ /* Speed otra vez antes de cancelar, salvo que ya sea demasiado tarde. */
+ if((ageMs<12*3600000&&attempts<2)||o.serviceCancel===false){
+  if(attempts>=3||now-(Date.parse(inc.lastSpeedRetryAt||0)||0)<4*3600000)return;
+  inc.ticketAttempts=attempts+1;inc.lastSpeedRetryAt=new Date(now).toISOString();
+  inc.ticketId=null;inc.ticketSentAt=null;inc.status='open';
+  inc.actionLabel=o.serviceCancel===false?'Este servicio no permite cancelar: KraveAI mete otro ticket de rapidez automáticamente':'Speed no funcionó: KraveAI mete otro ticket de rapidez automáticamente';
+  inc.updatedAt=new Date(now).toISOString();
+  await notifyKrave(env,['admin'],'ticket_pending','🎫 Otro ticket Speed Up automático',`Pedido ${o.providerOrder} sigue sin llegar tras Speed: intento ${inc.ticketAttempts} en cola automática.`,'ticket-retry:'+inc.id+':'+inc.ticketAttempts);
+  return;
+ }
+ if(now-(Date.parse(o.rescueCheckedAt||0)||0)<30*60000)return; /* no recalcular candidatos a cada ciclo */
+ o.rescueCheckedAt=new Date(now).toISOString();
+ if(o.rescueState==='cancel_requested'&&Number(o.rescueCancelAttempts||0)>=3){inc.ticketAttempts=attempts+1;inc.lastSpeedRetryAt=new Date(now).toISOString();inc.ticketId=null;inc.ticketSentAt=null;inc.status='open';inc.actionLabel='La cancelación sigue sin confirmarse: KraveAI mete otro ticket de rapidez automáticamente';o.rescueState='cancel_unconfirmed';return;}
+ const candidates=await rescueCandidates(env,o).catch(()=>[]);
+ const comments=await rescueComments(env,o).catch(()=>null);
+ if(!candidates.length||(o.type==='comments'&&!comments)){
+  await notifyKrave(env,['admin'],'rescue_blocked','⚠️ Pedido tardado sin reemplazo seguro',`Pedido ${o.providerOrder} de @${o.username||''} sigue sin llegar y no hay servicio rápido seguro para reenviar sin perder dinero${o.type==='comments'?' o no se pudo regenerar comentarios desde el link':''}. Sigue en Speed automático.`,'rescue-blocked:'+o.id+':'+new Date(now).toISOString().slice(0,10));
+  return;
+ }
+ o.rescuePlan={candidates,comments,preparedAt:new Date(now).toISOString()};
+ o.rescueState='cancel_requested';o.rescueRequestedAt=new Date(now).toISOString();o.rescueCancelAttempts=Number(o.rescueCancelAttempts||0)+1;
+ upsertIncident(o,'rescue',`Speed no funcionó y el pedido lleva ${Math.round(ageMs/60000)} minutos sin llegar. KraveAI cancela el servicio lento y reenvía la misma cantidad al mismo link desde el más rápido (estimado ~${candidates[0].estMins} min), sin cobrar coins otra vez.`,'Cancelando el servicio lento para reenviar rápido automáticamente');
+ try{
+  await provider(env,'cancel',{order:String(o.providerOrder)});
+ }catch(e){
+  o.rescueState='cancel_rejected';
+  inc.ticketAttempts=attempts+1;inc.lastSpeedRetryAt=new Date(now).toISOString();inc.ticketId=null;inc.ticketSentAt=null;inc.status='open';
+  inc.actionLabel='La cancelación no fue aceptada: KraveAI mete otro ticket de rapidez automáticamente';
+  await notifyKrave(env,['admin'],'rescue_cancel_rejected','⚠️ Cancelación no aceptada · otro Speed automático',`Pedido ${o.providerOrder} de @${o.username||''}: no se pudo cancelar (${brandText(e.message||'error')}); se encoló otro ticket de rapidez.`,'rescue-cancel-rejected:'+o.id+':'+inc.ticketAttempts);
+  return;
+ }
+ await notifyOrder(env,o,'rescue_cancel','🚀 KraveAI está resolviendo tu pedido tardado',`El servicio lento no respondió a Speed: lo cancelamos y reenviamos la misma cantidad al mismo link desde el servicio más rápido, sin costo extra.`,'rescue-cancel:'+o.id);
+ /* Si ya figura cancelado, reenviar en este mismo ciclo. */
+ try{const d=await provider(env,'status',{order:String(o.providerOrder)});const st=String(d.status||'').toLowerCase();
+  if(/cancel|refund/.test(st)){o.providerStatus=String(d.status);o.status=o.providerStatus;await sendRescueReplacement(env,o);}}catch{}
+}
+
 async function evaluateOrderIncidents(env,o,opts={}){
  if(!o?.providerOrder||o.ownService)return o;
  const now=Date.now(),ordered=Date.parse(o.orderedAt||o.createdAt||'')||now,ageMs=now-ordered;
@@ -777,13 +891,15 @@ async function evaluateOrderIncidents(env,o,opts={}){
  }
  if(/cancel|refund/.test(status)){
   const inc=upsertIncident(o,'cancelled','El pedido fue cancelado.',o.coinsRefunded?'Coins regresados automáticamente':'KraveAI está revisando el reembolso automático');
-  if(Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0))resolveIncident(o,'cancelled','Pedido cancelado y coins regresados automáticamente.');
+  if(o.rescueState==='done')resolveIncident(o,'cancelled','Pedido lento cancelado y reenviado rápido automáticamente.');
+  else if(Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0))resolveIncident(o,'cancelled','Pedido cancelado y coins regresados automáticamente.');
  }
  const dropped=o.dropDetectedAt&&Number(o.dropAmount||0)>0;
  if(dropped&&/completed|partial/.test(status)){
   const inc=upsertIncident(o,'drop',`Se detectó una caída de ${Number(o.dropAmount).toLocaleString('es-MX')}.`,'Reposición automática en revisión');
   await requestAutoRefill(env,o,inc,'drop',24*3600000);
  }
+ await maybeRescueOrder(env,o,now,ageMs,delivered,status).catch(()=>null);
  /* Reposición preventiva: en servicios con reposición, KraveAI pregunta
     automáticamente cada 24 h (hasta 45 días) si hubo caída. Si se acepta,
     nace la incidencia; si no hay caída, no se crea ruido al cliente. */
@@ -826,7 +942,7 @@ async function monitorIncidents(env,scopeUsername=null,limit=30){
   const st=String(o.providerStatus||o.status||'').toLowerCase(),last=Date.parse(o.lastMonitorAt||o.lastCheckedAt||0)||0;
   if((o.incidents||[]).some(i=>i.status!=='resolved'))return now-last>2*60000;
   if(/completed/.test(st))return o.serviceRefill!==false&&now-(Date.parse(o.lastRefillCheckAt||0)||0)>(age<7*86400000?6*3600000:age<30*86400000?12*3600000:24*3600000);
-  if(/cancel|refund/.test(st))return false;
+  if(/cancel|refund/.test(st))return ['cancel_requested','ready'].includes(o.rescueState||'')&&now-last>2*60000;
   return now-last>2*60000;
  }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
  if(!scopeUsername){try{const bal=await provider(env,'balance',{});const amount=Number(bal?.balance);if(Number.isFinite(amount)&&amount<25)await notifyKrave(env,['admin'],'balance_low',amount<10?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<10?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
@@ -851,7 +967,7 @@ async function markTicketSent(env,ticketId,providerOrders){
   if(!wanted.has(String(o.providerOrder||'')))continue;let changed=false;
   for(const inc of (o.incidents||[])){
    if(['delay','stall','slow'].includes(inc.type)&&inc.status!=='resolved'&&!inc.ticketId){
-    inc.ticketId=String(ticketId);inc.ticketSentAt=now;inc.status='in_progress';inc.updatedAt=now;
+    inc.ticketId=String(ticketId);inc.ticketSentAt=now;inc.ticketAttempts=Math.max(1,Number(inc.ticketAttempts||1));inc.status='in_progress';inc.updatedAt=now;
     inc.actionLabel='Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo';changed=true;marked++;
    }}
   if(changed){await saveOrder(env,o);await notifyOrder(env,o,'ticket_sent','🎫 Ticket de rapidez enviado automáticamente',`Ticket #${ticketId} · Pedido ${o.providerOrder} · KraveAI lo está siguiendo.`,'ticket-sent:'+ticketId+':'+o.providerOrder);}
@@ -2565,7 +2681,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         const fullMXN=orderAmountMXN(svc,sale.price,quantity);
         const amountMXN=comboFixedSmall?coinsToMXN(comboSmallCoins[svc.type]):comboHalf?Math.round(fullMXN/2*100)/100:fullMXN,amountCoins=comboFixedSmall?comboSmallCoins[svc.type]:mxnToCoins(amountMXN);
         if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*2)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
-        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length,commentsText:customLines.join('\n')}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
         let debit=null;
         if(!admin){
           /* ESTRICTO: saldo menor que el cargo = no se guarda pedido, no se

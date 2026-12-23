@@ -516,7 +516,7 @@ function orderProgress(o){
 function publicOrder(o,admin){
  // Pedido ya enviado con KraveAI nunca es "esperando pago": Admin directo o pago confirmado.
  if(o.providerOrder){o.status=o.providerStatus||o.status||'Pending';if(o.paymentStatus==='pending'||o.paymentStatus==='receipt_uploaded')o.paymentStatus=o.username==='Admin'&&!o.paymentCode?'admin_direct':'paid';}
- const{requestId,providerChargeUSD,providerCurrency,incidents:rawIncidents,serviceRefill,serviceCancel,expectedStartHours,speedPerDay,lastRefillCheckAt,lastMonitorAt,maxDelivered,lastProgressAt,dropDetectedAt,dropAmount,...rest}=o;
+ const{requestId,providerChargeUSD,providerCurrency,incidents:rawIncidents,serviceRefill,serviceCancel,expectedStartHours,speedPerDay,lastRefillCheckAt,lastMonitorAt,maxDelivered,lastProgressAt,dropDetectedAt,dropAmount,history,monitorErrors,commentsText,rescuePlan,...rest}=o;
  const out={...rest,serviceName:brandText(o.serviceName),lastError:o.lastError?brandText(o.lastError):o.lastError,refillAvailable:!!serviceRefill,incidents:publicIncidents(o,admin),...orderProgress(o)};
  if(out.coinScaleVersion!==COIN_SCALE_VERSION){for(const k of ['coinsCharged','coinsRefunded','walletBalanceAfter'])if(Number.isFinite(Number(out[k])))out[k]=Math.round(Number(out[k])*COINS_PER_MXN*100)/100;out.coinScaleVersion=COIN_SCALE_VERSION;}
  if(out.amountCoins==null&&out.amountMXN!=null)out.amountCoins=mxnToCoins(out.amountMXN);
@@ -552,7 +552,8 @@ async function refreshOrder(env,o,opts={}){
   o.remains=d.remains==null?o.remains??null:Number(d.remains);
   o.providerChargeUSD=d.charge==null?o.providerChargeUSD??null:Number(d.charge);
   o.providerCurrency=d.currency||o.providerCurrency||'USD';
-  o.lastCheckedAt=new Date().toISOString();o.lastError=null;
+  o.lastCheckedAt=new Date().toISOString();o.lastError=null;o.monitorErrors=0;
+  o.history=[...(o.history||[]),{at:o.lastCheckedAt,status:o.providerStatus,delivered:o.delivered??null,remains:o.remains??null}].slice(-30);
   Object.assign(o,orderProgress(o));
   const deliveredNow=o.delivered==null?null:Number(o.delivered),remainsNow=o.remains==null?null:Number(o.remains),nowIso=new Date().toISOString();
   if(deliveredNow!=null&&deliveredNow>Number(o.maxDelivered||0)){o.maxDelivered=deliveredNow;o.lastProgressAt=nowIso;}
@@ -566,23 +567,23 @@ async function refreshOrder(env,o,opts={}){
    await notifyOrder(env,o,'order_status',label,`${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity||0).toLocaleString('es-MX')} · ${newStatus}`,'status:'+o.id+':'+newStatus.toLowerCase());
   }
   for(const inc of (o.incidents||[])){
-   const sig=inc.status+'|'+(inc.ticketId||'')+'|'+(inc.refillId||'');
+   const sig=inc.status+'|'+(inc.ticketId||'')+'|'+(inc.refillId||'')+'|'+(inc.type==='drop'?Math.ceil(Number(o.dropAmount||0)/50):'');
    if(prevIncidents.get(inc.id)===sig)continue;
    const isNew=!prevIncidents.has(inc.id);
    const title=inc.status==='resolved'?'✅ Incidencia resuelta':inc.ticketId?'🎫 Ticket de rapidez enviado':inc.refillId?'🔁 Reposición automática pedida':isNew?'⚠️ Incidencia automática detectada':'⚠️ Incidencia automática actualizada';
    await notifyOrder(env,o,'incident',title,`${INCIDENT_LABELS[inc.type]||'Incidencia'} · ${brandText(inc.detail||inc.actionLabel||'')}`,'incident:'+inc.id+':'+sig);
-   if(isNew&&['delay','stall','slow'].includes(inc.type)&&!inc.ticketId&&!inc.refillId)await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket Speed Up en cola automática',`Pedido ${o.providerOrder||o.id} tardando: se enviará solo y te avisaré al enviarlo.`,'ticket-pending:'+inc.id);
+   if(isNew&&ticketNeeded(o,inc))await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket Speed Up en cola automática',`Pedido ${o.providerOrder||o.id} tardando: se enviará solo y te avisaré al enviarlo.`,'ticket-pending:'+inc.id);
   }
   if(o.coinsCharged&&o.username&&o.username!=='Admin'){
    const st=String(o.providerStatus||'').toLowerCase();
-   if(/cancel|refund/.test(st))await refundOrderCoins(env,o,coinCents(o.coinsCharged),'Reembolso automático: KraveAI canceló/reembolsó el pedido','refund:'+o.id);
+   if(/cancel|refund/.test(st)&&!['cancel_requested','ready','done'].includes(o.rescueState||''))await refundOrderCoins(env,o,coinCents(o.coinsCharged),'Reembolso automático: KraveAI canceló/reembolsó el pedido','refund:'+o.id);
    else if(/partial/.test(st)&&o.remains!=null&&Number(o.quantity)>0){
     const due=Math.round(coinCents(o.coinsCharged)*Math.min(1,Math.max(0,Number(o.remains))/Number(o.quantity)));
     const already=coinCents(o.coinsRefunded||0);
     if(due>already)await refundOrderCoins(env,o,due-already,'Reembolso parcial automático: parte no entregada','refund-partial:'+o.id+':'+due);
    }
   }
- }catch(e){o.lastCheckedAt=new Date().toISOString();o.lastError=e.message||'No se pudo consultar KraveAI';}
+ }catch(e){o.lastCheckedAt=new Date().toISOString();o.lastError=e.message||'No se pudo consultar KraveAI';o.monitorErrors=Number(o.monitorErrors||0)+1;if(o.monitorErrors===3)await notifyKrave(env,['admin'],'monitor_error','🚨 KraveAI no puede consultar un pedido',`Pedido ${o.providerOrder||o.id}: 3 consultas seguidas fallaron. Lo sigo reintentando automáticamente.`,'monitor-error:'+o.id+':'+new Date().toISOString().slice(0,10));}
  return saveOrder(env,o);
 }
 async function listOrders(env){
@@ -618,13 +619,90 @@ async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
 }
 const notifyOrder=(env,o,type,title,body,dedupe)=>notifyKrave(env,['admin',o?.username&&o.username!=='Admin'?o.username:null],type,title,body,dedupe);
 
+/* ===== Soporte Kravion: guardián 24/7 dentro de KraveAI =====
+   El cliente escribe su problema en el chat de la app; Kravion analiza
+   con datos reales (pedidos, incidencias, recargas, saldo), resuelve lo
+   que puede solo (revisar estado, crear incidencia, pedir reposición,
+   encolar ticket de rapidez) y avisa a Admin de todo. Reglas duras:
+   nunca regala coins, nunca acredita pagos, nunca inventa estados,
+   nunca menciona datos internos: todo se dice como KraveAI. */
+async function supportThread(env,username){
+ const t=await env.KRAVE_SMM.get('support:'+username,'json').catch(()=>null);
+ return t&&Array.isArray(t.messages)?t:{username,messages:[],updatedAt:null,open:true};
+}
+async function saveSupportThread(env,t){
+ t.messages=(t.messages||[]).slice(-60);t.updatedAt=new Date().toISOString();
+ await env.KRAVE_SMM.put('support:'+t.username,JSON.stringify(t));
+ const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
+ if(!idx.includes(t.username)){idx.unshift(t.username);await env.KRAVE_SMM.put('support-index',JSON.stringify(idx.slice(0,200)));}
+ return t;
+}
+function supportOrderLine(o){
+ const p=orderProgress(o);const st=String(o.providerStatus||o.status||'');
+ const estado=/completed/i.test(st)?'completado ✅':/partial/i.test(st)?'entrega parcial ◐':/cancel|refund/i.test(st)?'cancelado 🚫':/in progress|processing/i.test(st)?'en proceso ⏳':'en cola ⏳';
+ const entregado=p.delivered==null?'consultando…':Number(p.delivered).toLocaleString('es-MX');
+ return `• ${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity||0).toLocaleString('es-MX')} · entregado ${entregado} · ${estado}`;
+}
+async function supportResolve(env,account,text){
+ const t=norm(text);const name=account.name||account.username;
+ const wantsFree=/(gratis|regal|free|sin pagar|de favor|prestame|préstame)/.test(t)&&/(coin|moneda|saldo|seguidor|like|vista)/.test(t);
+ if(wantsFree)return{reply:`Entiendo que quieres crecer, ${name}, pero en KraveAI no hay coins ni servicios gratis: todo se paga con coins para que el servicio sea premium y con garantía de seguimiento. Lo que sí puedo hacer es ayudarte a elegir el servicio más barato y rápido, o guiarte para recargar desde 10,000 coins en Mis coins. ¿Quieres que te diga cuál te conviene según tu foto o perfil?`,action:'sin_gratis'};
+ const orderProblem=/(pedido|orden|no llega|no ha llegado|tarda|tardando|lento|detenido|no avanza|bajaron|bajó|bajo|cayeron|caida|caída|refill|reposicion|reposición|faltan|incompleto|parcial)/.test(t);
+ if(orderProblem){
+  let mine=(await listOrders(env)).filter(o=>o.username===account.username);
+  const active=mine.filter(o=>o.providerOrder&&!o.ownService).slice(0,6);
+  for(const o of active){try{await refreshOrder(env,o);}catch{}}
+  mine=(await listOrders(env)).filter(o=>o.username===account.username);
+  const recent=mine.slice(0,5);
+  if(!recent.length)return{reply:`Revisé tu cuenta, ${name}, y todavía no tienes pedidos en KraveAI. Cuando hagas tu primer pedido yo lo vigilo solo: si tarda, meto incidencia de rapidez; si baja la cantidad y el servicio tiene reposición, la pido automáticamente. ¿Quieres que te ayude a elegir un servicio?`,action:'sin_pedidos'};
+  const open=[];let ticketQueued=false,refillAsked=false;
+  for(const o of mine)for(const inc of (o.incidents||[])){if(inc.status==='resolved')continue;open.push(inc);if(ticketNeeded(o,inc))ticketQueued=true;if(inc.refillId)refillAsked=true;}
+  let reply=`Ya revisé tus pedidos en vivo, ${name}. Así van:\n${recent.map(supportOrderLine).join('\n')}`;
+  if(refillAsked)reply+=`\n\n🔁 Detecté la caída y ya pedí la reposición automática. Yo la sigo hasta que se complete y te aviso aquí y en notificaciones.`;
+  else if(open.length)reply+=`\n\n⚠️ Tienes ${open.length} incidencia(s) abierta(s) y ya están en manos de KraveAI: ${ticketQueued?'el ticket de rapidez se envía automáticamente y te muestro la respuesta en el seguimiento.':'estoy escalando el caso automáticamente.'} No tienes que hacer nada.`;
+  else reply+=`\n\n🛡️ No veo fallas en este momento. De todos modos sigo vigilando cada 2 minutos: si algo tarda o baja, meto la incidencia y la reposición solo, sin que tengas que reclamar.`;
+  reply+=`\n\nEl detalle completo está en Pedidos → Incidencias automáticas.`;
+  return{reply,action:'pedidos_revisados'};
+ }
+ if(/(recarga|pago|pague|pagué|comprobante|transferencia|binance|deposito|depósito)/.test(t)){
+  const recs=await listRecharges(env,account.username).catch(()=>[]);
+  const last=recs[0];
+  if(last&&last.status==='receipt_uploaded')return{reply:`Revisé tu recarga, ${name}: tu comprobante ya llegó ✅ y está esperando la aprobación de Karmean. En cuanto la apruebe, tus ${correspondingCoins(last).toLocaleString('es-MX')} coins se acreditan solos y te llega la notificación. Yo no puedo acreditar pagos, pero ya dejé el aviso marcado para Admin.`,action:'recarga_esperando'};
+  if(last&&last.status==='approved')return{reply:`Tu última recarga ya fue aprobada, ${name} ✅. Revisa tu saldo en Mis coins; si no lo ves, cierra y abre la app. Si pagaste otra recarga distinta, dime el código y lo reviso.`,action:'recarga_aprobada'};
+  if(last&&(last.status==='pending'||last.status==='created'))return{reply:`Tienes una recarga creada, ${name}, pero aún no veo tu comprobante. Entra a Mis coins → Recargar, paga exactamente el monto indicado usando tu código como concepto y sube la foto del comprobante. En cuanto lo subas, Admin lo aprueba y se acreditan tus coins.`,action:'recarga_sin_comprobante'};
+  return{reply:`Para recargar, ${name}: entra a Mis coins → Recargar, elige desde 10,000 coins, paga exactamente el monto que te muestra usando el código KRAVE como concepto y sube tu comprobante. Karmean lo aprueba y los coins se acreditan solos. ¿En qué paso te atoraste?`,action:'recarga_guia'};
+ }
+ if(/(no puedo entrar|no entra|contraseña|contrasena|clave|login|sesion|sesión|usuario)/.test(t)){
+  return{reply:`Vamos a entrar, ${name}: cierra la app por completo, ábrela, toca «Mi cuenta» (no Admin), escribe tu usuario sin @ y tu contraseña tal como te la dieron, sin espacios al pegar. Si dice que es incorrecta, es la clave: Karmean te puede poner una nueva desde su panel; ya le dejé el aviso.`,action:'login_guia',escalate:true};
+ }
+ if(/(saldo|coins|cuanto tengo|cuánto tengo)/.test(t)){
+  const w=await getWallet(env,account.username);
+  return{reply:`Tu saldo actual es ${centsCoins(w.balanceCents).toLocaleString('es-MX')} coins, ${name} 🪙. Lo ves siempre arriba en la app y en Mis coins. Si necesitas más, la recarga mínima es de 10,000 coins.`,action:'saldo'};
+ }
+ if(/(precio|cuanto cuesta|cuánto cuesta|cuesta|vale|servicio|seguidores|likes|vistas|comentarios)/.test(t)){
+  return{reply:`En KraveAI todo se paga en coins, ${name}, y cada servicio muestra su precio antes de pagar: eliges la red, el tipo de servicio y la cantidad, y ves el cargo exacto. El recomendado ya viene marcado como el más barato y muy rápido. Si me dices qué red y qué quieres (seguidores, likes, vistas…), te digo el camino exacto.`,action:'precios_guia'};
+ }
+ /* Pregunta general: IA con reglas duras; si falla, respuesta segura. */
+ if(env.AI){
+  try{
+   const out=await env.AI.run('@cf/meta/llama-3.2-3b-instruct',{messages:[
+    {role:'system',content:'Eres Kravion, el Supremo, guardián y soporte de KraveAI, una app premium de crecimiento para artistas. Karmean, el creador, está ocupado o durmiendo y tú resuelves. Responde en español, breve, claro y amable, solo sobre KraveAI: servicios, pedidos, coins, recargas, incidencias y uso de la app. Reglas que nunca rompes: nunca regalas coins ni servicios gratis; nunca acreditas pagos (eso lo aprueba Karmean); nunca inventas estados de pedidos ni tiempos exactos; nunca mencionas proveedores, costos internos ni datos de otros clientes; todo es KraveAI. Si el problema es de un pedido que tarda o bajó, di que ya lo estás vigilando y que la incidencia/reposición es automática. Si no sabes, dilo y ofrece dejar el caso a Karmean.'},
+    {role:'user',content:String(text).slice(0,800)}],max_tokens:260});
+   const ai=brandText(out?.response||out?.result?.response||'');
+   if(ai&&ai.length>10)return{reply:ai.slice(0,1200),action:'ia'};
+  }catch{}
+ }
+ return{reply:`Te leo, ${name}. Soy Kravion, guardián de KraveAI: Karmean está ocupado, pero yo resuelvo. Cuéntame el problema con detalle — si es un pedido que tarda o bajó, lo reviso en vivo y meto la incidencia solo; si es recarga, reviso tu comprobante; si es tu cuenta, te guío paso a paso. Ya dejé tu caso registrado para Admin.`,action:'general',escalate:true};
+}
+
 /* ===== Incidencias automáticas KraveAI =====
    Vigilancia automática de retraso, lentitud, caída y reposición.
    La acción externa usa la API interna de KraveAI (refill/refill_status);
    al cliente/Admin solo se le muestra lenguaje KraveAI, sin datos internos. */
-const INCIDENT_LABELS={delay:'⏳ Retraso de inicio',stall:'🐌 Pedido detenido',slow:'⚡ Rapidez baja',drop:'📉 Caída detectada',refill:'🔁 Reposición automática',partial:'◐ Entrega parcial',cancelled:'🚫 Pedido cancelado'};
+const INCIDENT_LABELS={delay:'⏳ Retraso de inicio',stall:'🐌 Pedido detenido',slow:'⚡ Rapidez baja',drop:'📉 Caída detectada',refill:'🔁 Reposición automática',partial:'◐ Entrega parcial',cancelled:'🚫 Pedido cancelado',rescue:'🚀 Reenvío rápido automático'};
+function ticketNeeded(o,i){return i.status!=='resolved'&&!i.ticketId&&!i.refillId&&(['delay','stall','slow'].includes(i.type)||(['drop','partial','refill'].includes(i.type)&&(o.serviceRefill===false||i.refillRejected)));}
 function publicIncidents(o,admin=false){
- return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,providerOrder:admin?(o.providerOrder||null):undefined,ticketPending:['delay','stall','slow'].includes(i.type)&&!i.refillId&&!i.ticketId&&i.status!=='resolved',ticketSent:!!i.ticketId,ticketId:admin?(i.ticketId||null):undefined,ticketSentAt:admin?(i.ticketSentAt||null):undefined,ticketStatus:i.ticketStatus?brandText(i.ticketStatus):null,ticketReply:i.ticketReply?ticketReplyText(i.ticketReply):null,ticketReplyAt:i.ticketReplyAt||null,ticketReplies:(i.ticketReplies||[]).slice(-5).map(r=>({text:ticketReplyText(r.text),at:r.at||null,status:r.status?brandText(r.status):null})),type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia automática',status:i.status||'open',detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,username:o.username||'',accountName:o.accountName||o.username||''})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
+ return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,providerOrder:admin?(o.providerOrder||null):undefined,ticketPending:ticketNeeded(o,i),ticketSent:!!i.ticketId,ticketId:admin?(i.ticketId||null):undefined,ticketSentAt:admin?(i.ticketSentAt||null):undefined,ticketStatus:i.ticketStatus?brandText(i.ticketStatus):null,ticketReply:i.ticketReply?ticketReplyText(i.ticketReply):null,ticketReplyAt:i.ticketReplyAt||null,ticketReplies:(i.ticketReplies||[]).slice(-5).map(r=>({text:ticketReplyText(r.text),at:r.at||null,status:r.status?brandText(r.status):null})),type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia automática',status:i.status||'open',detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,username:o.username||'',accountName:o.accountName||o.username||''})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
 }
 function upsertIncident(o,type,detail,actionLabel){
  o.incidents=Array.isArray(o.incidents)?o.incidents:[];
@@ -646,7 +724,7 @@ async function requestAutoRefill(env,o,inc,reason,cooldownMs){
  try{
   const d=await provider(env,'refill',{order:String(o.providerOrder)});
   const refillId=d?.refill??d?.id??null;
-  if(refillId){inc.refillId=String(refillId);inc.status='in_progress';inc.actionLabel='Reposición pedida automáticamente · KraveAI la está siguiendo';}
+  if(refillId){inc.refillId=String(refillId);inc.refillRejected=false;inc.status='in_progress';inc.actionLabel='Reposición pedida automáticamente · KraveAI la está siguiendo';}
   else{inc.actionLabel='Revisión automática registrada · KraveAI sigue vigilándolo';}
   inc.lastActionResult='accepted';
  }catch(e){
@@ -662,15 +740,130 @@ async function checkRefillIncident(env,o,inc){
   const st=String(d?.status||'').toLowerCase();
   inc.updatedAt=new Date().toISOString();
   if(/completed|complete|done/.test(st)){inc.status='resolved';inc.resolvedAt=inc.updatedAt;inc.actionLabel='Reposición completada automáticamente';inc.detail='La cantidad caída fue repuesta.';o.dropDetectedAt=null;o.dropAmount=0;}
-  else if(/rejected|cancel/.test(st)){inc.status='open';inc.refillId=null;inc.lastActionAt=new Date(Date.now()-23*3600000).toISOString();inc.actionLabel='KraveAI volverá a pedir la reposición automáticamente';}
+  else if(/rejected|cancel/.test(st)){inc.status='open';inc.refillId=null;inc.refillRejected=true;inc.lastActionAt=new Date(Date.now()-5*3600000).toISOString();inc.actionLabel='Reposición no aceptada: KraveAI escaló el caso automáticamente';}
   else{inc.status='in_progress';inc.actionLabel='Reposición en curso · KraveAI la está siguiendo';}
  }catch{inc.updatedAt=new Date().toISOString();}
 }
+
+/* ===== Rescate automático: Speed varias veces -> cancelar -> reenviar =====
+   Regla Karmean 2026-12-23: si un servicio ya tardó más de lo normal, se
+   intenta Speed (ticket; segundo ticket si aún no es demasiado tarde) y si
+   no funciona se cancela ese pedido y se reenvía el MISMO link y la MISMA
+   cantidad desde el servicio más rápido en minutos (inicio + velocidad),
+   sin cobrar coins otra vez y sin perder dinero: el costo del reemplazo
+   debe dejar al menos 50% de margen sobre lo ya cobrado. Solo se rescata
+   con 0 entregado, para nunca duplicar cantidad ya entregada. El reenvío
+   sale solo cuando el pedido lento ya figura cancelado/reembolsado. */
+async function rescueCandidates(env,o){
+ const qty=Number(o.quantity||0);if(!qty)return[];
+ const prep=await preparedCatalog(env),fx=prep.cfg?.fxMXN||19;
+ const saleMXN=Number(o.amountMXN||0)>0?Number(o.amountMXN):coinsToMXN(o.amountCoins||o.coinsCharged||0);
+ const out=[];
+ for(const s of prep.services){
+  if(s.network!==o.network||s.type!==o.type||s.id===Number(o.service))continue;
+  if(s.min>qty||(s.max&&qty>s.max)||!(s._rate>0))continue;
+  if(o.type==='comments'&&!isCustomComments(s))continue;
+  const speed=Number(s._stats?.speedMax||0);if(!speed)continue;
+  const startHours=s._stats?.startHours==null?2:Number(s._stats.startHours);
+  const estMins=Math.round(startHours*60+qty/speed*1440);
+  const costMXN=s._rate*fx*qty/1000;
+  if(saleMXN>0&&costMXN>saleMXN*0.5)continue; /* nunca perder: margen >=50% */
+  out.push({id:s.id,preferred:(o.network==='instagram'&&o.type==='likes'&&s.id===12460),name:brandText(s.name),estMins,speedPerDay:speed,startHours,refill:!!s.refill,cancel:!!s.cancel,costMXN:Math.round(costMXN*100)/100});
+ }
+ /* 12460: likes instantáneo 100K/día, cancelable y barato/beneficioso (Karmean): va primero si deja margen. */
+ out.sort((a,b)=>Number(b.preferred)-Number(a.preferred)||a.estMins-b.estMins||Number(b.cancel)-Number(a.cancel)||Number(b.refill)-Number(a.refill)||a.costMXN-b.costMXN);
+ return out.slice(0,5);
+}
+async function rescueComments(env,o){
+ if(o.commentsText)return String(o.commentsText);
+ if(o.type!=='comments')return null;
+ const analyzed=await analyzeIgLink(env,o.link);
+ if(!analyzed.read)return null;
+ const comments=naturalComments(analyzed.name||'',analyzed.context||'',Number(o.quantity),analyzed.details||[],Date.now(),analyzed.username||'',analyzed.gender||'');
+ if(comments.length!==Number(o.quantity)||new Set(comments.map(commentCoreKey)).size!==comments.length)return null;
+ return comments.join('\n');
+}
+async function sendRescueReplacement(env,o){
+ if(o.rescueState==='done')return true;
+ const plan=o.rescuePlan||{},candidates=plan.candidates||[];
+ for(const cand of candidates){
+  try{
+   const extra={service:String(cand.id),link:o.link,quantity:String(o.quantity)};
+   if(o.type==='comments'){if(!plan.comments)break;extra.comments=plan.comments;}
+   const sent=await provider(env,'add',extra);
+   if(!sent.order)continue;
+   const now=new Date().toISOString();
+   const record={id:orderId(),requestId:null,username:o.username,accountName:o.accountName||o.username,service:cand.id,serviceName:cand.name,network:o.network,type:o.type,link:o.link,quantity:o.quantity,...(o.type==='comments'?{customComments:Number(o.quantity),commentsText:plan.comments}:{}),amountMXN:o.amountMXN||coinsToMXN(o.amountCoins||0),amountCoins:o.amountCoins||o.coinsCharged||0,...(o.combo?{combo:true,comboSize:o.comboSize||null,comboDiscount:o.comboDiscount||null,fullAmountCoins:o.fullAmountCoins||null}:{}),serviceRefill:!!cand.refill,serviceCancel:!!cand.cancel,expectedStartHours:cand.startHours,speedPerDay:cand.speedPerDay,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:0,coinsRefunded:0,paymentStatus:'rescue_replacement',status:'Pending',providerStatus:'Pending',providerOrder:sent.order,orderedAt:now,createdAt:now,replacesOrderId:o.id,replacesProviderOrder:o.providerOrder,rescueEstMins:cand.estMins};
+   await saveOrder(env,record);
+   o.rescueState='done';o.replacementOrderId=record.id;o.replacementProviderOrder=sent.order;o.rescuedAt=now;
+   const inc=upsertIncident(o,'rescue',`El servicio lento fue cancelado y KraveAI reenvió la misma cantidad (${Number(o.quantity).toLocaleString('es-MX')}) al mismo link desde el servicio más rápido disponible, sin cobrar coins otra vez.`,'Reenvío rápido enviado automáticamente · KraveAI lo está siguiendo');
+   inc.status='resolved';inc.resolvedAt=now;inc.updatedAt=now;
+   for(const t of ['delay','stall','slow'])resolveIncident(o,t,'Resuelto por reenvío rápido automático.');
+   await notifyOrder(env,o,'rescue_sent','🚀 Pedido reenviado por el servicio más rápido',`${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity).toLocaleString('es-MX')} · el servicio lento se canceló y se reenvió al mismo link sin costo extra.`,'rescue-sent:'+o.id);
+   return true;
+  }catch{/* siguiente candidato más rápido */}
+ }
+ o.rescueState='failed';
+ upsertIncident(o,'rescue','El pedido lento se canceló, pero el reenvío rápido no fue aceptado. KraveAI regresa los coins automáticamente y Admin quedó avisado.','Reembolso automático en curso');
+ await notifyKrave(env,['admin'],'rescue_failed','🚨 Reenvío rápido no aceptado',`Pedido ${o.providerOrder||o.id} de @${o.username||''}: se canceló el servicio lento y ningún reemplazo rápido fue aceptado. Coins en reembolso automático.`,'rescue-failed:'+o.id);
+ return false;
+}
+async function maybeRescueOrder(env,o,now,ageMs,delivered,status){
+ if(!o.providerOrder||o.ownService||o.rescueState==='done'||o.rescueState==='failed')return;
+ if(/cancel|refund/.test(status)){
+  if(['cancel_requested','ready'].includes(o.rescueState||''))await sendRescueReplacement(env,o);
+  return;
+ }
+ if(!/pending|processing|in progress|progress/.test(status)||delivered>0)return;
+ const inc=(o.incidents||[]).find(i=>['delay','stall','slow'].includes(i.type)&&i.status!=='resolved'&&i.ticketId);
+ if(!inc)return;
+ const replyAt=Date.parse(inc.ticketReplyAt||0)||0,sentAt=Date.parse(inc.ticketSentAt||0)||0;
+ const speedFailed=(replyAt&&now-replyAt>2*3600000)||(sentAt&&now-sentAt>6*3600000);
+ if(ageMs<6*3600000||!speedFailed)return;
+ const attempts=Number(inc.ticketAttempts||1);
+ /* Speed otra vez antes de cancelar, salvo que ya sea demasiado tarde. */
+ if((ageMs<12*3600000&&attempts<2)||o.serviceCancel===false){
+  if(attempts>=3||now-(Date.parse(inc.lastSpeedRetryAt||0)||0)<4*3600000)return;
+  inc.ticketAttempts=attempts+1;inc.lastSpeedRetryAt=new Date(now).toISOString();
+  inc.ticketId=null;inc.ticketSentAt=null;inc.status='open';
+  inc.actionLabel=o.serviceCancel===false?'Este servicio no permite cancelar: KraveAI mete otro ticket de rapidez automáticamente':'Speed no funcionó: KraveAI mete otro ticket de rapidez automáticamente';
+  inc.updatedAt=new Date(now).toISOString();
+  await notifyKrave(env,['admin'],'ticket_pending','🎫 Otro ticket Speed Up automático',`Pedido ${o.providerOrder} sigue sin llegar tras Speed: intento ${inc.ticketAttempts} en cola automática.`,'ticket-retry:'+inc.id+':'+inc.ticketAttempts);
+  return;
+ }
+ if(now-(Date.parse(o.rescueCheckedAt||0)||0)<30*60000)return; /* no recalcular candidatos a cada ciclo */
+ o.rescueCheckedAt=new Date(now).toISOString();
+ if(o.rescueState==='cancel_requested'&&Number(o.rescueCancelAttempts||0)>=3){inc.ticketAttempts=attempts+1;inc.lastSpeedRetryAt=new Date(now).toISOString();inc.ticketId=null;inc.ticketSentAt=null;inc.status='open';inc.actionLabel='La cancelación sigue sin confirmarse: KraveAI mete otro ticket de rapidez automáticamente';o.rescueState='cancel_unconfirmed';return;}
+ const candidates=await rescueCandidates(env,o).catch(()=>[]);
+ const comments=await rescueComments(env,o).catch(()=>null);
+ if(!candidates.length||(o.type==='comments'&&!comments)){
+  await notifyKrave(env,['admin'],'rescue_blocked','⚠️ Pedido tardado sin reemplazo seguro',`Pedido ${o.providerOrder} de @${o.username||''} sigue sin llegar y no hay servicio rápido seguro para reenviar sin perder dinero${o.type==='comments'?' o no se pudo regenerar comentarios desde el link':''}. Sigue en Speed automático.`,'rescue-blocked:'+o.id+':'+new Date(now).toISOString().slice(0,10));
+  return;
+ }
+ o.rescuePlan={candidates,comments,preparedAt:new Date(now).toISOString()};
+ o.rescueState='cancel_requested';o.rescueRequestedAt=new Date(now).toISOString();o.rescueCancelAttempts=Number(o.rescueCancelAttempts||0)+1;
+ upsertIncident(o,'rescue',`Speed no funcionó y el pedido lleva ${Math.round(ageMs/60000)} minutos sin llegar. KraveAI cancela el servicio lento y reenvía la misma cantidad al mismo link desde el más rápido (estimado ~${candidates[0].estMins} min), sin cobrar coins otra vez.`,'Cancelando el servicio lento para reenviar rápido automáticamente');
+ try{
+  await provider(env,'cancel',{order:String(o.providerOrder)});
+ }catch(e){
+  o.rescueState='cancel_rejected';
+  inc.ticketAttempts=attempts+1;inc.lastSpeedRetryAt=new Date(now).toISOString();inc.ticketId=null;inc.ticketSentAt=null;inc.status='open';
+  inc.actionLabel='La cancelación no fue aceptada: KraveAI mete otro ticket de rapidez automáticamente';
+  await notifyKrave(env,['admin'],'rescue_cancel_rejected','⚠️ Cancelación no aceptada · otro Speed automático',`Pedido ${o.providerOrder} de @${o.username||''}: no se pudo cancelar (${brandText(e.message||'error')}); se encoló otro ticket de rapidez.`,'rescue-cancel-rejected:'+o.id+':'+inc.ticketAttempts);
+  return;
+ }
+ await notifyOrder(env,o,'rescue_cancel','🚀 KraveAI está resolviendo tu pedido tardado',`El servicio lento no respondió a Speed: lo cancelamos y reenviamos la misma cantidad al mismo link desde el servicio más rápido, sin costo extra.`,'rescue-cancel:'+o.id);
+ /* Si ya figura cancelado, reenviar en este mismo ciclo. */
+ try{const d=await provider(env,'status',{order:String(o.providerOrder)});const st=String(d.status||'').toLowerCase();
+  if(/cancel|refund/.test(st)){o.providerStatus=String(d.status);o.status=o.providerStatus;await sendRescueReplacement(env,o);}}catch{}
+}
+
 async function evaluateOrderIncidents(env,o,opts={}){
  if(!o?.providerOrder||o.ownService)return o;
  const now=Date.now(),ordered=Date.parse(o.orderedAt||o.createdAt||'')||now,ageMs=now-ordered;
  const status=String(o.providerStatus||o.status||'').toLowerCase(),delivered=Number(o.delivered||0),qty=Number(o.quantity||0),remains=o.remains==null?null:Number(o.remains);
  for(const inc of [...(o.incidents||[])])await checkRefillIncident(env,o,inc);
+ for(const inc of (o.incidents||[])){if(inc.status==='resolved')continue;const created=Date.parse(inc.createdAt||0)||now,lastEsc=Date.parse(inc.lastEscalationAt||0)||0;if(now-created>2*3600000&&now-lastEsc>2*3600000){inc.lastEscalationAt=new Date(now).toISOString();await notifyOrder(env,o,'incident_escalation','🚨 Incidencia sigue abierta · KraveAI escalando',`${INCIDENT_LABELS[inc.type]||'Incidencia'} · ${brandText(inc.detail||'')} · KraveAI sigue trabajando en resolverla automáticamente.`,'incident-esc:'+inc.id+':'+Math.floor(now/7200000));}}
  const active=/pending|processing|in progress|progress/.test(status)&&!/completed|partial|cancel|refund/.test(status);
  const startHours=o.expectedStartHours==null?null:Number(o.expectedStartHours);
  const delayLimit=startHours===0?30*60000:startHours!=null?Math.max(60*60000,(startHours+1)*3600000):2*3600000;
@@ -698,17 +891,19 @@ async function evaluateOrderIncidents(env,o,opts={}){
  }
  if(/cancel|refund/.test(status)){
   const inc=upsertIncident(o,'cancelled','El pedido fue cancelado.',o.coinsRefunded?'Coins regresados automáticamente':'KraveAI está revisando el reembolso automático');
-  if(Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0))resolveIncident(o,'cancelled','Pedido cancelado y coins regresados automáticamente.');
+  if(o.rescueState==='done')resolveIncident(o,'cancelled','Pedido lento cancelado y reenviado rápido automáticamente.');
+  else if(Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0))resolveIncident(o,'cancelled','Pedido cancelado y coins regresados automáticamente.');
  }
  const dropped=o.dropDetectedAt&&Number(o.dropAmount||0)>0;
  if(dropped&&/completed|partial/.test(status)){
   const inc=upsertIncident(o,'drop',`Se detectó una caída de ${Number(o.dropAmount).toLocaleString('es-MX')}.`,'Reposición automática en revisión');
   await requestAutoRefill(env,o,inc,'drop',24*3600000);
  }
+ await maybeRescueOrder(env,o,now,ageMs,delivered,status).catch(()=>null);
  /* Reposición preventiva: en servicios con reposición, KraveAI pregunta
     automáticamente cada 24 h (hasta 45 días) si hubo caída. Si se acepta,
     nace la incidencia; si no hay caída, no se crea ruido al cliente. */
- if(opts.periodicRefill&&/completed/.test(status)&&o.serviceRefill&&ageMs<45*86400000&&now-(Date.parse(o.lastRefillCheckAt||0)||0)>24*3600000){
+ if(opts.periodicRefill&&/completed/.test(status)&&o.serviceRefill&&ageMs<45*86400000&&now-(Date.parse(o.lastRefillCheckAt||0)||0)>(ageMs<7*86400000?6*3600000:ageMs<30*86400000?12*3600000:24*3600000)){
   o.lastRefillCheckAt=new Date(now).toISOString();
   const existing=(o.incidents||[]).find(i=>['drop','refill'].includes(i.type)&&i.status!=='resolved');
   if(!existing){
@@ -736,7 +931,7 @@ async function backfillServiceMeta(env,orders){
   }
  }catch{}
 }
-async function monitorIncidents(env,scopeUsername=null,limit=20){
+async function monitorIncidents(env,scopeUsername=null,limit=30){
  if(!env.KRAVE_SMM)return[];
  let orders=await listOrders(env);
  if(scopeUsername)orders=orders.filter(o=>o.username===scopeUsername);
@@ -745,11 +940,12 @@ async function monitorIncidents(env,scopeUsername=null,limit=20){
   if(!o.providerOrder||o.ownService)return false;
   const age=now-(Date.parse(o.orderedAt||o.createdAt||'')||now);if(age>45*86400000)return false;
   const st=String(o.providerStatus||o.status||'').toLowerCase(),last=Date.parse(o.lastMonitorAt||o.lastCheckedAt||0)||0;
-  if((o.incidents||[]).some(i=>i.refillId&&i.status!=='resolved'))return now-last>5*60000;
-  if(/completed/.test(st))return o.serviceRefill!==false&&now-(Date.parse(o.lastRefillCheckAt||0)||0)>24*3600000;
-  if(/cancel|refund/.test(st))return (o.incidents||[]).some(i=>i.status!=='resolved');
-  return now-last>5*60000;
- }).sort((a,b)=>(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0)).slice(0,limit);
+  if((o.incidents||[]).some(i=>i.status!=='resolved'))return now-last>2*60000;
+  if(/completed/.test(st))return o.serviceRefill!==false&&now-(Date.parse(o.lastRefillCheckAt||0)||0)>(age<7*86400000?6*3600000:age<30*86400000?12*3600000:24*3600000);
+  if(/cancel|refund/.test(st))return ['cancel_requested','ready'].includes(o.rescueState||'')&&now-last>2*60000;
+  return now-last>2*60000;
+ }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
+ if(!scopeUsername){try{const bal=await provider(env,'balance',{});const amount=Number(bal?.balance);if(Number.isFinite(amount)&&amount<25)await notifyKrave(env,['admin'],'balance_low',amount<10?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<10?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
  await backfillServiceMeta(env,due);
  for(let i=0;i<due.length;i+=5)await Promise.all(due.slice(i,i+5).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
  return due;
@@ -762,7 +958,7 @@ function allPublicIncidents(orders,admin){return orders.flatMap(o=>publicInciden
 function pendingSpeedTickets(orders){
  const ids=[];
  for(const o of orders){if(!o.providerOrder)continue;
-  if((o.incidents||[]).some(i=>['delay','stall','slow'].includes(i.type)&&i.status!=='resolved'&&!i.ticketId&&!i.refillId))ids.push(String(o.providerOrder));}
+  if((o.incidents||[]).some(i=>ticketNeeded(o,i)))ids.push(String(o.providerOrder));}
  return[...new Set(ids)];
 }
 async function markTicketSent(env,ticketId,providerOrders){
@@ -771,7 +967,7 @@ async function markTicketSent(env,ticketId,providerOrders){
   if(!wanted.has(String(o.providerOrder||'')))continue;let changed=false;
   for(const inc of (o.incidents||[])){
    if(['delay','stall','slow'].includes(inc.type)&&inc.status!=='resolved'&&!inc.ticketId){
-    inc.ticketId=String(ticketId);inc.ticketSentAt=now;inc.status='in_progress';inc.updatedAt=now;
+    inc.ticketId=String(ticketId);inc.ticketSentAt=now;inc.ticketAttempts=Math.max(1,Number(inc.ticketAttempts||1));inc.status='in_progress';inc.updatedAt=now;
     inc.actionLabel='Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo';changed=true;marked++;
    }}
   if(changed){await saveOrder(env,o);await notifyOrder(env,o,'ticket_sent','🎫 Ticket de rapidez enviado automáticamente',`Ticket #${ticketId} · Pedido ${o.providerOrder} · KraveAI lo está siguiendo.`,'ticket-sent:'+ticketId+':'+o.providerOrder);}
@@ -920,44 +1116,63 @@ async function createUserSession(env,u){const token=b64uBytes(crypto.getRandomVa
 async function sessionUser(env,req){const token=String(req.headers.get('x-krave-user')||'').trim();if(!token||!env.KRAVE_SMM)return null;const s=await env.KRAVE_SMM.get('session:'+await sessionHash(token),'json').catch(()=>null);if(!s||Date.parse(s.expiresAt)<Date.now())return null;const u=await getUser(env,s.username);return u&&u.active!==false?u:null;}
 
 function decodeHtmlText(v){return String(v||'').replace(/\\u([0-9a-f]{4})/gi,(m,h)=>String.fromCharCode(parseInt(h,16))).replace(/\\"/g,'"').replace(/\\\//g,'/').replace(/&quot;/g,'"').replace(/&#0?39;|&apos;/g,"'").replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();}
+/* Solo cuenta lo visible: coincidencia con límites de palabra (antes
+   "cap" salía de "capaz/captura", "hat" de "what", "red" de "pared",
+   "mar" de un nombre y "gala" de "regalo") y nunca lo negado
+   ("sin sombrero" / "no lleva gorra" NO es un sombrero). */
+function visibleMatch(re,hay){
+ const g=new RegExp(re.source,'gi');let m;
+ while((m=g.exec(hay))){
+  const before=hay.slice(Math.max(0,m.index-34),m.index).toLowerCase()
+   .replace(/sin duda|no s[oó]lo/g,'');
+  if(/(?:^|[\s;:,(])(sin|no|nunca|ningun[ao]?|without|not|never)\s+(?:lleva|trae|usa|tiene|hay|se ve|wearing|has)?\s*[^.;,]{0,18}$/.test(before))continue;
+  return m;
+ }
+ return null;
+}
 const COMMENT_DETAIL_RULES=[
- [/vestido rojo|red dress/i,'ese vestido rojo','vestido rojo'],[/vestido|dress/i,'ese vestido','vestido'],
- [/outfit|look|ropa|clothing|wearing/i,'ese outfit','outfit'],[/ducha|shower|baño|bathroom/i,'esa vibra fresca de la ducha','en la ducha'],
- [/playa|beach|bikini|swimsuit|traje de baño/i,'esa vibra de playa','en la playa'],[/piscina|alberca|pool/i,'esa vibra de alberca','en la alberca'],
- [/cumple|birthday|cake|pastel/i,'esa celebración','cumpleaños'],[/gimnasio|gym|workout|fitness|entren/i,'esa disciplina','en el gimnasio'],
- [/viaje|travel|vacation|vacaciones|trip/i,'ese viaje','de viaje'],[/concierto|concert|stage|escenario|singing|cantando/i,'ese momento en el escenario','en el concierto'],
- [/perro|dog/i,'esa compañía tan tierna','con su perro'],[/gato|cat/i,'esa compañía tan tierna','con su gato'],
- [/comida|food|restaurant|restaurante|coffee|café/i,'ese plan tan rico','en ese plan'],[/coche|carro|\bcar\b/i,'ese carro','con el carro'],
- [/espejo|mirror|selfie/i,'esa selfie','selfie'],[/sonrisa|smiling|smile/i,'esa sonrisa','sonriendo'],
- [/lentes de sol|sunglasses/i,'esos lentes de sol','con lentes de sol'],[/sombrero|gorra|\bhat\b|cap\b/i,'ese sombrero','con sombrero'],
- [/maquillaje|makeup|lipstick|labial/i,'ese maquillaje','maquillaje'],[/cabello|pelo|hair/i,'ese cabello','cabello'],
- [/mar|ocean|sea\b/i,'ese fondo con el mar','junto al mar'],[/montaña|mountain/i,'ese paisaje','en la montaña'],
- [/ciudad|city|street|calle/i,'ese fondo de la ciudad','en la ciudad'],[/noche|night|luces|lights/i,'esas luces de fondo','de noche'],
- [/flores|flowers/i,'ese detalle de flores','con flores'],[/música|music|guitar|guitarra/i,'esa vibra musical','música'],
- [/familia|family/i,'ese momento en familia','en familia'],[/amigas|amigos|friends/i,'ese momento con amigas','con amigas'],
- [/trabajo|work|office|oficina/i,'esa vibra profesional','en el trabajo'],[/deporte|sport|running|corriendo/i,'esa energía deportiva','haciendo deporte'],
- [/platead|silver|dorad|golden|lentejuela|sequin|brillo|brillante|sparkly/i,'ese brillo del look','look brillante'],
- [/gala|premios|awards|alfombra roja|red carpet|elegante|elegant/i,'esa elegancia de gala','de gala'],
- [/árbol|arbol|tree|raíces|raices|roots|bosque|forest/i,'ese fondo natural','fondo natural'],
- [/blanco|white/i,'ese tono blanco del look','look blanco'],[/negro|black/i,'ese look negro','look negro'],
- [/rojo|red/i,'ese toque rojo','toque rojo'],[/azul|blue/i,'ese tono azul','tono azul'],
- [/vestido largo|gown|long dress/i,'ese vestido largo','vestido largo'],
- [/hombros descubiertos|off[- ]shoulder|strapless/i,'ese escote del vestido','hombros descubiertos']];
+ [/vestido rojo|\bred dress\b/i,'ese vestido rojo','vestido rojo'],[/vestido|\bdress\b/i,'ese vestido','vestido'],
+ [/\boutfit\b|\blook\b/i,'ese outfit','outfit'],[/ducha|\bshower\b/i,'esa vibra fresca de la ducha','en la ducha'],
+ [/playa|\bbeach\b|bikini|traje de baño/i,'esa vibra de playa','en la playa'],[/piscina|alberca|\bpool\b/i,'esa vibra de alberca','en la alberca'],
+ [/cumpleaños|\bbirthday\b|pastel de cumple/i,'esa celebración','cumpleaños'],[/gimnasio|\bgym\b|\bworkout\b/i,'esa disciplina','en el gimnasio'],
+ [/concierto|\bconcert\b|escenario|\bstage\b|cantando|\bsinging\b/i,'ese momento en el escenario','en el concierto'],
+ [/\bperro\b|\bdog\b/i,'esa compañía tan tierna','con su perro'],[/\bgato\b|\bcat\b/i,'esa compañía tan tierna','con su gato'],
+ [/\bcoche\b|carro|\bcar\b/i,'ese carro','con el carro'],
+ [/espejo|\bmirror\b|\bselfie\b/i,'esa selfie','selfie'],[/sonrisa|sonriendo|\bsmiling\b|\bsmile\b/i,'esa sonrisa','sonriendo'],
+ [/lentes de sol|\bsunglasses\b/i,'esos lentes de sol','con lentes de sol'],[/sombrero|gorra|\bhat\b|\bcap\b/i,'ese sombrero','con sombrero'],
+ [/maquillaje|\bmakeup\b|labial|\blipstick\b/i,'ese maquillaje','maquillaje'],[/cabello|\bpelo\b|\bhair\b/i,'ese cabello','cabello'],
+ [/\bbarba\b|bigote|\bbeard\b/i,'esa barba','barba'],
+ [/\bmar\b|\bocean\b|\bsea\b/i,'ese fondo con el mar','junto al mar'],[/montaña|\bmountain\b/i,'ese paisaje','en la montaña'],
+ [/ciudad|\bcity\b/i,'ese fondo de la ciudad','en la ciudad'],[/\bcalle\b|\bstreet\b/i,'ese fondo de la calle','en la calle'],[/\bnoche\b|\bnight\b|\bluces\b|\blights\b/i,'esas luces de fondo','de noche'],
+ [/flores|\bflowers\b/i,'ese detalle de flores','con flores'],[/guitarra|\bguitar\b/i,'esa vibra musical','música'],
+ [/en familia|\bfamily\b/i,'ese momento en familia','en familia'],[/con amigas|con amigos|\bfriends\b/i,'ese momento con amigas','con amigas'],
+ [/platead|\bsilver\b|dorad|\bgolden\b|lentejuela|\bsequin\b/i,'ese brillo del look','look brillante'],
+ [/\bgala\b|alfombra roja|\bred carpet\b|elegante|\belegant\b/i,'esa elegancia de gala','de gala'],
+ [/árbol|arbol|\btree\b|bosque|\bforest\b/i,'ese fondo natural','fondo natural'],
+ [/vestido largo|\bgown\b|\blong dress\b/i,'ese vestido largo','vestido largo'],
+ [/hombros descubiertos|off[- ]shoulder|\bstrapless\b/i,'ese escote del vestido','hombros descubiertos']];
 function commentDetailsFrom(text,manual=''){
  const hay=String(text||'')+' '+String(manual||'');const details=[],labels=[];
- const COLORS=[[/negro|black/i,'negro'],[/blanco|white/i,'blanco'],[/rojo|red/i,'rojo'],[/rosa|rosado|pink/i,'rosa'],[/verde olivo|olive/i,'verde olivo'],[/verde|green/i,'verde'],[/beige|crema|cream/i,'beige'],[/azul|blue/i,'azul'],[/morado|p[uú]rpura|purple/i,'morado'],[/lila|lilac/i,'lila'],[/amarillo|yellow/i,'amarillo'],[/dorado|gold/i,'dorado'],[/plateado|silver/i,'plateado'],[/caf[eé]|marr[oó]n|brown/i,'café'],[/gris|gray|grey/i,'gris'],[/naranja|orange/i,'naranja'],[/turquesa|teal/i,'turquesa']];
- const GARMENTS=[[/vestido|dress/i,'vestido'],[/conjunto|outfit|look/i,'outfit'],[/blusa|blouse/i,'blusa'],[/\btop\b/i,'top'],[/falda|skirt/i,'falda'],[/pantal[oó]n|pants|jeans/i,'pantalón'],[/short/i,'short'],[/bikini|traje de ba[ñn]o|swimsuit/i,'traje de baño'],[/camisa|shirt/i,'camisa'],[/chaqueta|jacket/i,'chaqueta'],[/sudadera|hoodie/i,'sudadera'],[/tacones|heels/i,'tacones'],[/sandalias|sandals/i,'sandalias'],[/zapatos|shoes|sneakers|tenis/i,'zapatos'],[/medias|tights|leggings/i,'medias'],[/traje|suit/i,'traje']];
+ const COLORS=[[/negr[oa]|\bblack\b/i,'negro'],[/blanc[oa]|\bwhite\b/i,'blanco'],[/roj[oa]|\bred\b/i,'rojo'],[/rosa|rosad[oa]|\bpink\b/i,'rosa'],[/verde olivo|\bolive\b/i,'verde olivo'],[/verde|\bgreen\b/i,'verde'],[/beige|crema|\bcream\b/i,'beige'],[/azul|\bblue\b/i,'azul'],[/morad[oa]|p[uú]rpura|\bpurple\b/i,'morado'],[/lila|\blilac\b/i,'lila'],[/amarill[oa]|\byellow\b/i,'amarillo'],[/dorad[oa]|\bgold\b/i,'dorado'],[/platead[oa]|\bsilver\b/i,'plateado'],[/marr[oó]n|\bbrown\b/i,'café'],[/gris|\bgray\b|\bgrey\b/i,'gris'],[/naranja|\borange\b/i,'naranja'],[/turquesa|\bteal\b/i,'turquesa']];
+ const nearestColor=(around,center)=>{let best=null,bd=1e9;for(const[cre,c]of COLORS){const cm=visibleMatch(cre,around);if(!cm)continue;const d=Math.abs(cm.index-center);if(d<bd){bd=d;best=c;}}return best;};
+ const GARMENTS=[[/vestido|\bdress\b/i,'vestido'],[/conjunto|\boutfit\b|\blook\b/i,'outfit'],[/blusa|\bblouse\b/i,'blusa'],[/\btop\b/i,'top'],[/falda|\bskirt\b/i,'falda'],[/pantal[oó]n|\bpants\b|\bjeans\b/i,'pantalón'],[/\bshorts?\b/i,'short'],[/bikini|traje de ba[ñn]o|\bswimsuit\b/i,'traje de baño'],[/camiseta|playera|camisa|\bshirt\b|\bt-shirt\b/i,'camisa'],[/chaqueta|\bjacket\b/i,'chaqueta'],[/sudadera|\bhoodie\b/i,'sudadera'],[/tacones|\bheels\b/i,'tacones'],[/sandalias|\bsandals\b/i,'sandalias'],[/zapatos|\bshoes\b|\bsneakers\b/i,'zapatos'],[/\bmedias\b|\btights\b|\bleggings\b/i,'medias'],[/\btraje\b|\bsuit\b/i,'traje']];
  const low=hay.toLowerCase();
- for(const[gre,g]of GARMENTS){const gm=low.match(gre);if(!gm)continue;const around=low.slice(Math.max(0,gm.index-45),gm.index+70);const col=COLORS.find(([cre])=>cre.test(around));const plural=/s$/.test(g);const d=plural?`ese detalle de ${g}${col?' '+col[1]+'s':''}`:(col?`ese ${g} ${col[1]}`:`ese ${g}`);if(!details.includes(d)){details.push(d);labels.push(col?`${g} ${col[1]}`:g);}if(details.length>=3)break;}
- const bg=low.match(/fondo[^.;]{0,60}|background[^.;]{0,60}/);if(bg){const col=COLORS.find(([cre])=>cre.test(bg[0]));if(col){details.push(`ese fondo ${col[1]}`);labels.push(`fondo ${col[1]}`);}}
- const POSES=[[/agachad|crouch/i,'esa pose agachada','pose agachada'],[/sentad|sitting/i,'esa pose sentada','pose sentada'],[/de pie|standing/i,'esa pose de pie','pose de pie'],[/acostad|lying/i,'esa pose acostada','pose acostada'],[/primer plano|close[- ]up/i,'ese primer plano','primer plano'],[/mirando a la c[aá]mara|looking at (the )?camera/i,'esa mirada a la cámara','mirada a cámara'],[/de espaldas|back to/i,'esa pose de espaldas','de espaldas'],[/de perfil|profile/i,'esa pose de perfil','de perfil'],[/selfie/i,'esa selfie','selfie'],[/al rev[eé]s|upside down/i,'esa foto al revés','foto al revés']];
- for(const[re,d,l]of POSES)if(re.test(hay)&&!details.includes(d)){details.push(d);labels.push(l);}
- const OBJECTS=[[/flores rosas|pink flowers/i,'ese detalle de flores rosas','flores rosas'],[/flores|flowers/i,'ese detalle de flores','flores'],[/tel[eé]fono|celular|phone/i,'ese celular en la foto','celular'],[/espejo|mirror/i,'ese espejo','espejo'],[/silla|chair/i,'esa silla','silla'],[/bolso|bolsa|bag/i,'ese bolso','bolso'],[/gafas|lentes|sunglasses|glasses/i,'ese detalle de lentes','lentes'],[/sombrero|gorra|hat|cap/i,'ese sombrero','sombrero'],[/libro|book/i,'ese libro','libro'],[/caf[eé]|coffee/i,'ese café','café']];
- for(const[re,d,l]of OBJECTS)if(re.test(hay)&&!details.includes(d)){details.push(d);labels.push(l);}
- for(const[re,detail,label]of COMMENT_DETAIL_RULES){if(re.test(hay)){if(!details.includes(detail))details.push(detail);if(!labels.includes(label))labels.push(label);}}
+ const FEMG=new Set(['blusa','falda','camisa','chaqueta','sudadera']);
+ for(const[gre,g]of GARMENTS){const gm=visibleMatch(gre,low);if(!gm)continue;const start=Math.max(0,gm.index-30);const around=low.slice(start,gm.index+45);const col=nearestColor(around,gm.index-start);const fem=FEMG.has(g);const colTxt=col?(fem?col.replace(/o$/,'a'):col):'';const plural=/s$/.test(g);const d=plural?`ese detalle de ${g}${col?' '+col+'s':''}`:(col?`${fem?'esa':'ese'} ${g} ${colTxt}`:`${fem?'esa':'ese'} ${g}`);if(!details.includes(d)){details.push(d);labels.push(col?`${g} ${colTxt}`:g);}if(details.length>=3)break;}
+ const bg=low.match(/fondo[^.;]{0,60}|background[^.;]{0,60}/);if(bg&&!/fondo\s*:\s*(no se ve|ninguno)/.test(bg[0])){const col=COLORS.find(([cre])=>visibleMatch(cre,bg[0]));if(col){details.push(`ese fondo ${col[1]}`);labels.push(`fondo ${col[1]}`);}}
+ const POSES=[[/agachad|\bcrouch/i,'esa pose agachada','pose agachada'],[/sentad|\bsitting\b/i,'esa pose sentada','pose sentada'],[/de pie|\bstanding\b/i,'esa pose de pie','pose de pie'],[/acostad|\blying\b/i,'esa pose acostada','pose acostada'],[/primer plano|close[- ]up/i,'ese primer plano','primer plano'],[/mirando a la c[aá]mara|looking at (the )?camera/i,'esa mirada a la cámara','mirada a cámara'],[/de espaldas|back to/i,'esa pose de espaldas','de espaldas'],[/de perfil|\bprofile\b/i,'esa pose de perfil','de perfil'],[/\bselfie\b/i,'esa selfie','selfie'],[/al rev[eé]s|upside down/i,'esa foto al revés','foto al revés']];
+ for(const[re,d,l]of POSES)if(visibleMatch(re,hay)&&!details.includes(d)){details.push(d);labels.push(l);}
+ const OBJECTS=[[/flores rosas|\bpink flowers\b/i,'ese detalle de flores rosas','flores rosas'],[/flores|\bflowers\b/i,'ese detalle de flores','flores'],[/tel[eé]fono|celular|\bphone\b/i,'ese celular en la foto','celular'],[/espejo|\bmirror\b/i,'ese espejo','espejo'],[/\bsilla\b|\bchair\b/i,'esa silla','silla'],[/bolso|bolsa|\bbag\b/i,'ese bolso','bolso'],[/gafas|lentes|\bsunglasses\b|\bglasses\b/i,'ese detalle de lentes','lentes'],[/sombrero|gorra|\bhat\b|\bcap\b/i,'ese sombrero','sombrero'],[/\blibro\b|\bbook\b/i,'ese libro','libro'],[/caf[eé](?![a-záéíóúñ])|\bcoffee\b/i,'ese café','café'],[/\bcollar\b|\bnecklace\b/i,'ese collar','collar'],[/aretes|\bearrings\b/i,'ese detalle de aretes','aretes']];
+ for(const[re,d,l]of OBJECTS)if(visibleMatch(re,hay)&&!details.includes(d)){details.push(d);labels.push(l);}
+ for(const[re,detail,label]of COMMENT_DETAIL_RULES){if(visibleMatch(re,hay)){if(!details.includes(detail))details.push(detail);if(!labels.includes(label))labels.push(label);}}
  const m=String(manual||'').trim();
  if(m&&!details.some(d=>d.toLowerCase().includes(m.toLowerCase())))details.unshift(m.length<42?('eso de '+m):m);
- return{details:details.slice(0,8),labels:labels.slice(0,6)};
+ let gender='';
+ const pm=low.match(/persona\s*:\s*(hombre|mujer|grupo|no se distingue)/);
+ if(pm)gender=pm[1]==='hombre'?'hombre':pm[1]==='mujer'?'mujer':'';
+ if(!gender){const masc=!!visibleMatch(/\b(hombre|chico|masculino|barba|bigote)\b/i,low),fem=!!visibleMatch(/\b(mujer|chica|femenina)\b|vestido|falda|tacones|bikini|maquillaje/i,low);if(masc&&!fem)gender='hombre';else if(fem&&!masc)gender='mujer';}
+ const dedup=details.filter(d=>!details.some(o=>o!==d&&o.includes(d.replace(/^(ese|esa) /,''))));
+ return{details:dedup.slice(0,8),labels:[...new Set(labels)].slice(0,6),gender};
 }
 async function fetchTextTimeout(url,ms=9000){
  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
@@ -977,7 +1192,7 @@ function igField(html,key){
 }
 async function visionDescribe(env,bytes){
  if(!env||!env.AI||!bytes||!bytes.length)return '';
- const prompt='Describe en español, en una sola línea, solo lo visible: prenda y su color exacto, fondo y su color, pose, objetos, cabello/maquillaje y ambiente. Formato: ropa: ...; fondo: ...; pose: ...; objetos: ...; ambiente: .... No inventes.';
+ const prompt='Describe en español, en una sola línea, SOLO lo que se ve claramente en la imagen. Regla dura: si algo no se ve claramente, escribe no se ve; nunca supongas ni completes. No menciones sombrero, gorra, lentes ni ningún accesorio u objeto si no se ve claramente en la foto. PRIMERO identifica a la persona principal: mira cara, cabello, barba/bigote, maquillaje, cuerpo y ropa, y di si es hombre o mujer; si hay varias personas di grupo; si de verdad no se distingue di no se distingue. Formato exacto: persona: hombre|mujer|grupo|no se distingue; ropa: prenda y color exacto o no se ve; fondo: color o no se ve; pose: ... o no se ve; expresion: sonriendo|serio|no se ve; objetos: solo objetos claramente visibles o ninguno; ambiente: ... o no se ve.';
  try{
   let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
   const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+btoa(bin)}}]}],max_tokens:180});
@@ -991,9 +1206,33 @@ async function visionDescribe(env,bytes){
  }
  return '';
 }
+/* Segunda mirada solo para objetos/accesorios detectados: la visión a
+   veces inventa un sombrero o unos lentes. Si al preguntar directo no
+   confirma que se ve claramente, el objeto se quita y ningún comentario
+   lo menciona. Ante la duda, fuera. */
+async function verifyVisibleObjects(env,bytes,found){
+ const CHECK=[['sombrero','un sombrero o gorra'],['lentes','unos lentes o gafas'],['bolso','un bolso o bolsa'],['espejo','un espejo'],['silla','una silla'],['libro','un libro'],['café','una taza o vaso de café'],['celular','un celular o teléfono'],['flores','flores'],['flores rosas','flores rosas']];
+ const present=CHECK.filter(([label])=>found.labels.includes(label)).slice(0,3);
+ if(!present.length||!env||!env.AI||!bytes||!bytes.length)return found;
+ let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
+ const url='data:image/jpeg;base64,'+btoa(bin);
+ const results=await Promise.all(present.map(async([label,what])=>{
+  try{
+   const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{messages:[{role:'user',content:[{type:'text',text:`Mira la foto con cuidado. ¿Se ve claramente ${what} en la imagen? Responde solo sí o no. Si no estás seguro, responde no.`},{type:'image_url',image_url:{url}}]}],max_tokens:8});
+   const t=decodeHtmlText(out?.response||out?.description||'').toLowerCase();
+   return[label,/^\s*s[ií]\b/.test(t)];
+  }catch(e){return[label,false];}
+ }));
+ for(const[label,ok]of results){
+  if(ok)continue;
+  found.labels=found.labels.filter(l=>l!==label);
+  found.details=found.details.filter(d=>!d.toLowerCase().includes(label));
+ }
+ return found;
+}
 async function analyzeIgLink(env,link){
  let name='',username='',context='',caption='',image='',alt='',location='';
- const raw=String(link||'').trim();const empty={read:false,name,username,context,details:[],caption,image,alt,location,detected:'',source:'',reason:'link'};
+ const raw=String(link||'').trim();const empty={read:false,name,username,context,details:[],caption,image,alt,location,detected:'',source:'',reason:'link',gender:''};
  if(!raw)return empty;
  let u;try{u=new URL(raw.startsWith('@')?'https://www.instagram.com/'+raw.slice(1)+'/':/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{return empty;}
  if(!/(^|\.)instagram\.com$/i.test(u.hostname))return empty;
@@ -1020,7 +1259,10 @@ async function analyzeIgLink(env,link){
  caption=(igField(html,'text')&&igField(html,'text').length>10?igField(html,'text'):'')||desc.replace(/^[\d.,]+\s*(likes?|me gusta)[^:]*:\s*/i,'').replace(/^.*?on Instagram:\s*/i,'').replace(/^.*?en Instagram:\s*/i,'').replace(/^["“]|["”]$/g,'').trim();
  name=(fullName||(title.match(/^([^(@]+?)\s*\(@/)||[])[1]||'').trim().split(/\s+/)[0].replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g,'$1 $2').split(/\s+/)[0]||'';
  if(!name&&username){const first=username.replace(/[._]+/g,' ').replace(/\d+/g,'').trim().split(/\s+/)[0];if(first&&first.length>2)name=first[0].toUpperCase()+first.slice(1);}
- const found=commentDetailsFrom([alt,caption,location].join(' '));
+ /* Detalles SOLO de la imagen: descripción de la foto (alt) y visión.
+    El caption y la ubicación nunca crean detalles: pueden mencionar
+    cosas que no se ven en la foto. */
+ let found=commentDetailsFrom(alt||'');let gender=found.gender||'';
  context=found.labels.join(' · ');
  let source=alt?'descripción de la imagen de Instagram':caption?'texto de la publicación':image?'foto de la publicación':'';
  /* Visión real de la imagen cuando el binding Workers AI (AI) existe. */
@@ -1029,13 +1271,15 @@ async function analyzeIgLink(env,link){
    const ir=await fetch(image,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'image/avif,image/webp,image/jpeg,image/png,*/*','referer':'https://www.instagram.com/'}});clearTimeout(t);
    const bytes=new Uint8Array(await ir.arrayBuffer());
    const vision=bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
-   if(vision){const vf=commentDetailsFrom(vision);for(const d of vf.details)if(!found.details.includes(d))found.details.unshift(d);
-    if(vf.labels.length)context=vf.labels.join(' · ');else{context=vision.slice(0,160);if(!found.details.length)found.details.push('ese look de la foto');}alt=vision;source='visión de la imagen';}
+   if(vision){let vf=commentDetailsFrom(vision);vf=await verifyVisibleObjects(env,bytes,vf);
+    if(vf.gender)gender=vf.gender;
+    /* La visión de la foto manda: reemplaza cualquier detalle previo. */
+    found=vf;context=vf.labels.join(' · ');alt=vision;source='visión de la imagen';}
   }catch(e){}
  }
  if(found.details.includes('ese vestido rojo')){found.details=found.details.filter(d=>d!=='ese vestido');const li=found.labels.indexOf('vestido');if(li>-1)found.labels.splice(li,1);context=found.labels.join(' · ');}
  const read=!!(image||caption||alt||name);
- return{read,name,username,context,details:found.details.slice(0,8),caption:caption.slice(0,280),image,alt:alt.slice(0,280),location,detected:[name,context].filter(Boolean).join(' · '),source,reason:read?'':'instagram_bloqueo',ai:!!(env&&env.AI),resolvedLink:resolvedLink||'',shortcode:igShortcode(resolvedLink||clean)};
+ return{read,name,username,context,details:found.details.slice(0,8),caption:caption.slice(0,280),image,alt:alt.slice(0,280),location,detected:[name,gender==='hombre'?'👨 hombre':gender==='mujer'?'👩 mujer':'',context].filter(Boolean).join(' · '),gender,source,reason:read?'':'instagram_bloqueo',ai:!!(env&&env.AI),resolvedLink:resolvedLink||'',shortcode:igShortcode(resolvedLink||clean)};
 }
 async function analyzeUploadedPhoto(env,dataUrl){
  const m=String(dataUrl||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
@@ -1044,14 +1288,14 @@ async function analyzeUploadedPhoto(env,dataUrl){
  const bin=atob(m[2]);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
  const vision=await visionDescribe(env,bytes);
  if(!vision)return{read:false,reason:'vision_fallo',details:[],context:'',detected:'',source:'',ai:true};
- const found=commentDetailsFrom(vision);
- return{read:true,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',detected:found.labels.join(' · '),source:'visión de la foto subida',reason:'',ai:true};
+ let found=commentDetailsFrom(vision);found=await verifyVisibleObjects(env,bytes,found);
+ return{read:true,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',gender:found.gender||'',detected:[found.gender==='hombre'?'👨 hombre':found.gender==='mujer'?'👩 mujer':'',found.labels.join(' · ')].filter(Boolean).join(' · '),source:'visión de la foto subida',reason:'',ai:true};
 }
 /* Clave anti-repetidos: si el comentario es solo emoji (muy común en fans),
    la clave es el propio emoji; antes quedaba vacía y TODOS los solo-emoji
    contaban como repetidos y bloqueaban el pedido. */
 const commentCoreKey=s=>{const raw=String(s||'').trim().toLowerCase();const core=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();return core||raw.replace(/\s+/g,' ');};
-function naturalComments(name,context,count,details=[],seed=1,username=''){
+function naturalComments(name,context,count,details=[],seed=1,username='',gender=''){
  const exclude=[];
  /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
     frases cortas de amor/gratitud/bendiciones, diminutivos, vocales
@@ -1062,28 +1306,69 @@ function naturalComments(name,context,count,details=[],seed=1,username=''){
     @usuario, como en Instagram. */
  const handleRaw=String(username||'').trim().replace(/^@/,'').toLowerCase();
  const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)?'@'+handleRaw:'';
+
+ /* Género de la persona de la foto: el diccionario base nació de fans de
+    una mujer; si la foto es de un hombre se adapta todo a masculino y si
+    no se distingue se usa neutro. Nunca "reina/hermosa" a un hombre. */
+ const G=gender==='hombre'?'m':gender==='mujer'?'f':'n';
+ const genderize=t=>{
+  if(G==='f')return t;
+  let x=' '+t+' ';
+  if(G==='m'){
+   const ph=[['mi reina hermosa','mi rey'],['hermosa de mi corazon','de mi corazon'],['pelo y maquillaje de diez','ese pelo de diez'],['q bonito maquillaje','q bien te ves'],['obsesionada con','obsesionado con']];
+   for(const[a,b]of ph)x=x.split(a).join(b);
+   const w={favorita:'favorito',bonita:'guapo',linda:'guapo',hermosa:'guapisimo',guapa:'guapo',preciosa:'guapo',divina:'crack',bella:'guapo',lindisima:'guapisimo',guapisima:'guapisimo',hermosaa:'guapoo',bonitaa:'guapoo',reina:'rey',diosa:'crack',unica:'unico',obsesionada:'obsesionado'};
+   x=x.replace(/[a-záéíóúñ]+/g,m=>w[m]||m);
+  }else{
+   const ph=[['eres mi favorita','eres lo mejor'],['mi favorita por siempre','siempre lo mejor'],['mi reina hermosa','q nivel el tuyo'],['hermosa de mi corazon','de mi corazon'],['pelo y maquillaje de diez','ese pelo de diez'],['q bonito maquillaje','q bien te ves'],['obsesionada con','me encanta'],['eres unica','eres sin igual']];
+   for(const[a,b]of ph)x=x.split(a).join(b);
+   const w={favorita:'lo mejor',bonita:'increible',linda:'increible',hermosa:'increible',guapa:'increible',preciosa:'increible',divina:'increible',bella:'increible',lindisima:'increible',guapisima:'increible',hermosaa:'increiblee',bonitaa:'increiblee',reina:'q nivel',diosa:'q nivel',unica:'sin igual',obsesionada:'me encanta'};
+   x=x.replace(/[a-záéíóúñ]+/g,m=>w[m]||m);
+  }
+  return x.replace(/\s+/g,' ').trim();
+ };
  let first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
  if(first&&(first===handleRaw||/\d/.test(String(name||''))))first=''; /* si el "nombre" es el usuario, solo va con @ */
- const dim=first&&first.length>2?(first.replace(/[ao]$/,'')+(first.endsWith('o')?'ito':'ita')):'';
- const det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
+ const dim=first&&first.length>2&&G!=='n'?(first.replace(/[ao]$/,'')+(G==='m'?'ito':'ita')):'';
+ let det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
+ /* Solo se comenta lo que la visión vio en la URL: sonrisa, pelo,
+    maquillaje, barba, corte, outfit o elegancia solo salen si ese
+    detalle viene detectado. Sin detalle, comentarios seguros de foto. */
+ const ctxText=String(context||'').trim().toLowerCase();
+ if(!det.length&&ctxText&&ctxText.length<60&&!ctxText.includes('·'))det=[ctxText];
+ const detText=det.join(' ');
+ const hasSmile=/sonrisa|sonriendo/.test(detText),hasHair=/cabello|\bpelo\b/.test(detText),
+       hasMakeup=/maquillaje/.test(detText),hasBeard=/barba|bigote/.test(detText),
+       hasOutfit=/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|camisa|chaqueta|sudadera|traje|\blook\b/.test(detText),
+       hasElegant=/gala|elegante|traje|vestido largo/.test(detText);
  const cores=new Set((exclude||[]).map(commentCoreKey));
  const buckets={fan:[],short:[],detail:[],emoji:[],extra:[]};
- const add=(b,t)=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
+ const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
  /* --- Fan real: amor, gratitud, bendiciones, diminutivo --- */
- ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','me encanta verte feliz','tu sonrisa me alegra el dia','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','se nota q estabas feliz','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
+ ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','gracias por esta foto','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
  const mentions=[dim,first,handle].filter(Boolean);
  for(const m of mentions){
   [`te amo ${m}`,`hola ${m}`,`tan bonita ${m}`,`${m} eres mi favorita`,`${m} siempre tan bonita`,`gracias ${m}`,`dios te bendiga ${m}`,`${m} te debo tanto`,`q linda ${m}`,`${m} hermosa como siempre`,`mi ${m} hermosa`,`${m} de mi corazon`,`te quiero ${m}`,`${m} tu siempre tan bonita`,`bendiciones ${m}`,`${m} eres un sol`].forEach(t=>add('fan',t));
  }
- if(handle)[`${handle} q bonitaaa`,`${handle} te amo`,`ame esta foto ${handle}`,`${handle} siempre hermosa`,`q linda ${handle}`,`${handle} eres mi favorita`,`gracias por existir ${handle}`,`${handle} q hermosa`,`${handle} ame tu foto`,`q guapa ${handle}`,`${handle} mi favorita`,`te quiero ${handle}`,`${handle} bendiciones`,`hola ${handle} q bonita`,`${handle} tu sonrisa`,`ame ${handle}`].forEach(t=>add('fan',t));
+ if(handle)[`${handle} q bonitaaa`,`${handle} te amo`,`ame esta foto ${handle}`,`${handle} siempre hermosa`,`q linda ${handle}`,`${handle} eres mi favorita`,`gracias por existir ${handle}`,`${handle} q hermosa`,`${handle} ame tu foto`,`q guapa ${handle}`,`${handle} mi favorita`,`te quiero ${handle}`,`${handle} bendiciones`,`hola ${handle} q bonita`,`ame ${handle}`].forEach(t=>add('fan',t));
  /* --- Cortos normales, como se comenta en IG --- */
  const adjs=['bonita','linda','hermosa','guapa','preciosa','radiante','divina','bella','lindisima','guapisima','hermosaa','bonitaa'];
  const frames=[a=>`q ${a}`,a=>`q ${a} te ves`,a=>`te ves muy ${a}`,a=>`saliste ${a}`,a=>`siempre ${a}`,a=>`tan ${a} siempre`,a=>`${a} como siempre`,a=>`q ${a} estas`,a=>`super ${a}`,a=>`muy ${a}`,a=>`${a} siempre`,a=>`q ${a} saliste`];
  for(const a of adjs)for(const f of frames)add('short',f(a));
- ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','esa sonrisaaa','q linda sonrisa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','q feliz te ves','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','elegante como siempre','q elegante','todo de diez','pelo y maquillaje de diez','q bonito pelo','ame tu pelo','q bonito maquillaje','ese glow','q bonito te queda todo','todo te queda bien','como le haces para verte asi','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
+ ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','todo de diez','ese glow','como le haces para verte asi'].forEach(t=>add('short',t));
+ if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','q porte tienes','q facha','facha de diez','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
+ if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','q porte','todo de diez','ame esta foto','q buena foto'].forEach(t=>add('short',t));
+ if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','q porte tan bueno','porte de diez','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
+ /* Solo si la visión lo vio en la foto: */
+ if(hasSmile)['esa sonrisaaa','q linda sonrisa','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','tu sonrisa me alegra el dia','se te ve feliz','q feliz te ves'].forEach(t=>add('short',t));
+ if(hasHair)['q bonito pelo','ame tu pelo','ese pelo de diez'].forEach(t=>add('short',t));
+ if(hasMakeup)['q bonito maquillaje','pelo y maquillaje de diez'].forEach(t=>add('short',t));
+ if(hasBeard&&G==='m')['la barba te queda de diez','esa barba todooo'].forEach(t=>add('short',t));
+ if(hasOutfit)['ese outfit esta brutal','q bonito te queda todo','todo te queda bien','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
+ if(hasElegant)['elegante como siempre','q elegante','elegancia total','q elegancia'].forEach(t=>add('short',t));
  /* --- Pegados a lo que se ve en la foto (ropa, fondo, pose) --- */
  for(const d of det){
-  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`${d} y tu sonrisa`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`].forEach(t=>add('detail',t));
+  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`,`${d} en esta foto todooo`,`ame como se ve ${d}`,`${d} de diez`,`q bien luce ${d}`,`${d} y tu, combinacion perfecta`,`en serio ame ${d}`].forEach(t=>add('detail',t));
  }
  for(const d of det)if(/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|look/.test(d))add('detail',`de donde es ${d}?`);
  if(!det.length)['ame esta foto en serio','q bonita foto en serio'].forEach(t=>add('detail',t));
@@ -1093,15 +1378,18 @@ function naturalComments(name,context,count,details=[],seed=1,username=''){
     intensificador o cierre corto solo en una parte, no en todos. */
  /* Solo si piden muchos (500-1000): variantes, no salen en pedidos normales. */
  const baseShort=[...buckets.short];
- for(const b of baseShort)for(const c of ['en serio','de verdad','hoy','siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ for(const b of baseShort)for(const c of ['en serio','de verdad','hoy','siempre','con todo','por siempre'])if(!b.includes(c))add('extra',b+' '+c);
  const baseFan=[...buckets.fan];
- for(const b of baseFan)for(const c of ['siempre','con todo mi corazon','de verdad'])if(!b.includes(c))add('extra',b+' '+c);
+ for(const b of baseFan)for(const c of ['siempre','con todo mi corazon','de verdad','hoy','con todo','por siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ const baseDetail=[...buckets.detail];
+ for(const b of baseDetail)for(const c of ['en serio','de verdad','hoy'])if(!b.includes(c))add('extra',b+' '+c);
  for(const a of adjs)for(const i of ['muy','super','tan'])for(const v of ['te ves','saliste','estas'])add('extra',`${v} ${i} ${a}`);
  let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  Object.values(buckets).forEach(shuffle);
  /* Mezcla como un hilo real: mayoría fan/corto, algo de la foto, poco emoji. */
- const quota={fan:.42,short:.33,detail:.18,emoji:.07};
+ const dq=det.length>=3?.32:det.length===2?.24:det.length===1?.15:.13;
+ const quota={fan:.44-dq/2,short:.36-dq/2,detail:dq,emoji:.07};
  const picked=[];
  for(const [b,q] of Object.entries(quota))picked.push(...buckets[b].slice(0,Math.round(count*q)));
  const rest=shuffle([...buckets.fan.slice(Math.round(count*quota.fan)),...buckets.short.slice(Math.round(count*quota.short)),...buckets.detail.slice(Math.round(count*quota.detail)),...buckets.emoji.slice(Math.round(count*quota.emoji))]);
@@ -1113,7 +1401,7 @@ function naturalComments(name,context,count,details=[],seed=1,username=''){
   if(/^[\p{Extended_Pictographic}\uFE0F\s]+$/u.test(text))return text;
   let t=text;
   if(rnd()<.5)t=t.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
-  if(rnd()<.2)t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|amo|ame|wow|reina|sonrisa|favorita)\b/i,m=>m+m.slice(-1).repeat(2));
+  if(rnd()<.2)t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|guapo|guapisimo|amo|ame|wow|reina|rey|crack|sonrisa|favorita|favorito)\b/i,m=>m+m.slice(-1).repeat(2));
   const end=rnd();t+=end<.08?'!!':end<.14?'...':end<.24?'!':'';
   if(rnd()<.42){const em=emojis[Math.floor(rnd()*emojis.length)];t=rnd()<.1?em+' '+t:t+' '+(rnd()<.12?em+em:em);}
   t=rnd()<.82?t.charAt(0).toLowerCase()+t.slice(1):t.charAt(0).toUpperCase()+t.slice(1);
@@ -1604,7 +1892,7 @@ async function ownIgAutoCommentForOrder(env,order){
     if(analyzed?.username&&analyzed.username.toLowerCase()===a.username)continue; /* no comentar su propia foto */
     let comment='';
     for(let s=seed;s<seed+6&&!comment;s++){
-     const c=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],s,analyzed?.username||'')[0]||'q bonita foto 😍';
+     const c=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],s,analyzed?.username||'',analyzed?.gender||'')[0]||'q buena foto 😍';
      if(!tasks.some(t=>t.accountId===a.id&&igShortcode(t.link)===igShortcode(order.link)&&commentCoreKey(t.comment)===commentCoreKey(c)))comment=c;
     }
     if(!comment)continue;
@@ -1713,7 +2001,7 @@ export default {
   async scheduled(event, env, ctx) { env=withStore(env);
     /* Cola automática exacta: cada minuto procesa comentarios vencidos
        y mantiene verificadas las sesiones esperando una orden. */
-    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);if(new Date().getUTCMinutes()%5===0)await monitorIncidents(env,null,20).catch(()=>null);})());
+    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);})());
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -1975,7 +2263,7 @@ export default {
           let comment=String(input.comment||'').trim().replace(/\s+/g,' ');
           if(!comment){
             const analyzed=await analyzeIgLink(env,u.toString()).catch(()=>null);
-            comment=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],Date.now()%100000,analyzed?.username||'')[0]||'q bonita foto 😍';
+            comment=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],Date.now()%100000,analyzed?.username||'',analyzed?.gender||'')[0]||'q buena foto 😍';
           }
           if(comment.length<2||comment.length>220)return json(env,req,400,{error:'Escribe un comentario de 2 a 220 caracteres'});
           const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:igCanonicalLink(u.toString()),shortcode:igShortcode(u.toString()),comment,status:(a.sessionEnc||a.mode==='muse')?'queued':'ready',processor:a.mode==='muse'?'muse':'session',source:action==='admin-ig-own-test'?'prueba':'manual',orderId:null,client:null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:a.mode==='muse'?ownIgHumanNextAt(a,tasks,igRandMs(20000,60000)):null,error:null};
@@ -2133,19 +2421,21 @@ export default {
         const analyzed=action==='analyze-photo'?await analyzeUploadedPhoto(env,input.image):await analyzeIgLink(env,link);
         const manualName=String(input.name||'').trim().slice(0,60),manualContext=String(input.context||'').trim().slice(0,160);
         const name=manualName||analyzed.name||'';
-        const merged=commentDetailsFrom([analyzed.alt,analyzed.caption,analyzed.location].join(' '),manualContext);
+        /* Nada de caption: solo lo visto en la foto + lo que la persona
+           escribió como contexto. */
+        const merged=commentDetailsFrom('',manualContext);
         const details=[...new Set([...(analyzed.details||[]),...merged.details])].slice(0,8);
-        const context=manualContext||analyzed.context||merged.labels.join(' · ');
+        const context=manualContext||analyzed.context||merged.labels.join(' · ');const gender=analyzed.gender||merged.gender||input.gender||'';
         if(action==='analyze-link'||action==='analyze-photo'){
           const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
-          const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||''):[];
-          return json(env,req,200,{ok:true,...analyzed,name,context,details,comments,unique:new Set(comments.map(commentCoreKey)).size});
+          const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender):[];
+          return json(env,req,200,{ok:true,...analyzed,name,context,details,gender,comments,unique:new Set(comments.map(commentCoreKey)).size});
         }
         if(!analyzed.read&&!manualContext)return json(env,req,422,{error:'No pude leer esa foto desde el link (puede ser privada o Instagram bloqueó la lectura). Escribe qué se ve en la foto y genero los comentarios sobre eso, sin inventar.',analysis:analyzed});
         const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
-        const comments=naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'');
+        const comments=naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender);
         const unique=new Set(comments.map(commentCoreKey)).size;
-        return json(env,req,200,{ok:true,name,context,details,detected:analyzed.detected,analysis:{...analyzed,name,context,details},comments,unique});
+        return json(env,req,200,{ok:true,name,context,details,gender,detected:analyzed.detected,analysis:{...analyzed,name,context,details,gender},comments,unique});
       }
       if(action==='pricing-config'){const cfg=await pricingConfig(env);return json(env,req,200,admin?{ok:true,...cfg,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)}:{ok:true,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)});}
       if(action==='set-pricing-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});const cfg=mergePricing({...await pricingConfig(env),anchorMXN:input.anchorMXN,fxMXN:input.fxMXN,minMargin:input.minMargin,floors:input.floors});await env.KRAVE_SMM.put('pricing-config',JSON.stringify(cfg));invalidateCatalog();return json(env,req,200,{ok:true,...cfg});}
@@ -2187,7 +2477,7 @@ export default {
         if(!admin&&!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
         if(action==='ticket-queue'){
-          await monitorIncidents(env,null,20).catch(()=>null);
+          await monitorIncidents(env,null,30).catch(()=>null);
           const pending=pendingSpeedTickets(await listOrders(env));if(pending.length)await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket Speed Up automático en proceso',`Estoy enviando ticket para ${pending.length} pedido(s) tardando: ${pending.join(', ')}`,'ticket-queue:'+pending.join(','));
           return json(env,req,200,{ok:true,pending,subject:'Order',request:'Speed Up',message:pending.length?`Please speed up these orders, they have not started or are moving too slowly: ${pending.join(', ')}. Thank you.`:null,checkedAt:new Date().toISOString()});
         }
@@ -2207,6 +2497,41 @@ export default {
         const marked=await markTicketSent(env,ticketId,providerOrders);
         return json(env,req,200,{ok:true,ticketId,providerOrders,marked});
       }
+if(action==='support-history'||action==='support-send'||action==='support-admin-list'||action==='support-admin-reply'){
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Soporte no configurado'});
+        if(action==='support-admin-list'||action==='support-admin-reply'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          if(action==='support-admin-list'){
+            const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
+            const threads=[];for(const u of idx.slice(0,50)){const t=await supportThread(env,u);if(t.messages.length)threads.push({username:u,updatedAt:t.updatedAt,last:t.messages[t.messages.length-1],messages:t.messages.slice(-20)});}
+            threads.sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+            return json(env,req,200,{ok:true,threads});
+          }
+          const username=String(input.username||'').trim().toLowerCase().replace(/^@/,'');
+          const text=brandText(String(input.text||'').slice(0,1200));
+          if(!username||!text)return json(env,req,400,{error:'Falta cliente o mensaje'});
+          const t=await supportThread(env,username);
+          t.messages.push({from:'admin',text,at:new Date().toISOString()});
+          await saveSupportThread(env,t);
+          await notifyKrave(env,[username],'support_reply','💬 Karmean te respondió en KraveAI',text.slice(0,180),'support-admin:'+username+':'+Date.now());
+          return json(env,req,200,{ok:true,messages:t.messages.slice(-30)});
+        }
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para hablar con Kravion'});
+        const thread=await supportThread(env,account.username);
+        if(action==='support-history')return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),greeting:'Karmean está ocupado o durmiendo, pero yo puedo resolver: soy Kravion, el Supremo, guardián de KraveAI 🛡️ Cuéntame el problema y lo reviso en vivo.'});
+        const text=String(input.text||'').trim().slice(0,1000);
+        if(!text)return json(env,req,400,{error:'Escribe tu problema'});
+        const recent=thread.messages.filter(m=>m.from==='client'&&Date.now()-Date.parse(m.at||0)<3600000).length;
+        if(recent>=30)return json(env,req,429,{error:'Kravion ya tiene tu caso. Espera un poco antes de escribir más.'});
+        thread.messages.push({from:'client',text:brandText(text),at:new Date().toISOString()});
+        const resolved=await supportResolve(env,account,text);
+        thread.messages.push({from:'kravion',text:brandText(resolved.reply),action:resolved.action,at:new Date().toISOString()});
+        await saveSupportThread(env,thread);
+        await notifyKrave(env,['admin'],'support_client','🛡️ Kravion atendió a @'+account.username,`${brandText(text).slice(0,140)} → ${resolved.action}${resolved.escalate?' · necesita a Karmean':''}`,'support:'+account.username+':'+Date.now());
+        await notifyKrave(env,[account.username],'support_reply','💬 Kravion te respondió',brandText(resolved.reply).slice(0,180),'support-reply:'+account.username+':'+Date.now());
+        return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action});
+      }
       if(action==='notifications'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
         if(!account)return json(env,req,401,{error:'Inicia sesión para ver notificaciones'});
@@ -2220,10 +2545,10 @@ export default {
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
         if(!account)return json(env,req,401,{error:'Inicia sesión para ver tus incidencias'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
-        await monitorIncidents(env,admin?null:account.username,20).catch(()=>null);
+        await monitorIncidents(env,admin?null:account.username,30).catch(()=>null);
         let list=await listOrders(env);if(!admin)list=list.filter(o=>o.username===account.username);
         const incidents=allPublicIncidents(list,admin);
-        return json(env,req,200,{ok:true,incidents,open:incidents.filter(i=>i.status!=='resolved').length,checkedAt:new Date().toISOString(),admin,automatic:true});
+        const watched=list.filter(o=>o.providerOrder&&!o.ownService);return json(env,req,200,{ok:true,incidents,open:incidents.filter(i=>i.status!=='resolved').length,monitoring:{orders:watched.length,refillProtected:watched.filter(o=>o.serviceRefill).length,active:watched.filter(o=>/pending|processing|progress/i.test(o.providerStatus||o.status||'')).length},checkedAt:new Date().toISOString(),admin,automatic:true});
       }
       if(action==='orders'||action==='order-status'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
@@ -2356,7 +2681,7 @@ export default {
         const fullMXN=orderAmountMXN(svc,sale.price,quantity);
         const amountMXN=comboFixedSmall?coinsToMXN(comboSmallCoins[svc.type]):comboHalf?Math.round(fullMXN/2*100)/100:fullMXN,amountCoins=comboFixedSmall?comboSmallCoins[svc.type]:mxnToCoins(amountMXN);
         if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*2)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
-        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length,commentsText:customLines.join('\n')}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
         let debit=null;
         if(!admin){
           /* ESTRICTO: saldo menor que el cargo = no se guarda pedido, no se
