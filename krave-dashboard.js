@@ -789,9 +789,17 @@ refreshAdminUI();refreshAccessUI();
  function openNotifs(){paint();sheet.classList.add('open');document.body.style.overflow='hidden';items.forEach(n=>seen.add(n.id));localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));setTimeout(paint,50);
   try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission();}catch(e){}
   try{if(window.KraveAIApp&&KraveAIApp.pedirPermisoNotificaciones)KraveAIApp.pedirPermisoNotificaciones();}catch(e){}registerNative();}
- async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();
-  try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));if(r.ok&&Array.isArray(d.notifications)){const fresh=d.notifications.filter(n=>!items.some(x=>x.id===n.id));items=d.notifications;if(!a.admin){const big=items.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);}if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();}}catch(e){}finally{busy=false;}}
+ async function fetchNotifs(h){try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));return r.ok&&Array.isArray(d.notifications)?d.notifications:null;}catch(e){return null;}}
+ async function poll(){if(busy||document.hidden)return;const a=auth();const userToken=localStorage.getItem('krave_user_session')||'';if(!a&&!userToken)return;busy=true;registerNative();
+  try{
+   /* Regalo pantalla grande: se revisa SIEMPRE con la sesión del cliente,
+      aunque en ese teléfono también haya sesión Admin guardada (antes el
+      Admin ganaba y el aviso del cliente nunca aparecía). */
+   if(userToken){const mine=await fetchNotifs({'x-krave-user':userToken});if(mine){const big=mine.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);if(!a||!a.admin){const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));items=mine;if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();busy=false;return;}}}
+   if(a&&a.admin){const mine=await fetchNotifs(a.h);if(mine){const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));items=mine;if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();}}
+  }catch(e){}finally{busy=false;}}
  window.kraveRefreshNotifications=poll;
- bell();paint();setTimeout(poll,800);setInterval(poll,15000);
+ bell();paint();setTimeout(poll,400);setInterval(poll,8000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
+ window.addEventListener('focus',poll);window.addEventListener('pageshow',poll);
 })();

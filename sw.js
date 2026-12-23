@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v180 regalo-pasu — actualización automática.
+/* KraveAI Service Worker v181 regalo-pasu-visible — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v180";
+const CACHE_NAME = "kraveai-v181";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
