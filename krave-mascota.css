@@ -1699,3 +1699,19 @@ body.krave-vip #kraveMascotaFlotante{background:transparent!important;border:0!i
 .enigma-ojo-brillo{width:15%;height:6.4%;animation:kraveKravionOjosSoloBrillo 3.2s ease-in-out infinite}
 @keyframes kraveKravionOjosSoloBrillo{0%,100%{opacity:.28;transform:translate(-50%,-50%) scale(.82)}38%{opacity:.34;transform:translate(-50%,-50%) scale(.86)}55%{opacity:1;transform:translate(-50%,-50%) scale(1.45)}68%{opacity:.9;transform:translate(-50%,-50%) scale(1.28)}84%{opacity:.3;transform:translate(-50%,-50%) scale(.84)}}
 @media(prefers-reduced-motion:reduce){.enigma-ojo-brillo{animation:none;opacity:.4}}
+
+/* ===== Kravion v173: brillo INTERNO recortado dentro de cada ojo.
+   Nada de halo fuera de la cara: cada ojo es un contenedor almendrado
+   con overflow:hidden + clip-path, y el brillo vive adentro (núcleo
+   blanco -> violeta -> transparente en el borde del ojo). Ciclo de
+   4.2 s: ojos normales, cierra, y justo al abrir destella fuerte
+   desde dentro y vuelve a normal. Sin rayo. ===== */
+.enigma-ojo{position:absolute;top:42.4%;width:18.5%;height:5.8%;overflow:hidden;pointer-events:none;clip-path:polygon(0 50%,16% 14%,50% 0,84% 14%,100% 50%,84% 86%,50% 100%,16% 86%);-webkit-clip-path:polygon(0 50%,16% 14%,50% 0,84% 14%,100% 50%,84% 86%,50% 100%,16% 86%)}
+.enigma-ojo.ojo-izq{left:40.3%;transform:translate(-50%,-50%) rotate(17deg)}
+.enigma-ojo.ojo-der{left:75.1%;transform:translate(-50%,-50%) rotate(-17deg)}
+.enigma-ojo .enigma-ojo-brillo{position:absolute;inset:-45% -16%;width:auto;height:auto;transform:none;border-radius:50%;background:radial-gradient(ellipse at center,#fff 0%,rgba(245,235,255,.98) 22%,rgba(216,180,254,.92) 42%,rgba(168,85,247,.72) 62%,rgba(124,58,237,.28) 80%,transparent 96%);filter:blur(1px) brightness(1);mix-blend-mode:screen;opacity:.42;animation:kraveKravionBrilloInterno 4.2s ease-in-out infinite}
+.enigma-ojo .enigma-parpado{display:block!important;position:absolute;inset:-10% -4%;width:auto;height:auto;transform:scaleY(0);transform-origin:50% 0;border-radius:50%;background:radial-gradient(ellipse at 50% 0,#2b2160 0%,#1d1747 58%,rgba(23,16,61,.98) 100%);box-shadow:inset 0 -3px 6px rgba(0,0,0,.45);animation:kraveKravionCierraAbre 4.2s ease-in-out infinite}
+@keyframes kraveKravionBrilloInterno{0%,68%,100%{opacity:.42;filter:blur(1px) brightness(1) saturate(1.1)}76%,80%{opacity:.04;filter:blur(1px) brightness(.7)}84%{opacity:1;filter:blur(.6px) brightness(2.7) saturate(1.55)}88%{opacity:.86;filter:blur(.8px) brightness(1.75) saturate(1.3)}94%{opacity:.46;filter:blur(1px) brightness(1.05)}}
+@keyframes kraveKravionCierraAbre{0%,70%,100%{transform:scaleY(0)}76%,80%{transform:scaleY(1.08)}84%{transform:scaleY(0)}}
+#kraveMascotaPerfil .enigma-ojo .enigma-ojo-brillo,#profileMascot .enigma-ojo .enigma-ojo-brillo{filter:blur(.5px) brightness(1)}
+@media(prefers-reduced-motion:reduce){.enigma-ojo .enigma-ojo-brillo{animation:none;opacity:.45}.enigma-ojo .enigma-parpado{animation:none;transform:scaleY(0)}}

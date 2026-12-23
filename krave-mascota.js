@@ -403,12 +403,12 @@
   let identidadSaludada = "", saludoPendiente = false;
 
   let estadoMascota = "esfera", estadoTimer = null;
-  /* Kravion VIP v170: dentro de VIP la mascota ES Kravion,
+  /* Kravion VIP v173: dentro de VIP la mascota ES Kravion,
      el Supremo, resplandeciente (ojos abiertos, como ya es);
      fuera de VIP, la mascota normal elegida (robotito por defecto). */
   function enVIP() { return sessionStorage.getItem("krave_vip") === "1"; }
   function enigmaHTML() {
-    return `<span class="krave-enigma-masc" aria-hidden="true"><span class="enigma-personaje"><img class="enigma-halo" src="/enigma-mascota.webp" alt=""><img class="enigma-figura" src="/enigma-mascota.webp" alt=""><i class="enigma-ojo-brillo ojo-izq"></i><i class="enigma-ojo-brillo ojo-der"></i><i class="enigma-medalla-onda"></i><i class="enigma-medalla-brillo"></i></span></span>`;
+    return `<span class="krave-enigma-masc" aria-hidden="true"><span class="enigma-personaje"><img class="enigma-halo" src="/enigma-mascota.webp" alt=""><img class="enigma-figura" src="/enigma-mascota.webp" alt=""><span class="enigma-ojo ojo-izq"><i class="enigma-ojo-brillo"></i><i class="enigma-parpado"></i></span><span class="enigma-ojo ojo-der"><i class="enigma-ojo-brillo"></i><i class="enigma-parpado"></i></span><i class="enigma-medalla-onda"></i><i class="enigma-medalla-brillo"></i></span></span>`;
   }
   function contenidoMascota(c, estadoFigura) {
     if (enVIP()) return enigmaHTML();
