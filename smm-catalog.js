@@ -36,7 +36,7 @@ function commentTheme(ctx){const c=String(ctx||'').toLowerCase();
    la clave es el propio emoji; antes quedaba vacía y TODOS los solo-emoji
    contaban como repetidos y bloqueaban el pedido. */
 const commentCoreKey=s=>{const raw=String(s||'').trim().toLowerCase();const core=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();return core||raw.replace(/\s+/g,' ');};
-function generateNaturalComments({name='',username='',context='',count=100,details=[],seed=Date.now(),exclude=[]}={}){
+function generateNaturalComments({name='',username='',context='',count=100,details=[],seed=Date.now(),exclude=[],gender=''}={}){
  /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
     frases cortas de amor/gratitud/bendiciones, diminutivos, vocales
     estiradas, emojis como reacción, minúsculas y puntuación imperfecta.
@@ -46,13 +46,34 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
     @usuario, como en Instagram. */
  const handleRaw=String(username||'').trim().replace(/^@/,'').toLowerCase();
  const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)?'@'+handleRaw:'';
+
+ /* Género de la persona de la foto: el diccionario base nació de fans de
+    una mujer; si la foto es de un hombre se adapta todo a masculino y si
+    no se distingue se usa neutro. Nunca "reina/hermosa" a un hombre. */
+ const G=gender==='hombre'?'m':gender==='mujer'?'f':'n';
+ const genderize=t=>{
+  if(G==='f')return t;
+  let x=' '+t+' ';
+  if(G==='m'){
+   const ph=[['mi reina hermosa','mi rey'],['hermosa de mi corazon','de mi corazon'],['pelo y maquillaje de diez','ese pelo de diez'],['q bonito maquillaje','q bien te ves'],['obsesionada con','obsesionado con']];
+   for(const[a,b]of ph)x=x.split(a).join(b);
+   const w={favorita:'favorito',bonita:'guapo',linda:'guapo',hermosa:'guapisimo',guapa:'guapo',preciosa:'guapo',divina:'crack',bella:'guapo',lindisima:'guapisimo',guapisima:'guapisimo',hermosaa:'guapoo',bonitaa:'guapoo',reina:'rey',diosa:'crack',unica:'unico',obsesionada:'obsesionado'};
+   x=x.replace(/[a-záéíóúñ]+/g,m=>w[m]||m);
+  }else{
+   const ph=[['eres mi favorita','eres lo mejor'],['mi favorita por siempre','siempre lo mejor'],['mi reina hermosa','q nivel el tuyo'],['hermosa de mi corazon','de mi corazon'],['pelo y maquillaje de diez','ese pelo de diez'],['q bonito maquillaje','q bien te ves'],['obsesionada con','me encanta'],['eres unica','eres sin igual']];
+   for(const[a,b]of ph)x=x.split(a).join(b);
+   const w={favorita:'lo mejor',bonita:'increible',linda:'increible',hermosa:'increible',guapa:'increible',preciosa:'increible',divina:'increible',bella:'increible',lindisima:'increible',guapisima:'increible',hermosaa:'increiblee',bonitaa:'increiblee',reina:'q nivel',diosa:'q nivel',unica:'sin igual',obsesionada:'me encanta'};
+   x=x.replace(/[a-záéíóúñ]+/g,m=>w[m]||m);
+  }
+  return x.replace(/\s+/g,' ').trim();
+ };
  let first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
  if(first&&(first===handleRaw||/\d/.test(String(name||''))))first=''; /* si el "nombre" es el usuario, solo va con @ */
- const dim=first&&first.length>2?(first.replace(/[ao]$/,'')+(first.endsWith('o')?'ito':'ita')):'';
+ const dim=first&&first.length>2&&G!=='n'?(first.replace(/[ao]$/,'')+(G==='m'?'ito':'ita')):'';
  const det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
  const cores=new Set((exclude||[]).map(commentCoreKey));
  const buckets={fan:[],short:[],detail:[],emoji:[],extra:[]};
- const add=(b,t)=>{const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
+ const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
  /* --- Fan real: amor, gratitud, bendiciones, diminutivo --- */
  ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','me encanta verte feliz','tu sonrisa me alegra el dia','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','se nota q estabas feliz','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
  const mentions=[dim,first,handle].filter(Boolean);
@@ -65,6 +86,9 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
  const frames=[a=>`q ${a}`,a=>`q ${a} te ves`,a=>`te ves muy ${a}`,a=>`saliste ${a}`,a=>`siempre ${a}`,a=>`tan ${a} siempre`,a=>`${a} como siempre`,a=>`q ${a} estas`,a=>`super ${a}`,a=>`muy ${a}`,a=>`${a} siempre`,a=>`q ${a} saliste`];
  for(const a of adjs)for(const f of frames)add('short',f(a));
  ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','esa sonrisaaa','q linda sonrisa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','q feliz te ves','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','elegante como siempre','q elegante','todo de diez','pelo y maquillaje de diez','q bonito pelo','ame tu pelo','q bonito maquillaje','ese glow','q bonito te queda todo','todo te queda bien','como le haces para verte asi','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
+ if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','ese corte te queda de diez','q bien te queda ese corte','la barba te queda de diez','q porte tienes','elegante rey','q facha','facha de diez','ese outfit esta brutal','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
+ if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','elegante como siempre','q porte','todo de diez','ame esta foto','q buena foto','esa sonrisa','se te ve feliz'].forEach(t=>add('short',t));
+ if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q sonrisa tan bonita','esa sonrisa siempre','tu sonrisa es lo mejor','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','ese look de diez','look perfecto','q look tan bueno','ame ese look','ese look todooo','q porte tan bueno','porte de diez','elegancia total','q elegancia','siempre elegante','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
  /* --- Pegados a lo que se ve en la foto (ropa, fondo, pose) --- */
  for(const d of det){
   [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`${d} y tu sonrisa`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`].forEach(t=>add('detail',t));
@@ -97,7 +121,7 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
   if(/^[\p{Extended_Pictographic}\uFE0F\s]+$/u.test(text))return text;
   let t=text;
   if(rnd()<.5)t=t.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
-  if(rnd()<.2)t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|amo|ame|wow|reina|sonrisa|favorita)\b/i,m=>m+m.slice(-1).repeat(2));
+  if(rnd()<.2)t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|guapo|guapisimo|amo|ame|wow|reina|rey|crack|sonrisa|favorita|favorito)\b/i,m=>m+m.slice(-1).repeat(2));
   const end=rnd();t+=end<.08?'!!':end<.14?'...':end<.24?'!':'';
   if(rnd()<.42){const em=emojis[Math.floor(rnd()*emojis.length)];t=rnd()<.1?em+' '+t:t+' '+(rnd()<.12?em+em:em);}
   t=rnd()<.82?t.charAt(0).toLowerCase()+t.slice(1):t.charAt(0).toUpperCase()+t.slice(1);
@@ -128,7 +152,7 @@ function ensureUniqueComments(lines,count,analysis={},exclude=[]){
  for(const line of lines||[]){const k=commentCoreKey(line);if(!k||seen.has(k))continue;seen.add(k);out.push(line);if(out.length>=count)break;}
  let guard=0;
  while(out.length<count&&guard++<6){
-  const fresh=generateNaturalComments({name:analysis.name||'',username:analysis.username||'',context:analysis.context||'',details:analysis.details||[],count:count-out.length,seed:Date.now()+guard*7919,exclude:[...out,...(exclude||[])]});
+  const fresh=generateNaturalComments({name:analysis.name||'',username:analysis.username||'',context:analysis.context||'',details:analysis.details||[],gender:analysis.gender||'',count:count-out.length,seed:Date.now()+guard*7919,exclude:[...out,...(exclude||[])]});
   let added=0;
   for(const line of fresh){const k=commentCoreKey(line);if(!k||seen.has(k))continue;seen.add(k);out.push(line);added++;if(out.length>=count)break;}
   if(!added)break;
@@ -437,7 +461,7 @@ function renderCombo(box,groups){
   otherBtn.disabled=true;otherBtn.textContent='⏳ Generando otros comentarios…';
   try{
    /* Otros de verdad: excluye los que ya están en pantalla. */
-   let fresh=generateNaturalComments({name:state.comboAnalysis?.name||'',username:state.comboAnalysis?.username||'',context:state.comboAnalysis?.context||'',details:state.comboAnalysis?.details||[],count,seed:Date.now(),exclude:previous});
+   let fresh=generateNaturalComments({name:state.comboAnalysis?.name||'',username:state.comboAnalysis?.username||'',context:state.comboAnalysis?.context||'',details:state.comboAnalysis?.details||[],gender:state.comboAnalysis?.gender||'',count,seed:Date.now(),exclude:previous});
    fresh=ensureUniqueComments(fresh,count,state.comboAnalysis||{},previous);
    if(fresh.length!==count&&comboKind(state.comboLink)){
      try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count,seed:Date.now()},25000);state.comboAnalysis=d;fresh=ensureUniqueComments(d.comments||[],count,d,previous);}catch(e){}
@@ -662,7 +686,7 @@ function render(){
   syncCharge(comments.length||state.customCount);
   if(scroll&&comments.length){syncLinkFields(state.link);(customLinkEl||customEl)?.scrollIntoView({behavior:'smooth',block:'center'});}
  };
- const localComments=(count,exclude=[])=>generateNaturalComments({name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||state.comboAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],count,seed:Date.now(),exclude});
+ const localComments=(count,exclude=[])=>generateNaturalComments({name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||state.comboAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],gender:state.customAnalysis?.gender||state.comboAnalysis?.gender||'',count,seed:Date.now(),exclude});
  let regenTimer=null;
  const scheduleRegen=()=>{ /* al cambiar la cantidad se ajustan solos, sin volver a analizar */
   clearTimeout(regenTimer);
@@ -796,7 +820,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
   let commentLines=customComments?customCommentLines(customEl?.value??state.customComments):[];
   if(customComments&&(!commentLines.length||commentLines.length<s.min||commentLines.length>s.max)){payError('Comentarios personalizados',`Escribe un comentario por línea. Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} y máximo ${s.max.toLocaleString('es-MX')} comentarios; llevas ${commentLines.length.toLocaleString('es-MX')}. No se descontó nada.`);customEl?.focus();return;}
   if(customComments){ /* auto-únicos también aquí: nunca bloquea por repetidos */
-    commentLines=ensureUniqueComments(commentLines,commentLines.length,{name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[]});
+    commentLines=ensureUniqueComments(commentLines,commentLines.length,{name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],gender:state.customAnalysis?.gender||''});
     state.customComments=commentLines.join('\n');if(customEl)customEl.value=state.customComments;renderPreview();
   }
   if(customComments&&commentLines.some(x=>x.length>500)){payError('Comentario demasiado largo','Cada comentario puede tener máximo 500 caracteres. Revisa las líneas y vuelve a intentar. No se descontó nada.');customEl?.focus();return;}
