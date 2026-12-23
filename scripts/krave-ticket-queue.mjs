@@ -13,14 +13,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 const [cmd, a1, a2] = process.argv.slice(2);
-let replyText='';if(cmd==='reply'){replyText=fs.readFileSync(0,'utf8').trim();}
+let replyText='';if(cmd==='reply'||cmd==='avg-times'){replyText=fs.readFileSync(0,'utf8').trim();}
 let body = null;
 if (cmd === 'peek' && !a1) body = { action: 'ticket-queue' };
 else if (cmd === 'rescue' && !a1) body = { action: 'rescue-status', refresh: true };
+else if (cmd === 'avg-times' && replyText) { try { body = { action: 'avg-times', times: JSON.parse(replyText) }; } catch { console.error('avg-times: JSON inválido, ej. {"12460":12}'); process.exit(2); } }
 else if (cmd === 'open' && !a1) body = { action: 'ticket-open' };
 else if (cmd === 'reply' && /^\d+$/.test(a1 || '') && replyText) body = { action: 'ticket-reply', ticketId: a1, text: replyText, status: a2 || '' };
 else if (cmd === 'sent' && /^\d+$/.test(a1 || '') && a2) body = { action: 'ticket-sent', ticketId: a1, providerOrders: a2.split(',').map(x => x.trim()).filter(Boolean) };
-if (!body) { console.error('Uso: peek | rescue | open | sent <ticketId> <id,id,...> | reply <ticketId> [estado] < texto'); process.exit(2); }
+if (!body) { console.error('Uso: peek | rescue | avg-times (JSON por stdin) | open | sent <ticketId> <id,id,...> | reply <ticketId> [estado] < texto'); process.exit(2); }
 let token = process.env.KRAVE_PROCESSOR_TOKEN || '';
 if (!token) {
   const tokenPath = process.env.KRAVE_TOKEN_PATH || path.join(os.homedir(), '.config/kraveai/muse-ig-processor-token.txt');
