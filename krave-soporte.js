@@ -1,4 +1,4 @@
-/* Soporte Kravion v185: guardián 24/7 dentro de KraveAI.
+/* Soporte Kravion v186: guardián 24/7 dentro de KraveAI.
    El cliente escribe su problema; Kravion analiza con datos reales,
    resuelve solo lo que puede y avisa a Admin. Sin coins gratis. */
 (function(){
@@ -18,7 +18,8 @@ async function api(action,body={}){
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const style=document.createElement('style');
 style.textContent=`
-#kravionBtn{position:fixed;left:14px;bottom:150px;z-index:120;border:1px solid rgba(169,200,245,.55);background:linear-gradient(135deg,#07142e,#12305e);color:#f7faff;padding:12px 16px;border-radius:999px;font-weight:800;box-shadow:0 10px 24px rgba(0,0,0,.35);cursor:pointer}
+/* v186: a la derecha, encima de Creador; la mascota flotante queda libre a la izquierda. */
+#kravionBtn{position:fixed;right:14px;bottom:206px;z-index:120;border:1px solid rgba(169,200,245,.55);background:linear-gradient(135deg,#07142e,#12305e);color:#f7faff;padding:12px 16px;border-radius:999px;font-weight:800;box-shadow:0 10px 24px rgba(0,0,0,.35);cursor:pointer}
 body.locked #kravionBtn{display:none!important}
 #kravionSheet{position:fixed;inset:0;z-index:400;background:rgba(3,7,18,.72);backdrop-filter:blur(8px);display:none}
 #kravionSheet.open{display:block}
