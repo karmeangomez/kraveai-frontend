@@ -128,7 +128,8 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  Object.values(buckets).forEach(shuffle);
  /* Mezcla como un hilo real: mayoría fan/corto, algo de la foto, poco emoji. */
- const quota=det.length?{fan:.34,short:.27,detail:.32,emoji:.07}:{fan:.44,short:.36,detail:.13,emoji:.07};
+ const dq=det.length>=3?.32:det.length===2?.24:det.length===1?.15:.13;
+ const quota={fan:.44-dq/2,short:.36-dq/2,detail:dq,emoji:.07};
  const picked=[];
  for(const [b,q] of Object.entries(quota))picked.push(...buckets[b].slice(0,Math.round(count*q)));
  const rest=shuffle([...buckets.fan.slice(Math.round(count*quota.fan)),...buckets.short.slice(Math.round(count*quota.short)),...buckets.detail.slice(Math.round(count*quota.detail)),...buckets.emoji.slice(Math.round(count*quota.emoji))]);
