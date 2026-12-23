@@ -266,7 +266,7 @@ async function load(){
   if(state.services.length&&state.cachedAdmin===state.admin&&state.cachedUser===state.user){
    const groups=serviceGroups();
    if(!groups.some(g=>g.key===state.group)){
-    const preferred=state.network?groups.find(g=>g.network===state.network&&g.type==='followers')||groups.find(g=>g.network===state.network):groups.find(g=>g.key==='instagram|followers');
+    const preferred=(!state.network||state.network==='instagram')?groups.find(g=>g.key==='instagram|combo'):groups.find(g=>g.network===state.network&&g.type==='followers')||groups.find(g=>g.network===state.network);
     state.group=(preferred||groups[0])?.key||'';
    }
    const opts=groupServices(state.group);
@@ -294,7 +294,7 @@ async function load(){
    if(match)state.group=match.key;
   }
   if(!groups.some(g=>g.key===state.group)){
-   const preferred=state.network?groups.find(g=>g.network===state.network&&g.type==='followers')||groups.find(g=>g.network===state.network):groups.find(g=>g.key==='instagram|followers');
+   const preferred=(!state.network||state.network==='instagram')?groups.find(g=>g.key==='instagram|combo'):groups.find(g=>g.network===state.network&&g.type==='followers')||groups.find(g=>g.network===state.network);
    state.group=(preferred||groups[0])?.key||'';
   }
   const opts=groupServices(state.group);
@@ -315,6 +315,14 @@ function typeLabel(network,type){
  return TYPE_ES[type]||'Servicio';
 }
 function groupLabel(network,type){return `${NET_ES[network]||network} ${typeLabel(network,type)}`;}
+/* Mini instrucción bajo el selector, en todo el sistema (2026-12-23):
+   que se entienda que ahí se elige otro tipo de servicio. */
+function serviceHintHtml(networkGroups,network){
+ const labels=networkGroups.filter(g=>g.type!=='combo').slice(0,3).map(g=>typeLabel(g.network,g.type));
+ const more=networkGroups.filter(g=>g.type!=='combo').length>3?' y más':'';
+ if(network==='instagram')return `<small class="smm-service-hint">👆 Aquí eliges el servicio: empieza el ✨ VIP. Toca el menú para cambiar a ${esc(labels.join(', '))}${more}.</small>`;
+ return `<small class="smm-service-hint">👆 Toca el menú para elegir otro servicio: ${esc(labels.join(', '))}${more}.</small>`;
+}
 function serviceGroups(){
  const map=new Map();
  for(const s of state.services){
@@ -436,7 +444,7 @@ function renderCombo(box,groups){
   <button type="button" class="smm-change" id="smmChange">Redes</button></div>
   <label class="smm-field"><span>Servicio</span><select class="input" id="smmGroup" aria-label="Servicio de Instagram">
    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Servicio Premium Artista · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
-  </select></label>
+  </select>${serviceHintHtml(networkGroups,'instagram')}</label>
   <div class="smm-combo-head"><b>✨ Servicio Premium Artista</b><small>Pega el link y KraveAI detecta si es foto o video y reparte proporcional con los servicios más rápidos que dejan buena ganancia. ${plan.fixedSmall?'<b>Pequeño: precio fijo de 5,000 coins en foto o video.</b>':'<b>Servicio Premium Artista a mitad de precio en coins (-50%).</b>'} Puedes apagar lo que no quieras.</small></div>
   <label class="smm-field"><span>🔗 Link de la foto o video</span><input class="input" id="comboLink" type="url" inputmode="url" placeholder="https://www.instagram.com/p/… o /reel/…" value="${esc(state.comboLink)}" autocomplete="off" autocapitalize="none" spellcheck="false">
   <small class="smm-custom-hint" id="comboKind">${state.comboLink?(plan.kind?`Detectado: <b>${plan.kind==='video'?'▶️ Video / reel':plan.kind==='foto'?'📷 Foto':'📷▶️ Foto/video (link de Compartir)'}</b>`:'⚠️ Pega un link de Instagram /p/, /reel/ o /share/'):'Al pegar el link detecto foto o video y analizo los comentarios.'}</small></label>
@@ -567,7 +575,7 @@ function renderCombo(box,groups){
 function render(){
  const box=document.getElementById('smmResults');if(!box)return;
  const groups=serviceGroups().filter(g=>g.type==='combo'||!state.q||groupServices(g.key).length);
- if(state.group==='instagram|combo'){if(state.network==='instagram'){renderCombo(box,groups);return;}state.group='instagram|followers';}
+ if(state.group==='instagram|combo'){if(!state.network||state.network==='instagram'){renderCombo(box,groups);return;}state.group=(groups.find(g=>g.network===state.network&&g.type==='followers')||groups.find(g=>g.network===state.network)||groups[0])?.key||'';}
  if(groups.length&&!groups.some(g=>g.key===state.group))state.group=groups[0].key;
  const options=groupServices(state.group);
  let s=options.find(x=>x.id===state.selected)||options.find(x=>x.stats?.badges?.includes('recommended'))||options.find(x=>x.stats?.badges?.includes('best'))||options[0];
@@ -587,12 +595,12 @@ function render(){
   <label class="smm-field"><span>Servicio</span>
    <select class="input" id="smmGroup" aria-label="Servicio de ${esc(NET_ES[group.network]||group.network)}">
     ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Servicio Premium Artista · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
-   </select>
+   </select>${serviceHintHtml(networkGroups,group.network)}
   </label>`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>
   <label class="smm-field"><span>Servicio</span>
    <select class="input" id="smmGroup" aria-label="Servicio">
-    ${groups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${esc(g.label)}</option>`).join('')||'<option value="">Sin resultados</option>'}
-   </select>
+    ${groups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Servicio Premium Artista · todo junto':esc(g.label)}</option>`).join('')||'<option value="">Sin resultados</option>'}
+   </select><small class="smm-service-hint">👆 Toca el menú para elegir otro servicio de cualquier red.</small>
   </label>`}
   ${s?`<div class="smm-choice-head"><span>Opción elegida</span><small>${state.expanded?'Toca una opción':'Toca para ver todas'}</small></div>
   <button type="button" class="smm-selected" id="smmToggle" aria-expanded="${state.expanded}">
@@ -1178,13 +1186,13 @@ window.kraveGroups=async function(){
  return serviceGroups();
 };
 window.openSmmCatalog=function(network,q,group){
- state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:state.ownAccounts||null,ownSelected:state.ownSelected||[],ownAccountsError:'',group:group||'',expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
+ state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:state.ownAccounts||null,ownSelected:state.ownSelected||[],ownAccountsError:'',group:group||(network==='instagram'?'instagram|combo':''),expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
  netTitle.textContent='Nuevo pedido'+(network?' · '+(NET_ES[network]||network):'');netTitle.dataset.network=network||'';
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
 window.openNetwork=function(key){
  const net=networks.find(x=>x.key===key);if(!net)return;
- state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:state.ownAccounts||null,ownSelected:state.ownSelected||[],ownAccountsError:'',group:'',expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
+ state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:state.ownAccounts||null,ownSelected:state.ownSelected||[],ownAccountsError:'',group:key==='instagram'?'instagram|combo':'',expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
  netTitle.textContent='Nuevo pedido · '+net.name;netTitle.dataset.network=key;
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
