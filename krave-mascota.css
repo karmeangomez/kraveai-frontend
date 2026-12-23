@@ -1655,3 +1655,22 @@ body.krave-vip #kraveMascotaPerfil{background:transparent!important;overflow:vis
 /* flotante en VIP: transparente y sin marco, como las demás mascotas */
 body.krave-vip #kraveMascotaFlotante{background:transparent!important;border:0!important;border-color:transparent!important;box-shadow:none!important;overflow:visible!important}
 @media(prefers-reduced-motion:reduce){.krave-enigma-masc,.krave-enigma-masc img,.krave-enigma-rayo{animation:none}}
+
+/* ===== Enigma personaje 3D v169: mascota VIP como las demás.
+   Personaje 3D generado con fondo transparente (sin cuadro), respiración
+   y giro suave, ojos que brillan y párpados que cierran y abren. */
+.krave-enigma-masc{display:flex;align-items:center;justify-content:center}
+.enigma-personaje{position:relative;display:block;height:100%;max-width:100%;aspect-ratio:720/1114;transform-style:preserve-3d}
+.krave-enigma-masc img{inset:0;width:100%;height:100%;object-fit:contain;object-position:center;-webkit-mask-image:none;mask-image:none}
+.krave-enigma-masc img.enigma-halo{filter:blur(18px) brightness(1.3) saturate(1.5);opacity:.5}
+.krave-enigma-masc img.enigma-figura{filter:drop-shadow(0 16px 22px rgba(35,0,90,.55)) drop-shadow(0 0 16px rgba(139,92,246,.5))}
+.enigma-ojo-brillo{position:absolute;top:42.4%;width:13%;height:5.2%;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:radial-gradient(ellipse at center,rgba(255,255,255,.95) 0%,rgba(216,180,254,.85) 28%,rgba(168,85,247,.55) 55%,transparent 78%);filter:blur(2px);mix-blend-mode:screen;animation:kraveEnigmaOjosBrillan 2.8s ease-in-out infinite}
+.enigma-ojo-brillo.ojo-izq{left:40.3%}
+.enigma-ojo-brillo.ojo-der{left:75.1%}
+.enigma-parpado{position:absolute;top:42.4%;width:14.5%;height:6.4%;transform:translate(-50%,-50%) scaleY(0);transform-origin:50% 0;border-radius:50%;pointer-events:none;background:radial-gradient(ellipse at center,#241b4d 55%,rgba(36,27,77,.92) 78%,transparent 100%);animation:kraveEnigmaParpadea 4.6s ease-in-out infinite}
+.enigma-parpado.parpado-izq{left:40.3%}
+.enigma-parpado.parpado-der{left:75.1%}
+@keyframes kraveEnigmaOjosBrillan{0%,100%{opacity:.55;transform:translate(-50%,-50%) scale(.92)}50%{opacity:1;transform:translate(-50%,-50%) scale(1.14)}}
+@keyframes kraveEnigmaParpadea{0%,86%,100%{transform:translate(-50%,-50%) scaleY(0)}90%,93%{transform:translate(-50%,-50%) scaleY(1)}97%{transform:translate(-50%,-50%) scaleY(0)}}
+#kraveMascotaPerfil .enigma-ojo-brillo,#profileMascot .enigma-ojo-brillo{filter:blur(1px)}
+@media(prefers-reduced-motion:reduce){.enigma-ojo-brillo,.enigma-parpado{animation:none}}

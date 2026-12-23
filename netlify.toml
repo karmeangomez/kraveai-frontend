@@ -246,6 +246,12 @@
   force = true
 
 [[redirects]]
+  from = "/enigma-mascota.webp"
+  to = "/.netlify/functions/krave-enigma-mascota"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
