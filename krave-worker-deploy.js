@@ -924,48 +924,63 @@ async function createUserSession(env,u){const token=b64uBytes(crypto.getRandomVa
 async function sessionUser(env,req){const token=String(req.headers.get('x-krave-user')||'').trim();if(!token||!env.KRAVE_SMM)return null;const s=await env.KRAVE_SMM.get('session:'+await sessionHash(token),'json').catch(()=>null);if(!s||Date.parse(s.expiresAt)<Date.now())return null;const u=await getUser(env,s.username);return u&&u.active!==false?u:null;}
 
 function decodeHtmlText(v){return String(v||'').replace(/\\u([0-9a-f]{4})/gi,(m,h)=>String.fromCharCode(parseInt(h,16))).replace(/\\"/g,'"').replace(/\\\//g,'/').replace(/&quot;/g,'"').replace(/&#0?39;|&apos;/g,"'").replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();}
+/* Solo cuenta lo visible: coincidencia con límites de palabra (antes
+   "cap" salía de "capaz/captura", "hat" de "what", "red" de "pared",
+   "mar" de un nombre y "gala" de "regalo") y nunca lo negado
+   ("sin sombrero" / "no lleva gorra" NO es un sombrero). */
+function visibleMatch(re,hay){
+ const g=new RegExp(re.source,'gi');let m;
+ while((m=g.exec(hay))){
+  const before=hay.slice(Math.max(0,m.index-34),m.index).toLowerCase()
+   .replace(/sin duda|no s[oó]lo/g,'');
+  if(/(?:^|[\s;:,(])(sin|no|nunca|ningun[ao]?|without|not|never)\s+(?:lleva|trae|usa|tiene|hay|se ve|wearing|has)?\s*[^.;,]{0,18}$/.test(before))continue;
+  return m;
+ }
+ return null;
+}
 const COMMENT_DETAIL_RULES=[
- [/vestido rojo|red dress/i,'ese vestido rojo','vestido rojo'],[/vestido|dress/i,'ese vestido','vestido'],
- [/outfit|look|ropa|clothing|wearing/i,'ese outfit','outfit'],[/ducha|shower|baño|bathroom/i,'esa vibra fresca de la ducha','en la ducha'],
- [/playa|beach|bikini|swimsuit|traje de baño/i,'esa vibra de playa','en la playa'],[/piscina|alberca|pool/i,'esa vibra de alberca','en la alberca'],
- [/cumple|birthday|cake|pastel/i,'esa celebración','cumpleaños'],[/gimnasio|gym|workout|fitness|entren/i,'esa disciplina','en el gimnasio'],
- [/viaje|travel|vacation|vacaciones|trip/i,'ese viaje','de viaje'],[/concierto|concert|stage|escenario|singing|cantando/i,'ese momento en el escenario','en el concierto'],
- [/perro|dog/i,'esa compañía tan tierna','con su perro'],[/gato|cat/i,'esa compañía tan tierna','con su gato'],
- [/comida|food|restaurant|restaurante|coffee|café/i,'ese plan tan rico','en ese plan'],[/coche|carro|\bcar\b/i,'ese carro','con el carro'],
- [/espejo|mirror|selfie/i,'esa selfie','selfie'],[/sonrisa|smiling|smile/i,'esa sonrisa','sonriendo'],
- [/lentes de sol|sunglasses/i,'esos lentes de sol','con lentes de sol'],[/sombrero|gorra|\bhat\b|cap\b/i,'ese sombrero','con sombrero'],
- [/maquillaje|makeup|lipstick|labial/i,'ese maquillaje','maquillaje'],[/cabello|pelo|hair/i,'ese cabello','cabello'],
- [/mar|ocean|sea\b/i,'ese fondo con el mar','junto al mar'],[/montaña|mountain/i,'ese paisaje','en la montaña'],
- [/ciudad|city|street|calle/i,'ese fondo de la ciudad','en la ciudad'],[/noche|night|luces|lights/i,'esas luces de fondo','de noche'],
- [/flores|flowers/i,'ese detalle de flores','con flores'],[/música|music|guitar|guitarra/i,'esa vibra musical','música'],
- [/familia|family/i,'ese momento en familia','en familia'],[/amigas|amigos|friends/i,'ese momento con amigas','con amigas'],
- [/trabajo|work|office|oficina/i,'esa vibra profesional','en el trabajo'],[/deporte|sport|running|corriendo/i,'esa energía deportiva','haciendo deporte'],
- [/platead|silver|dorad|golden|lentejuela|sequin|brillo|brillante|sparkly/i,'ese brillo del look','look brillante'],
- [/gala|premios|awards|alfombra roja|red carpet|elegante|elegant/i,'esa elegancia de gala','de gala'],
- [/árbol|arbol|tree|raíces|raices|roots|bosque|forest/i,'ese fondo natural','fondo natural'],
- [/blanco|white/i,'ese tono blanco del look','look blanco'],[/negro|black/i,'ese look negro','look negro'],
- [/rojo|red/i,'ese toque rojo','toque rojo'],[/azul|blue/i,'ese tono azul','tono azul'],
- [/vestido largo|gown|long dress/i,'ese vestido largo','vestido largo'],
- [/hombros descubiertos|off[- ]shoulder|strapless/i,'ese escote del vestido','hombros descubiertos']];
+ [/vestido rojo|\bred dress\b/i,'ese vestido rojo','vestido rojo'],[/vestido|\bdress\b/i,'ese vestido','vestido'],
+ [/\boutfit\b|\blook\b/i,'ese outfit','outfit'],[/ducha|\bshower\b/i,'esa vibra fresca de la ducha','en la ducha'],
+ [/playa|\bbeach\b|bikini|traje de baño/i,'esa vibra de playa','en la playa'],[/piscina|alberca|\bpool\b/i,'esa vibra de alberca','en la alberca'],
+ [/cumpleaños|\bbirthday\b|pastel de cumple/i,'esa celebración','cumpleaños'],[/gimnasio|\bgym\b|\bworkout\b/i,'esa disciplina','en el gimnasio'],
+ [/concierto|\bconcert\b|escenario|\bstage\b|cantando|\bsinging\b/i,'ese momento en el escenario','en el concierto'],
+ [/\bperro\b|\bdog\b/i,'esa compañía tan tierna','con su perro'],[/\bgato\b|\bcat\b/i,'esa compañía tan tierna','con su gato'],
+ [/\bcoche\b|carro|\bcar\b/i,'ese carro','con el carro'],
+ [/espejo|\bmirror\b|\bselfie\b/i,'esa selfie','selfie'],[/sonrisa|sonriendo|\bsmiling\b|\bsmile\b/i,'esa sonrisa','sonriendo'],
+ [/lentes de sol|\bsunglasses\b/i,'esos lentes de sol','con lentes de sol'],[/sombrero|gorra|\bhat\b|\bcap\b/i,'ese sombrero','con sombrero'],
+ [/maquillaje|\bmakeup\b|labial|\blipstick\b/i,'ese maquillaje','maquillaje'],[/cabello|\bpelo\b|\bhair\b/i,'ese cabello','cabello'],
+ [/\bbarba\b|bigote|\bbeard\b/i,'esa barba','barba'],
+ [/\bmar\b|\bocean\b|\bsea\b/i,'ese fondo con el mar','junto al mar'],[/montaña|\bmountain\b/i,'ese paisaje','en la montaña'],
+ [/ciudad|\bcity\b/i,'ese fondo de la ciudad','en la ciudad'],[/\bcalle\b|\bstreet\b/i,'ese fondo de la calle','en la calle'],[/\bnoche\b|\bnight\b|\bluces\b|\blights\b/i,'esas luces de fondo','de noche'],
+ [/flores|\bflowers\b/i,'ese detalle de flores','con flores'],[/guitarra|\bguitar\b/i,'esa vibra musical','música'],
+ [/en familia|\bfamily\b/i,'ese momento en familia','en familia'],[/con amigas|con amigos|\bfriends\b/i,'ese momento con amigas','con amigas'],
+ [/platead|\bsilver\b|dorad|\bgolden\b|lentejuela|\bsequin\b/i,'ese brillo del look','look brillante'],
+ [/\bgala\b|alfombra roja|\bred carpet\b|elegante|\belegant\b/i,'esa elegancia de gala','de gala'],
+ [/árbol|arbol|\btree\b|bosque|\bforest\b/i,'ese fondo natural','fondo natural'],
+ [/vestido largo|\bgown\b|\blong dress\b/i,'ese vestido largo','vestido largo'],
+ [/hombros descubiertos|off[- ]shoulder|\bstrapless\b/i,'ese escote del vestido','hombros descubiertos']];
 function commentDetailsFrom(text,manual=''){
  const hay=String(text||'')+' '+String(manual||'');const details=[],labels=[];
- const COLORS=[[/negro|black/i,'negro'],[/blanco|white/i,'blanco'],[/rojo|red/i,'rojo'],[/rosa|rosado|pink/i,'rosa'],[/verde olivo|olive/i,'verde olivo'],[/verde|green/i,'verde'],[/beige|crema|cream/i,'beige'],[/azul|blue/i,'azul'],[/morado|p[uú]rpura|purple/i,'morado'],[/lila|lilac/i,'lila'],[/amarillo|yellow/i,'amarillo'],[/dorado|gold/i,'dorado'],[/plateado|silver/i,'plateado'],[/caf[eé]|marr[oó]n|brown/i,'café'],[/gris|gray|grey/i,'gris'],[/naranja|orange/i,'naranja'],[/turquesa|teal/i,'turquesa']];
- const GARMENTS=[[/vestido|dress/i,'vestido'],[/conjunto|outfit|look/i,'outfit'],[/blusa|blouse/i,'blusa'],[/\btop\b/i,'top'],[/falda|skirt/i,'falda'],[/pantal[oó]n|pants|jeans/i,'pantalón'],[/short/i,'short'],[/bikini|traje de ba[ñn]o|swimsuit/i,'traje de baño'],[/camisa|shirt/i,'camisa'],[/chaqueta|jacket/i,'chaqueta'],[/sudadera|hoodie/i,'sudadera'],[/tacones|heels/i,'tacones'],[/sandalias|sandals/i,'sandalias'],[/zapatos|shoes|sneakers|tenis/i,'zapatos'],[/medias|tights|leggings/i,'medias'],[/traje|suit/i,'traje']];
+ const COLORS=[[/negr[oa]|\bblack\b/i,'negro'],[/blanc[oa]|\bwhite\b/i,'blanco'],[/roj[oa]|\bred\b/i,'rojo'],[/rosa|rosad[oa]|\bpink\b/i,'rosa'],[/verde olivo|\bolive\b/i,'verde olivo'],[/verde|\bgreen\b/i,'verde'],[/beige|crema|\bcream\b/i,'beige'],[/azul|\bblue\b/i,'azul'],[/morad[oa]|p[uú]rpura|\bpurple\b/i,'morado'],[/lila|\blilac\b/i,'lila'],[/amarill[oa]|\byellow\b/i,'amarillo'],[/dorad[oa]|\bgold\b/i,'dorado'],[/platead[oa]|\bsilver\b/i,'plateado'],[/marr[oó]n|\bbrown\b/i,'café'],[/gris|\bgray\b|\bgrey\b/i,'gris'],[/naranja|\borange\b/i,'naranja'],[/turquesa|\bteal\b/i,'turquesa']];
+ const nearestColor=(around,center)=>{let best=null,bd=1e9;for(const[cre,c]of COLORS){const cm=visibleMatch(cre,around);if(!cm)continue;const d=Math.abs(cm.index-center);if(d<bd){bd=d;best=c;}}return best;};
+ const GARMENTS=[[/vestido|\bdress\b/i,'vestido'],[/conjunto|\boutfit\b|\blook\b/i,'outfit'],[/blusa|\bblouse\b/i,'blusa'],[/\btop\b/i,'top'],[/falda|\bskirt\b/i,'falda'],[/pantal[oó]n|\bpants\b|\bjeans\b/i,'pantalón'],[/\bshorts?\b/i,'short'],[/bikini|traje de ba[ñn]o|\bswimsuit\b/i,'traje de baño'],[/camisa|\bshirt\b/i,'camisa'],[/chaqueta|\bjacket\b/i,'chaqueta'],[/sudadera|\bhoodie\b/i,'sudadera'],[/tacones|\bheels\b/i,'tacones'],[/sandalias|\bsandals\b/i,'sandalias'],[/zapatos|\bshoes\b|\bsneakers\b/i,'zapatos'],[/\bmedias\b|\btights\b|\bleggings\b/i,'medias'],[/\btraje\b|\bsuit\b/i,'traje']];
  const low=hay.toLowerCase();
- for(const[gre,g]of GARMENTS){const gm=low.match(gre);if(!gm)continue;const around=low.slice(Math.max(0,gm.index-45),gm.index+70);const col=COLORS.find(([cre])=>cre.test(around));const plural=/s$/.test(g);const d=plural?`ese detalle de ${g}${col?' '+col[1]+'s':''}`:(col?`ese ${g} ${col[1]}`:`ese ${g}`);if(!details.includes(d)){details.push(d);labels.push(col?`${g} ${col[1]}`:g);}if(details.length>=3)break;}
- const bg=low.match(/fondo[^.;]{0,60}|background[^.;]{0,60}/);if(bg){const col=COLORS.find(([cre])=>cre.test(bg[0]));if(col){details.push(`ese fondo ${col[1]}`);labels.push(`fondo ${col[1]}`);}}
- const POSES=[[/agachad|crouch/i,'esa pose agachada','pose agachada'],[/sentad|sitting/i,'esa pose sentada','pose sentada'],[/de pie|standing/i,'esa pose de pie','pose de pie'],[/acostad|lying/i,'esa pose acostada','pose acostada'],[/primer plano|close[- ]up/i,'ese primer plano','primer plano'],[/mirando a la c[aá]mara|looking at (the )?camera/i,'esa mirada a la cámara','mirada a cámara'],[/de espaldas|back to/i,'esa pose de espaldas','de espaldas'],[/de perfil|profile/i,'esa pose de perfil','de perfil'],[/selfie/i,'esa selfie','selfie'],[/al rev[eé]s|upside down/i,'esa foto al revés','foto al revés']];
- for(const[re,d,l]of POSES)if(re.test(hay)&&!details.includes(d)){details.push(d);labels.push(l);}
- const OBJECTS=[[/flores rosas|pink flowers/i,'ese detalle de flores rosas','flores rosas'],[/flores|flowers/i,'ese detalle de flores','flores'],[/tel[eé]fono|celular|phone/i,'ese celular en la foto','celular'],[/espejo|mirror/i,'ese espejo','espejo'],[/silla|chair/i,'esa silla','silla'],[/bolso|bolsa|bag/i,'ese bolso','bolso'],[/gafas|lentes|sunglasses|glasses/i,'ese detalle de lentes','lentes'],[/sombrero|gorra|hat|cap/i,'ese sombrero','sombrero'],[/libro|book/i,'ese libro','libro'],[/caf[eé]|coffee/i,'ese café','café']];
- for(const[re,d,l]of OBJECTS)if(re.test(hay)&&!details.includes(d)){details.push(d);labels.push(l);}
- for(const[re,detail,label]of COMMENT_DETAIL_RULES){if(re.test(hay)){if(!details.includes(detail))details.push(detail);if(!labels.includes(label))labels.push(label);}}
+ const FEMG=new Set(['blusa','falda','camisa','chaqueta','sudadera']);
+ for(const[gre,g]of GARMENTS){const gm=visibleMatch(gre,low);if(!gm)continue;const start=Math.max(0,gm.index-30);const around=low.slice(start,gm.index+45);const col=nearestColor(around,gm.index-start);const fem=FEMG.has(g);const colTxt=col?(fem?col.replace(/o$/,'a'):col):'';const plural=/s$/.test(g);const d=plural?`ese detalle de ${g}${col?' '+col+'s':''}`:(col?`${fem?'esa':'ese'} ${g} ${colTxt}`:`${fem?'esa':'ese'} ${g}`);if(!details.includes(d)){details.push(d);labels.push(col?`${g} ${colTxt}`:g);}if(details.length>=3)break;}
+ const bg=low.match(/fondo[^.;]{0,60}|background[^.;]{0,60}/);if(bg&&!/fondo\s*:\s*(no se ve|ninguno)/.test(bg[0])){const col=COLORS.find(([cre])=>visibleMatch(cre,bg[0]));if(col){details.push(`ese fondo ${col[1]}`);labels.push(`fondo ${col[1]}`);}}
+ const POSES=[[/agachad|\bcrouch/i,'esa pose agachada','pose agachada'],[/sentad|\bsitting\b/i,'esa pose sentada','pose sentada'],[/de pie|\bstanding\b/i,'esa pose de pie','pose de pie'],[/acostad|\blying\b/i,'esa pose acostada','pose acostada'],[/primer plano|close[- ]up/i,'ese primer plano','primer plano'],[/mirando a la c[aá]mara|looking at (the )?camera/i,'esa mirada a la cámara','mirada a cámara'],[/de espaldas|back to/i,'esa pose de espaldas','de espaldas'],[/de perfil|\bprofile\b/i,'esa pose de perfil','de perfil'],[/\bselfie\b/i,'esa selfie','selfie'],[/al rev[eé]s|upside down/i,'esa foto al revés','foto al revés']];
+ for(const[re,d,l]of POSES)if(visibleMatch(re,hay)&&!details.includes(d)){details.push(d);labels.push(l);}
+ const OBJECTS=[[/flores rosas|\bpink flowers\b/i,'ese detalle de flores rosas','flores rosas'],[/flores|\bflowers\b/i,'ese detalle de flores','flores'],[/tel[eé]fono|celular|\bphone\b/i,'ese celular en la foto','celular'],[/espejo|\bmirror\b/i,'ese espejo','espejo'],[/\bsilla\b|\bchair\b/i,'esa silla','silla'],[/bolso|bolsa|\bbag\b/i,'ese bolso','bolso'],[/gafas|lentes|\bsunglasses\b|\bglasses\b/i,'ese detalle de lentes','lentes'],[/sombrero|gorra|\bhat\b|\bcap\b/i,'ese sombrero','sombrero'],[/\blibro\b|\bbook\b/i,'ese libro','libro'],[/caf[eé](?![a-záéíóúñ])|\bcoffee\b/i,'ese café','café']];
+ for(const[re,d,l]of OBJECTS)if(visibleMatch(re,hay)&&!details.includes(d)){details.push(d);labels.push(l);}
+ for(const[re,detail,label]of COMMENT_DETAIL_RULES){if(visibleMatch(re,hay)){if(!details.includes(detail))details.push(detail);if(!labels.includes(label))labels.push(label);}}
  const m=String(manual||'').trim();
  if(m&&!details.some(d=>d.toLowerCase().includes(m.toLowerCase())))details.unshift(m.length<42?('eso de '+m):m);
  let gender='';
  const pm=low.match(/persona\s*:\s*(hombre|mujer|grupo|no se distingue)/);
  if(pm)gender=pm[1]==='hombre'?'hombre':pm[1]==='mujer'?'mujer':'';
- if(!gender){const masc=/\b(hombre|chico|masculino|barba|bigote|él|el cantante|el artista)\b/.test(low),fem=/\b(mujer|chica|femenina|ella|la cantante|la artista|vestido|falda|tacones|bikini|maquillaje)\b/.test(low);if(masc&&!fem)gender='hombre';else if(fem&&!masc)gender='mujer';}
- return{details:details.slice(0,8),labels:labels.slice(0,6),gender};
+ if(!gender){const masc=!!visibleMatch(/\b(hombre|chico|masculino|barba|bigote)\b/i,low),fem=!!visibleMatch(/\b(mujer|chica|femenina)\b|vestido|falda|tacones|bikini|maquillaje/i,low);if(masc&&!fem)gender='hombre';else if(fem&&!masc)gender='mujer';}
+ const dedup=details.filter(d=>!details.some(o=>o!==d&&o.includes(d.replace(/^(ese|esa) /,''))));
+ return{details:dedup.slice(0,8),labels:[...new Set(labels)].slice(0,6),gender};
 }
 async function fetchTextTimeout(url,ms=9000){
  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
@@ -985,7 +1000,7 @@ function igField(html,key){
 }
 async function visionDescribe(env,bytes){
  if(!env||!env.AI||!bytes||!bytes.length)return '';
- const prompt='Describe en español, en una sola línea, solo lo visible. PRIMERO identifica a la persona principal de la foto: mira cara, cabello, barba/bigote, maquillaje, cuerpo y ropa, y di si es hombre o mujer; si hay varias personas di grupo; si de verdad no se distingue di no se distingue, nunca adivines. Formato exacto: persona: hombre|mujer|grupo|no se distingue; ropa: prenda y color exacto; fondo: color; pose: ...; objetos: ...; ambiente: .... No inventes.';
+ const prompt='Describe en español, en una sola línea, SOLO lo que se ve claramente en la imagen. Regla dura: si algo no se ve claramente, escribe no se ve; nunca supongas ni completes. No menciones sombrero, gorra, lentes ni ningún accesorio u objeto si no se ve claramente en la foto. PRIMERO identifica a la persona principal: mira cara, cabello, barba/bigote, maquillaje, cuerpo y ropa, y di si es hombre o mujer; si hay varias personas di grupo; si de verdad no se distingue di no se distingue. Formato exacto: persona: hombre|mujer|grupo|no se distingue; ropa: prenda y color exacto o no se ve; fondo: color o no se ve; pose: ... o no se ve; expresion: sonriendo|serio|no se ve; objetos: solo objetos claramente visibles o ninguno; ambiente: ... o no se ve.';
  try{
   let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
   const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+btoa(bin)}}]}],max_tokens:180});
@@ -998,6 +1013,30 @@ async function visionDescribe(env,bytes){
    if(text)return text;}catch(e){}
  }
  return '';
+}
+/* Segunda mirada solo para objetos/accesorios detectados: la visión a
+   veces inventa un sombrero o unos lentes. Si al preguntar directo no
+   confirma que se ve claramente, el objeto se quita y ningún comentario
+   lo menciona. Ante la duda, fuera. */
+async function verifyVisibleObjects(env,bytes,found){
+ const CHECK=[['sombrero','un sombrero o gorra'],['lentes','unos lentes o gafas'],['bolso','un bolso o bolsa'],['espejo','un espejo'],['silla','una silla'],['libro','un libro'],['café','una taza o vaso de café'],['celular','un celular o teléfono'],['flores','flores'],['flores rosas','flores rosas']];
+ const present=CHECK.filter(([label])=>found.labels.includes(label)).slice(0,3);
+ if(!present.length||!env||!env.AI||!bytes||!bytes.length)return found;
+ let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
+ const url='data:image/jpeg;base64,'+btoa(bin);
+ const results=await Promise.all(present.map(async([label,what])=>{
+  try{
+   const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{messages:[{role:'user',content:[{type:'text',text:`Mira la foto con cuidado. ¿Se ve claramente ${what} en la imagen? Responde solo sí o no. Si no estás seguro, responde no.`},{type:'image_url',image_url:{url}}]}],max_tokens:8});
+   const t=decodeHtmlText(out?.response||out?.description||'').toLowerCase();
+   return[label,/^\s*s[ií]\b/.test(t)];
+  }catch(e){return[label,false];}
+ }));
+ for(const[label,ok]of results){
+  if(ok)continue;
+  found.labels=found.labels.filter(l=>l!==label);
+  found.details=found.details.filter(d=>!d.toLowerCase().includes(label));
+ }
+ return found;
 }
 async function analyzeIgLink(env,link){
  let name='',username='',context='',caption='',image='',alt='',location='';
@@ -1028,7 +1067,10 @@ async function analyzeIgLink(env,link){
  caption=(igField(html,'text')&&igField(html,'text').length>10?igField(html,'text'):'')||desc.replace(/^[\d.,]+\s*(likes?|me gusta)[^:]*:\s*/i,'').replace(/^.*?on Instagram:\s*/i,'').replace(/^.*?en Instagram:\s*/i,'').replace(/^["“]|["”]$/g,'').trim();
  name=(fullName||(title.match(/^([^(@]+?)\s*\(@/)||[])[1]||'').trim().split(/\s+/)[0].replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g,'$1 $2').split(/\s+/)[0]||'';
  if(!name&&username){const first=username.replace(/[._]+/g,' ').replace(/\d+/g,'').trim().split(/\s+/)[0];if(first&&first.length>2)name=first[0].toUpperCase()+first.slice(1);}
- const found=commentDetailsFrom([alt,caption,location].join(' '));let gender=found.gender||'';
+ /* Detalles SOLO de la imagen: descripción de la foto (alt) y visión.
+    El caption y la ubicación nunca crean detalles: pueden mencionar
+    cosas que no se ven en la foto. */
+ let found=commentDetailsFrom(alt||'');let gender=found.gender||'';
  context=found.labels.join(' · ');
  let source=alt?'descripción de la imagen de Instagram':caption?'texto de la publicación':image?'foto de la publicación':'';
  /* Visión real de la imagen cuando el binding Workers AI (AI) existe. */
@@ -1037,8 +1079,10 @@ async function analyzeIgLink(env,link){
    const ir=await fetch(image,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'image/avif,image/webp,image/jpeg,image/png,*/*','referer':'https://www.instagram.com/'}});clearTimeout(t);
    const bytes=new Uint8Array(await ir.arrayBuffer());
    const vision=bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
-   if(vision){const vf=commentDetailsFrom(vision);if(vf.gender)gender=vf.gender;for(const d of vf.details)if(!found.details.includes(d))found.details.unshift(d);
-    if(vf.labels.length)context=vf.labels.join(' · ');else{context=vision.slice(0,160);if(!found.details.length)found.details.push('ese look de la foto');}alt=vision;source='visión de la imagen';}
+   if(vision){let vf=commentDetailsFrom(vision);vf=await verifyVisibleObjects(env,bytes,vf);
+    if(vf.gender)gender=vf.gender;
+    /* La visión de la foto manda: reemplaza cualquier detalle previo. */
+    found=vf;context=vf.labels.join(' · ');alt=vision;source='visión de la imagen';}
   }catch(e){}
  }
  if(found.details.includes('ese vestido rojo')){found.details=found.details.filter(d=>d!=='ese vestido');const li=found.labels.indexOf('vestido');if(li>-1)found.labels.splice(li,1);context=found.labels.join(' · ');}
@@ -1052,7 +1096,7 @@ async function analyzeUploadedPhoto(env,dataUrl){
  const bin=atob(m[2]);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
  const vision=await visionDescribe(env,bytes);
  if(!vision)return{read:false,reason:'vision_fallo',details:[],context:'',detected:'',source:'',ai:true};
- const found=commentDetailsFrom(vision);
+ let found=commentDetailsFrom(vision);found=await verifyVisibleObjects(env,bytes,found);
  return{read:true,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',gender:found.gender||'',detected:[found.gender==='hombre'?'👨 hombre':found.gender==='mujer'?'👩 mujer':'',found.labels.join(' · ')].filter(Boolean).join(' · '),source:'visión de la foto subida',reason:'',ai:true};
 }
 /* Clave anti-repetidos: si el comentario es solo emoji (muy común en fans),
@@ -1094,28 +1138,45 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
  let first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
  if(first&&(first===handleRaw||/\d/.test(String(name||''))))first=''; /* si el "nombre" es el usuario, solo va con @ */
  const dim=first&&first.length>2&&G!=='n'?(first.replace(/[ao]$/,'')+(G==='m'?'ito':'ita')):'';
- const det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
+ let det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
+ /* Solo se comenta lo que la visión vio en la URL: sonrisa, pelo,
+    maquillaje, barba, corte, outfit o elegancia solo salen si ese
+    detalle viene detectado. Sin detalle, comentarios seguros de foto. */
+ const ctxText=String(context||'').trim().toLowerCase();
+ if(!det.length&&ctxText&&ctxText.length<60&&!ctxText.includes('·'))det=[ctxText];
+ const detText=det.join(' ');
+ const hasSmile=/sonrisa|sonriendo/.test(detText),hasHair=/cabello|\bpelo\b/.test(detText),
+       hasMakeup=/maquillaje/.test(detText),hasBeard=/barba|bigote/.test(detText),
+       hasOutfit=/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|camisa|chaqueta|sudadera|traje|\blook\b/.test(detText),
+       hasElegant=/gala|elegante|traje|vestido largo/.test(detText);
  const cores=new Set((exclude||[]).map(commentCoreKey));
  const buckets={fan:[],short:[],detail:[],emoji:[],extra:[]};
  const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
  /* --- Fan real: amor, gratitud, bendiciones, diminutivo --- */
- ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','me encanta verte feliz','tu sonrisa me alegra el dia','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','se nota q estabas feliz','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
+ ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','gracias por esta foto','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
  const mentions=[dim,first,handle].filter(Boolean);
  for(const m of mentions){
   [`te amo ${m}`,`hola ${m}`,`tan bonita ${m}`,`${m} eres mi favorita`,`${m} siempre tan bonita`,`gracias ${m}`,`dios te bendiga ${m}`,`${m} te debo tanto`,`q linda ${m}`,`${m} hermosa como siempre`,`mi ${m} hermosa`,`${m} de mi corazon`,`te quiero ${m}`,`${m} tu siempre tan bonita`,`bendiciones ${m}`,`${m} eres un sol`].forEach(t=>add('fan',t));
  }
- if(handle)[`${handle} q bonitaaa`,`${handle} te amo`,`ame esta foto ${handle}`,`${handle} siempre hermosa`,`q linda ${handle}`,`${handle} eres mi favorita`,`gracias por existir ${handle}`,`${handle} q hermosa`,`${handle} ame tu foto`,`q guapa ${handle}`,`${handle} mi favorita`,`te quiero ${handle}`,`${handle} bendiciones`,`hola ${handle} q bonita`,`${handle} tu sonrisa`,`ame ${handle}`].forEach(t=>add('fan',t));
+ if(handle)[`${handle} q bonitaaa`,`${handle} te amo`,`ame esta foto ${handle}`,`${handle} siempre hermosa`,`q linda ${handle}`,`${handle} eres mi favorita`,`gracias por existir ${handle}`,`${handle} q hermosa`,`${handle} ame tu foto`,`q guapa ${handle}`,`${handle} mi favorita`,`te quiero ${handle}`,`${handle} bendiciones`,`hola ${handle} q bonita`,`ame ${handle}`].forEach(t=>add('fan',t));
  /* --- Cortos normales, como se comenta en IG --- */
  const adjs=['bonita','linda','hermosa','guapa','preciosa','radiante','divina','bella','lindisima','guapisima','hermosaa','bonitaa'];
  const frames=[a=>`q ${a}`,a=>`q ${a} te ves`,a=>`te ves muy ${a}`,a=>`saliste ${a}`,a=>`siempre ${a}`,a=>`tan ${a} siempre`,a=>`${a} como siempre`,a=>`q ${a} estas`,a=>`super ${a}`,a=>`muy ${a}`,a=>`${a} siempre`,a=>`q ${a} saliste`];
  for(const a of adjs)for(const f of frames)add('short',f(a));
- ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','esa sonrisaaa','q linda sonrisa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','q feliz te ves','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','elegante como siempre','q elegante','todo de diez','pelo y maquillaje de diez','q bonito pelo','ame tu pelo','q bonito maquillaje','ese glow','q bonito te queda todo','todo te queda bien','como le haces para verte asi','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
- if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','ese corte te queda de diez','q bien te queda ese corte','la barba te queda de diez','q porte tienes','elegante rey','q facha','facha de diez','ese outfit esta brutal','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
- if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','elegante como siempre','q porte','todo de diez','ame esta foto','q buena foto','esa sonrisa','se te ve feliz'].forEach(t=>add('short',t));
- if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q sonrisa tan bonita','esa sonrisa siempre','tu sonrisa es lo mejor','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','ese look de diez','look perfecto','q look tan bueno','ame ese look','ese look todooo','q porte tan bueno','porte de diez','elegancia total','q elegancia','siempre elegante','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
+ ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','todo de diez','ese glow','como le haces para verte asi'].forEach(t=>add('short',t));
+ if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','q porte tienes','q facha','facha de diez','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
+ if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','q porte','todo de diez','ame esta foto','q buena foto'].forEach(t=>add('short',t));
+ if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','q porte tan bueno','porte de diez','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
+ /* Solo si la visión lo vio en la foto: */
+ if(hasSmile)['esa sonrisaaa','q linda sonrisa','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','tu sonrisa me alegra el dia','se te ve feliz','q feliz te ves'].forEach(t=>add('short',t));
+ if(hasHair)['q bonito pelo','ame tu pelo','ese pelo de diez'].forEach(t=>add('short',t));
+ if(hasMakeup)['q bonito maquillaje','pelo y maquillaje de diez'].forEach(t=>add('short',t));
+ if(hasBeard&&G==='m')['la barba te queda de diez','esa barba todooo'].forEach(t=>add('short',t));
+ if(hasOutfit)['ese outfit esta brutal','q bonito te queda todo','todo te queda bien','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
+ if(hasElegant)['elegante como siempre','q elegante','elegancia total','q elegancia'].forEach(t=>add('short',t));
  /* --- Pegados a lo que se ve en la foto (ropa, fondo, pose) --- */
  for(const d of det){
-  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`${d} y tu sonrisa`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`].forEach(t=>add('detail',t));
+  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`,`${d} en esta foto todooo`,`ame como se ve ${d}`,`${d} de diez`,`q bien luce ${d}`,`${d} y tu, combinacion perfecta`,`en serio ame ${d}`].forEach(t=>add('detail',t));
  }
  for(const d of det)if(/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|look/.test(d))add('detail',`de donde es ${d}?`);
  if(!det.length)['ame esta foto en serio','q bonita foto en serio'].forEach(t=>add('detail',t));
@@ -1125,15 +1186,17 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
     intensificador o cierre corto solo en una parte, no en todos. */
  /* Solo si piden muchos (500-1000): variantes, no salen en pedidos normales. */
  const baseShort=[...buckets.short];
- for(const b of baseShort)for(const c of ['en serio','de verdad','hoy','siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ for(const b of baseShort)for(const c of ['en serio','de verdad','hoy','siempre','con todo','por siempre'])if(!b.includes(c))add('extra',b+' '+c);
  const baseFan=[...buckets.fan];
- for(const b of baseFan)for(const c of ['siempre','con todo mi corazon','de verdad'])if(!b.includes(c))add('extra',b+' '+c);
+ for(const b of baseFan)for(const c of ['siempre','con todo mi corazon','de verdad','hoy','con todo','por siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ const baseDetail=[...buckets.detail];
+ for(const b of baseDetail)for(const c of ['en serio','de verdad','hoy'])if(!b.includes(c))add('extra',b+' '+c);
  for(const a of adjs)for(const i of ['muy','super','tan'])for(const v of ['te ves','saliste','estas'])add('extra',`${v} ${i} ${a}`);
  let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  Object.values(buckets).forEach(shuffle);
  /* Mezcla como un hilo real: mayoría fan/corto, algo de la foto, poco emoji. */
- const quota={fan:.42,short:.33,detail:.18,emoji:.07};
+ const quota=det.length?{fan:.34,short:.27,detail:.32,emoji:.07}:{fan:.44,short:.36,detail:.13,emoji:.07};
  const picked=[];
  for(const [b,q] of Object.entries(quota))picked.push(...buckets[b].slice(0,Math.round(count*q)));
  const rest=shuffle([...buckets.fan.slice(Math.round(count*quota.fan)),...buckets.short.slice(Math.round(count*quota.short)),...buckets.detail.slice(Math.round(count*quota.detail)),...buckets.emoji.slice(Math.round(count*quota.emoji))]);
@@ -2165,9 +2228,11 @@ export default {
         const analyzed=action==='analyze-photo'?await analyzeUploadedPhoto(env,input.image):await analyzeIgLink(env,link);
         const manualName=String(input.name||'').trim().slice(0,60),manualContext=String(input.context||'').trim().slice(0,160);
         const name=manualName||analyzed.name||'';
-        const merged=commentDetailsFrom([analyzed.alt,analyzed.caption,analyzed.location].join(' '),manualContext);
+        /* Nada de caption: solo lo visto en la foto + lo que la persona
+           escribió como contexto. */
+        const merged=commentDetailsFrom('',manualContext);
         const details=[...new Set([...(analyzed.details||[]),...merged.details])].slice(0,8);
-        const context=manualContext||analyzed.context||merged.labels.join(' · ');const gender=merged.gender||analyzed.gender||input.gender||'';
+        const context=manualContext||analyzed.context||merged.labels.join(' · ');const gender=analyzed.gender||merged.gender||input.gender||'';
         if(action==='analyze-link'||action==='analyze-photo'){
           const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
           const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender):[];

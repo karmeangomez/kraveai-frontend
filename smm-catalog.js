@@ -70,28 +70,45 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
  let first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
  if(first&&(first===handleRaw||/\d/.test(String(name||''))))first=''; /* si el "nombre" es el usuario, solo va con @ */
  const dim=first&&first.length>2&&G!=='n'?(first.replace(/[ao]$/,'')+(G==='m'?'ito':'ita')):'';
- const det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
+ let det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
+ /* Solo se comenta lo que la visión vio en la URL: sonrisa, pelo,
+    maquillaje, barba, corte, outfit o elegancia solo salen si ese
+    detalle viene detectado. Sin detalle, comentarios seguros de foto. */
+ const ctxText=String(context||'').trim().toLowerCase();
+ if(!det.length&&ctxText&&ctxText.length<60&&!ctxText.includes('·'))det=[ctxText];
+ const detText=det.join(' ');
+ const hasSmile=/sonrisa|sonriendo/.test(detText),hasHair=/cabello|\bpelo\b/.test(detText),
+       hasMakeup=/maquillaje/.test(detText),hasBeard=/barba|bigote/.test(detText),
+       hasOutfit=/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|camisa|chaqueta|sudadera|traje|\blook\b/.test(detText),
+       hasElegant=/gala|elegante|traje|vestido largo/.test(detText);
  const cores=new Set((exclude||[]).map(commentCoreKey));
  const buckets={fan:[],short:[],detail:[],emoji:[],extra:[]};
  const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
  /* --- Fan real: amor, gratitud, bendiciones, diminutivo --- */
- ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','me encanta verte feliz','tu sonrisa me alegra el dia','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','se nota q estabas feliz','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
+ ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','gracias por esta foto','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
  const mentions=[dim,first,handle].filter(Boolean);
  for(const m of mentions){
   [`te amo ${m}`,`hola ${m}`,`tan bonita ${m}`,`${m} eres mi favorita`,`${m} siempre tan bonita`,`gracias ${m}`,`dios te bendiga ${m}`,`${m} te debo tanto`,`q linda ${m}`,`${m} hermosa como siempre`,`mi ${m} hermosa`,`${m} de mi corazon`,`te quiero ${m}`,`${m} tu siempre tan bonita`,`bendiciones ${m}`,`${m} eres un sol`].forEach(t=>add('fan',t));
  }
- if(handle)[`${handle} q bonitaaa`,`${handle} te amo`,`ame esta foto ${handle}`,`${handle} siempre hermosa`,`q linda ${handle}`,`${handle} eres mi favorita`,`gracias por existir ${handle}`,`${handle} q hermosa`,`${handle} ame tu foto`,`q guapa ${handle}`,`${handle} mi favorita`,`te quiero ${handle}`,`${handle} bendiciones`,`hola ${handle} q bonita`,`${handle} tu sonrisa`,`ame ${handle}`].forEach(t=>add('fan',t));
+ if(handle)[`${handle} q bonitaaa`,`${handle} te amo`,`ame esta foto ${handle}`,`${handle} siempre hermosa`,`q linda ${handle}`,`${handle} eres mi favorita`,`gracias por existir ${handle}`,`${handle} q hermosa`,`${handle} ame tu foto`,`q guapa ${handle}`,`${handle} mi favorita`,`te quiero ${handle}`,`${handle} bendiciones`,`hola ${handle} q bonita`,`ame ${handle}`].forEach(t=>add('fan',t));
  /* --- Cortos normales, como se comenta en IG --- */
  const adjs=['bonita','linda','hermosa','guapa','preciosa','radiante','divina','bella','lindisima','guapisima','hermosaa','bonitaa'];
  const frames=[a=>`q ${a}`,a=>`q ${a} te ves`,a=>`te ves muy ${a}`,a=>`saliste ${a}`,a=>`siempre ${a}`,a=>`tan ${a} siempre`,a=>`${a} como siempre`,a=>`q ${a} estas`,a=>`super ${a}`,a=>`muy ${a}`,a=>`${a} siempre`,a=>`q ${a} saliste`];
  for(const a of adjs)for(const f of frames)add('short',f(a));
- ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','esa sonrisaaa','q linda sonrisa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','q feliz te ves','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','elegante como siempre','q elegante','todo de diez','pelo y maquillaje de diez','q bonito pelo','ame tu pelo','q bonito maquillaje','ese glow','q bonito te queda todo','todo te queda bien','como le haces para verte asi','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
- if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','ese corte te queda de diez','q bien te queda ese corte','la barba te queda de diez','q porte tienes','elegante rey','q facha','facha de diez','ese outfit esta brutal','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
- if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','elegante como siempre','q porte','todo de diez','ame esta foto','q buena foto','esa sonrisa','se te ve feliz'].forEach(t=>add('short',t));
- if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q sonrisa tan bonita','esa sonrisa siempre','tu sonrisa es lo mejor','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','ese look de diez','look perfecto','q look tan bueno','ame ese look','ese look todooo','q porte tan bueno','porte de diez','elegancia total','q elegancia','siempre elegante','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
+ ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','todo de diez','ese glow','como le haces para verte asi'].forEach(t=>add('short',t));
+ if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','q porte tienes','q facha','facha de diez','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
+ if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','q porte','todo de diez','ame esta foto','q buena foto'].forEach(t=>add('short',t));
+ if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','q porte tan bueno','porte de diez','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
+ /* Solo si la visión lo vio en la foto: */
+ if(hasSmile)['esa sonrisaaa','q linda sonrisa','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','tu sonrisa me alegra el dia','se te ve feliz','q feliz te ves'].forEach(t=>add('short',t));
+ if(hasHair)['q bonito pelo','ame tu pelo','ese pelo de diez'].forEach(t=>add('short',t));
+ if(hasMakeup)['q bonito maquillaje','pelo y maquillaje de diez'].forEach(t=>add('short',t));
+ if(hasBeard&&G==='m')['la barba te queda de diez','esa barba todooo'].forEach(t=>add('short',t));
+ if(hasOutfit)['ese outfit esta brutal','q bonito te queda todo','todo te queda bien','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
+ if(hasElegant)['elegante como siempre','q elegante','elegancia total','q elegancia'].forEach(t=>add('short',t));
  /* --- Pegados a lo que se ve en la foto (ropa, fondo, pose) --- */
  for(const d of det){
-  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`${d} y tu sonrisa`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`].forEach(t=>add('detail',t));
+  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`,`${d} en esta foto todooo`,`ame como se ve ${d}`,`${d} de diez`,`q bien luce ${d}`,`${d} y tu, combinacion perfecta`,`en serio ame ${d}`].forEach(t=>add('detail',t));
  }
  for(const d of det)if(/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|look/.test(d))add('detail',`de donde es ${d}?`);
  if(!det.length)['ame esta foto en serio','q bonita foto en serio'].forEach(t=>add('detail',t));
@@ -101,15 +118,17 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
     intensificador o cierre corto solo en una parte, no en todos. */
  /* Solo si piden muchos (500-1000): variantes, no salen en pedidos normales. */
  const baseShort=[...buckets.short];
- for(const b of baseShort)for(const c of ['en serio','de verdad','hoy','siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ for(const b of baseShort)for(const c of ['en serio','de verdad','hoy','siempre','con todo','por siempre'])if(!b.includes(c))add('extra',b+' '+c);
  const baseFan=[...buckets.fan];
- for(const b of baseFan)for(const c of ['siempre','con todo mi corazon','de verdad'])if(!b.includes(c))add('extra',b+' '+c);
+ for(const b of baseFan)for(const c of ['siempre','con todo mi corazon','de verdad','hoy','con todo','por siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ const baseDetail=[...buckets.detail];
+ for(const b of baseDetail)for(const c of ['en serio','de verdad','hoy'])if(!b.includes(c))add('extra',b+' '+c);
  for(const a of adjs)for(const i of ['muy','super','tan'])for(const v of ['te ves','saliste','estas'])add('extra',`${v} ${i} ${a}`);
  let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  Object.values(buckets).forEach(shuffle);
  /* Mezcla como un hilo real: mayoría fan/corto, algo de la foto, poco emoji. */
- const quota={fan:.42,short:.33,detail:.18,emoji:.07};
+ const quota=det.length?{fan:.34,short:.27,detail:.32,emoji:.07}:{fan:.44,short:.36,detail:.13,emoji:.07};
  const picked=[];
  for(const [b,q] of Object.entries(quota))picked.push(...buckets[b].slice(0,Math.round(count*q)));
  const rest=shuffle([...buckets.fan.slice(Math.round(count*quota.fan)),...buckets.short.slice(Math.round(count*quota.short)),...buckets.detail.slice(Math.round(count*quota.detail)),...buckets.emoji.slice(Math.round(count*quota.emoji))]);
