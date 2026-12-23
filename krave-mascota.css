@@ -1691,3 +1691,11 @@ body.krave-vip #kraveMascotaFlotante{background:transparent!important;border:0!i
 @keyframes kraveKravionMedallaOnda{0%{opacity:0;transform:translate(-50%,-50%) scale(.45)}18%{opacity:.82;transform:translate(-50%,-50%) scale(1)}36%{opacity:0;transform:translate(-50%,-50%) scale(1.62)}54%{opacity:0;transform:translate(-50%,-50%) scale(.45)}72%{opacity:.82;transform:translate(-50%,-50%) scale(1.05)}86%{opacity:.16;transform:translate(-50%,-50%) scale(1.48)}90%,94%{opacity:0;transform:translate(-50%,-50%) scale(.58)}98%{opacity:.9;transform:translate(-50%,-50%) scale(.78)}100%{opacity:.34;transform:translate(-50%,-50%) scale(.96)}}
 #kraveMascotaPerfil .enigma-medalla-onda,#profileMascot .enigma-medalla-onda{display:none}
 @media(prefers-reduced-motion:reduce){.enigma-ojo-brillo,.enigma-parpado,.krave-enigma-rayo,.enigma-medalla-brillo,.enigma-medalla-onda{animation:none}}
+
+/* ===== Kravion v171: sin rayo. Solo sus ojos tal cual: brillan
+   mucho y después vuelven a normal. Sin parpadeo encima. ===== */
+.krave-enigma-rayo{display:none!important}
+.enigma-parpado{display:none!important}
+.enigma-ojo-brillo{width:15%;height:6.4%;animation:kraveKravionOjosSoloBrillo 3.2s ease-in-out infinite}
+@keyframes kraveKravionOjosSoloBrillo{0%,100%{opacity:.28;transform:translate(-50%,-50%) scale(.82)}38%{opacity:.34;transform:translate(-50%,-50%) scale(.86)}55%{opacity:1;transform:translate(-50%,-50%) scale(1.45)}68%{opacity:.9;transform:translate(-50%,-50%) scale(1.28)}84%{opacity:.3;transform:translate(-50%,-50%) scale(.84)}}
+@media(prefers-reduced-motion:reduce){.enigma-ojo-brillo{animation:none;opacity:.4}}

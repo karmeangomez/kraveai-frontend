@@ -408,7 +408,7 @@
      fuera de VIP, la mascota normal elegida (robotito por defecto). */
   function enVIP() { return sessionStorage.getItem("krave_vip") === "1"; }
   function enigmaHTML() {
-    return `<span class="krave-enigma-masc" aria-hidden="true"><span class="enigma-personaje"><img class="enigma-halo" src="/enigma-mascota.webp" alt=""><img class="enigma-figura" src="/enigma-mascota.webp" alt=""><i class="enigma-ojo-brillo ojo-izq"></i><i class="enigma-ojo-brillo ojo-der"></i><i class="krave-enigma-rayo"></i><i class="enigma-medalla-onda"></i><i class="enigma-medalla-brillo"></i><i class="enigma-parpado parpado-izq"></i><i class="enigma-parpado parpado-der"></i></span></span>`;
+    return `<span class="krave-enigma-masc" aria-hidden="true"><span class="enigma-personaje"><img class="enigma-halo" src="/enigma-mascota.webp" alt=""><img class="enigma-figura" src="/enigma-mascota.webp" alt=""><i class="enigma-ojo-brillo ojo-izq"></i><i class="enigma-ojo-brillo ojo-der"></i><i class="enigma-medalla-onda"></i><i class="enigma-medalla-brillo"></i></span></span>`;
   }
   function contenidoMascota(c, estadoFigura) {
     if (enVIP()) return enigmaHTML();
