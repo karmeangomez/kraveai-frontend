@@ -512,7 +512,7 @@ function publicOrder(o,admin){
  // Pedido ya enviado con KraveAI nunca es "esperando pago": Admin directo o pago confirmado.
  if(o.providerOrder){o.status=o.providerStatus||o.status||'Pending';if(o.paymentStatus==='pending'||o.paymentStatus==='receipt_uploaded')o.paymentStatus=o.username==='Admin'&&!o.paymentCode?'admin_direct':'paid';}
  const{requestId,providerChargeUSD,providerCurrency,incidents:rawIncidents,serviceRefill,serviceCancel,expectedStartHours,speedPerDay,lastRefillCheckAt,lastMonitorAt,maxDelivered,lastProgressAt,dropDetectedAt,dropAmount,...rest}=o;
- const out={...rest,serviceName:brandText(o.serviceName),lastError:o.lastError?brandText(o.lastError):o.lastError,refillAvailable:!!serviceRefill,incidents:publicIncidents(o),...orderProgress(o)};
+ const out={...rest,serviceName:brandText(o.serviceName),lastError:o.lastError?brandText(o.lastError):o.lastError,refillAvailable:!!serviceRefill,incidents:publicIncidents(o,admin),...orderProgress(o)};
  if(out.coinScaleVersion!==COIN_SCALE_VERSION){for(const k of ['coinsCharged','coinsRefunded','walletBalanceAfter'])if(Number.isFinite(Number(out[k])))out[k]=Math.round(Number(out[k])*COINS_PER_MXN*100)/100;out.coinScaleVersion=COIN_SCALE_VERSION;}
  if(out.amountCoins==null&&out.amountMXN!=null)out.amountCoins=mxnToCoins(out.amountMXN);
  out.coinsPerMXN=COINS_PER_MXN;
@@ -586,8 +586,8 @@ async function listOrders(env){
    La acción externa usa la API interna de KraveAI (refill/refill_status);
    al cliente/Admin solo se le muestra lenguaje KraveAI, sin datos internos. */
 const INCIDENT_LABELS={delay:'⏳ Retraso de inicio',stall:'🐌 Pedido detenido',slow:'⚡ Rapidez baja',drop:'📉 Caída detectada',refill:'🔁 Reposición automática',partial:'◐ Entrega parcial',cancelled:'🚫 Pedido cancelado'};
-function publicIncidents(o){
- return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia automática',status:i.status||'open',detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,username:o.username||'',accountName:o.accountName||o.username||''})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
+function publicIncidents(o,admin=false){
+ return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,providerOrder:admin?(o.providerOrder||null):undefined,ticketPending:['delay','stall','slow'].includes(i.type)&&!i.refillId&&!i.ticketId&&i.status!=='resolved',ticketSent:!!i.ticketId,type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia automática',status:i.status||'open',detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,username:o.username||'',accountName:o.accountName||o.username||''})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
 }
 function upsertIncident(o,type,detail,actionLabel){
  o.incidents=Array.isArray(o.incidents)?o.incidents:[];
@@ -610,7 +610,7 @@ async function requestAutoRefill(env,o,inc,reason,cooldownMs){
   const d=await provider(env,'refill',{order:String(o.providerOrder)});
   const refillId=d?.refill??d?.id??null;
   if(refillId){inc.refillId=String(refillId);inc.status='in_progress';inc.actionLabel='Reposición pedida automáticamente · KraveAI la está siguiendo';}
-  else{inc.actionLabel='Revisión automática enviada · KraveAI sigue vigilándolo';}
+  else{inc.actionLabel='Revisión automática registrada · KraveAI sigue vigilándolo';}
   inc.lastActionResult='accepted';
  }catch(e){
   inc.lastActionResult='not_accepted_yet';
@@ -717,7 +717,7 @@ async function monitorIncidents(env,scopeUsername=null,limit=20){
  for(let i=0;i<due.length;i+=5)await Promise.all(due.slice(i,i+5).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
  return due;
 }
-function allPublicIncidents(orders,admin){return orders.flatMap(o=>publicIncidents(o).map(i=>admin?i:{...i,username:undefined,accountName:undefined})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));}
+function allPublicIncidents(orders,admin){return orders.flatMap(o=>publicIncidents(o,admin).map(i=>admin?i:{...i,username:undefined,accountName:undefined})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));}
 
 
 /* ===== Wallet Krave Coins: $1 MXN = 10 coins =====
