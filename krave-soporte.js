@@ -1,4 +1,4 @@
-/* Soporte Kravion v186: guardián 24/7 dentro de KraveAI.
+/* Soporte Kravion v188: guardián 24/7 dentro de KraveAI.
    El cliente escribe su problema; Kravion analiza con datos reales,
    resuelve solo lo que puede y avisa a Admin. Sin coins gratis. */
 (function(){
@@ -18,9 +18,17 @@ async function api(action,body={}){
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const style=document.createElement('style');
 style.textContent=`
-/* v186: a la derecha, encima de Creador; la mascota flotante queda libre a la izquierda. */
-#kravionBtn{position:fixed;right:14px;bottom:206px;z-index:120;border:1px solid rgba(169,200,245,.55);background:linear-gradient(135deg,#07142e,#12305e);color:#f7faff;padding:12px 16px;border-radius:999px;font-weight:800;box-shadow:0 10px 24px rgba(0,0,0,.35);cursor:pointer}
-body.locked #kravionBtn{display:none!important}
+/* v188: Kravion · Ayuda y Creador viven junto a «Elige una red»,
+   en el encabezado de Inicio. Nada flota ni tapa la pantalla. */
+.krave-network-head{align-items:center!important;gap:.5rem!important}
+.krave-network-head>div:first-child{min-width:0;flex:0 1 auto}
+.krave-head-actions{margin-left:auto;display:flex;gap:6px;align-items:center;flex:0 0 auto}
+#kravionBtn{position:static;border:1px solid rgba(169,200,245,.55);background:linear-gradient(135deg,#07142e,#12305e);color:#f7faff;padding:8px 11px;border-radius:999px;font-weight:800;font-size:.78rem;white-space:nowrap;box-shadow:0 6px 16px rgba(0,0,0,.28);cursor:pointer}
+#kraveCreatorBtn{position:static!important;background:#25D366;color:#fff;padding:8px 11px;border-radius:999px;font-weight:800;font-size:.78rem;white-space:nowrap;text-decoration:none;box-shadow:0 6px 16px rgba(0,0,0,.22)}
+/* Hasta acomodarlos en el encabezado no se muestran flotando. */
+body:not(.krave-head-ready) #kravionBtn,body:not(.krave-head-ready) a[href*="wa.me/525616721166"]{visibility:hidden!important}
+body.locked .krave-head-actions{display:none!important}
+@media(max-width:430px){#kravionBtn,#kraveCreatorBtn{padding:7px 8px;font-size:.68rem}.krave-head-actions{gap:5px}}
 #kravionSheet{position:fixed;inset:0;z-index:400;background:rgba(3,7,18,.72);backdrop-filter:blur(8px);display:none}
 #kravionSheet.open{display:block}
 .kravion-box{position:absolute;left:0;right:0;bottom:0;top:6%;max-width:560px;margin:0 auto;background:linear-gradient(180deg,#07142e,#030712);color:#f7faff;border:1px solid rgba(169,200,245,.4);border-bottom:0;border-radius:26px 26px 0 0;display:flex;flex-direction:column;overflow:hidden}
@@ -100,6 +108,20 @@ $('#kravionForm').addEventListener('submit',async e=>{
  busy=false;sendBtn.disabled=false;sendBtn.textContent='Enviar';input.focus();
 });
 window.kraveOpenSupport=openSupport;
+/* Mueve Kravion · Ayuda y Creador junto a «Elige una red» (sin flotar). */
+function placeHeadButtons(){
+ const head=document.querySelector('.krave-network-head');
+ const btn=$('#kravionBtn');
+ const creator=document.querySelector('a[href*="wa.me/525616721166"]');
+ if(!head||!btn)return false;
+ let actions=head.querySelector('.krave-head-actions');
+ if(!actions){actions=document.createElement('div');actions.className='krave-head-actions';head.appendChild(actions);}
+ actions.appendChild(btn);
+ if(creator){creator.id='kraveCreatorBtn';creator.removeAttribute('style');actions.appendChild(creator);}
+ document.body.classList.add('krave-head-ready');
+ return true;
+}
+if(!placeHeadButtons()){const t=setInterval(()=>{if(placeHeadButtons())clearInterval(t);},400);setTimeout(()=>clearInterval(t),15000);}
 /* Admin: bandeja de soporte dentro del panel fácil */
 function injectAdmin(){
  const actions=document.querySelector('.krave-admin-actions');
