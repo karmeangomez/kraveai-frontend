@@ -45,21 +45,23 @@ document.body.insertAdjacentHTML('beforeend',`
  <div class="aa-options" id="aaOptions">${scales.map(p=>`<button type="button" data-scale="${p}">${p}%</button>`).join('')}</div>
  <p>Botones, tarjetas y textos cambian juntos. Se guarda en este teléfono.</p></section></div>
 <div class="sheet-backdrop" id="adminSheet" role="dialog" aria-modal="true" aria-labelledby="adminTitle">
- <section class="krave-sheet"><div class="sheet-head"><div><h2 id="adminTitle">👑 Precios Premium</h2><p>Ya entraste como Admin. Aquí ves tu saldo y pones tu precio premium; el cliente nunca ve tu costo.</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
+ <section class="krave-sheet krave-admin-simple"><div class="sheet-head"><div><h2 id="adminTitle">👑 Panel Admin</h2><p>¿Qué quieres hacer?</p></div><button class="sheet-close" data-close aria-label="Cerrar">×</button></div>
  <div class="admin-balance"><span>Saldo KraveAI</span><br><b id="adminBalance">—</b></div>
- <div class="pricing-config"><b>Precios automáticos · 73.2% ganancia</b><small>Todo KraveAI usa la ganancia de Instagram Seguidores: venta 3,000 coins/1,000. Cada servicio se adapta en coins, misma ganancia % y nunca a pérdida.</small>
- <label>Ancla interna / 1,000 (cliente x10 coins)<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
- <label>Tipo interno seguro<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
- <label>Multiplicador ganancia × (73.2%)<input class="input" id="priceMargin" type="number" min="3.738" max="10" step="0.001" value="3.738"></label>
- <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios automáticos</button>
- <small>Coins para comprar: costo se muestra solo al recargar · IG Seguidores recomendado 3,000 coins/1,000 (10k=30,000) · todos los demás servicios al mismo 73.2% según su costo</small></div>
- <button class="krave-primary" id="adminPrices" type="button">Poner precios por servicio</button>
- <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos y seguimiento</button>
- <button class="krave-secondary" id="adminIncidents" type="button">⚠️ Incidencias automáticas</button>
- <button class="krave-secondary" id="adminClients" type="button">👥 Clientes en vivo</button>
- <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
- <div class="pricing-config krave-accounts"><b>👥 Cuentas de clientes</b><small>Controla clientes como Jimena: saldo de coins, pagos por código esperando Sí/No y seguimiento de pedidos de cada cliente.</small>
- <button class="krave-primary" id="adminAccountsOpen" type="button">Abrir Cuentas</button></div>
+ <div class="krave-admin-actions">
+  <button class="krave-primary" id="adminAccountsOpen" type="button">🧾 Pagos y clientes</button>
+  <button class="krave-secondary" id="adminOrders" type="button">📦 Pedidos</button>
+  <button class="krave-secondary" id="adminIncidents" type="button">⚠️ Incidencias</button>
+  <button class="krave-secondary" id="adminClients" type="button">👥 Artistas</button>
+ </div>
+ <details class="krave-admin-more"><summary>⚙️ Ajustes de precios</summary>
+  <div class="pricing-config"><b>Precios automáticos</b><small>Ya están puestos para ganar. Tócalos solo si quieres cambiarlos.</small>
+  <label>Ancla interna / 1,000<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
+  <label>Tipo interno seguro<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
+  <label>Multiplicador ganancia ×<input class="input" id="priceMargin" type="number" min="3.738" max="10" step="0.001" value="3.738"></label>
+  <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios</button></div>
+  <button class="krave-secondary" id="adminPrices" type="button">Precios por servicio</button>
+  <button class="krave-secondary" id="adminSync" type="button">Sincronizar catálogo</button>
+ </details>
  </section></div>
 <div class="sheet-backdrop" id="decisionSheet" role="dialog" aria-modal="true" aria-labelledby="decisionTitle">
  <section class="krave-sheet krave-decision-sheet"><div class="sheet-head"><div><h2 id="decisionTitle">Confirmar</h2><p id="decisionBody"></p></div><button class="sheet-close" id="decisionClose" aria-label="Cerrar">×</button></div>
@@ -87,8 +89,8 @@ document.body.insertAdjacentHTML('beforeend',`
     <button type="button" data-profile="incidents"><span>⚠️</span><b>Incidencias automáticas</b><small>Retrasos · caídas · reposición</small><i>›</i></button>
     <button type="button" data-profile="wallet"><span>🪙</span><b>Mis coins</b><small>Saldo y recarga en coins</small><i>›</i></button>
     <button type="button" data-profile="aa"><span>Aa</span><b>Tamaño de letra</b><small id="profileAaState">100%</small><i>›</i></button>
-    <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Precios Premium</b><small>Saldo y precios automáticos</small><i>›</i></button>
-    <button type="button" data-profile="accounts" data-admin-only><span>👥</span><b>Cuentas</b><small>Clientes · coins · pagos · pedidos</small><i>›</i></button>
+    <button type="button" data-profile="admin" data-admin-only><span>👑</span><b>Panel Admin</b><small>Pagos · pedidos · incidencias</small><i>›</i></button>
+    <button type="button" data-profile="accounts" data-admin-only><span>👥</span><b>Pagos y clientes</b><small>Aprobar pagos · coins</small><i>›</i></button>
     <button type="button" data-profile="payments" data-admin-only><span>🧾</span><b>Pagos / Métodos de recarga</b><small>Banco · tarjeta · Binance · USDT</small><i>›</i></button>
     <button type="button" data-profile="clients" data-vip-clients hidden><span>👥</span><b>Artistas VIP</b><small>Clientes artistas</small><i>›</i></button>
     <button type="button" data-profile="sync" data-admin-only><span>🔄</span><b>Sincronizar catálogo</b><small>Servicios KraveAI en vivo</small><i>›</i></button>
@@ -352,7 +354,7 @@ fetch('/krave-catalog/meta.json').then(r=>r.json()).then(d=>{const el=$('#metric
 /* Menú según cuenta:
    Cliente: Inicio · Pedidos · Mis coins · Perfil.
    Admin: Inicio · Pedidos · Clientes · Cuentas. */
-const navLabels={home:['⌂','Inicio'],orders:['📦','Pedidos'],coins:['🪙','Mis coins'],profile:['👤','Perfil'],clients:['👥','Clientes'],accounts:['🪙','Cuentas']};
+const navLabels={home:['⌂','Inicio'],orders:['📦','Pedidos'],coins:['🪙','Mis coins'],profile:['👤','Perfil'],clients:['👥','Clientes'],accounts:['👑','Admin']};
 $$('.nav .item').forEach(el=>{const label=navLabels[el.dataset.go];if(label)el.innerHTML='<span class="nav-ic">'+label[0]+'</span><span>'+label[1]+'</span>';});
 refreshAccessUI();
 /* Precios: usa la misma sesión Admin de la entrada, sin pedir otra clave */
@@ -424,7 +426,7 @@ function accountOrderCard(o){
   <b>${escHtml(String(o.serviceName||'Servicio KraveAI').replace(/\bSMM\w*\b/gi,'KraveAI'))}</b>
   <div class="krave-account-order-grid"><span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span><span><small>Entregado</small><b>${o.delivered==null?'—':Number(o.delivered).toLocaleString('es-MX')}</b></span><span><small>Faltan</small><b>${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</b></span><span><small>Coins</small><b>🪙 ${fmtCoins(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*10)}</b></span></div>
   ${pct!=null?`<div class="krave-order-progress"><i style="width:${Math.max(0,Math.min(100,pct))}%"></i></div><small>${pct}% entregado</small>`:''}
-  <p>${o.link?`<a href="${escHtml(o.link)}" target="_blank" rel="noopener">${escHtml(o.link)}</a><br>`:''}${o.providerOrder?`Pedido KraveAI #${escHtml(o.providerOrder)} · `:''}Servicio #${escHtml(o.service||'—')} · Última consulta ${escHtml(fmtDateTime(o.lastCheckedAt||o.updatedAt))}${o.coinsRefunded?`<br>Regresados: 🪙 ${fmtCoins(o.coinsRefunded)} coins`:''}${o.lastError?`<br><span class="krave-order-error">⚠️ ${escHtml(String(o.lastError).replace(/\bSMM\w*\b/gi,'KraveAI'))}</span>`:''}</p>
+  <p>${o.link?`<a href="${escHtml(o.link)}" target="_blank" rel="noopener">🔗 Abrir enlace</a><br>`:''}${o.providerOrder?`Pedido KraveAI #${escHtml(o.providerOrder)} · `:''}Actualizado ${escHtml(fmtDateTime(o.lastCheckedAt||o.updatedAt))}${o.coinsRefunded?`<br>Regresados: 🪙 ${fmtCoins(o.coinsRefunded)} coins`:''}${o.lastError?`<br><span class="krave-order-error">⚠️ ${escHtml(String(o.lastError).replace(/\bSMM\w*\b/gi,'KraveAI'))}</span>`:''}</p>
   ${o.providerOrder?`<button type="button" class="krave-mini-btn" data-account-order-refresh="${escHtml(o.id)}">↻ Consultar</button>`:''}
  </article>`;
 }
@@ -478,8 +480,8 @@ async function refreshAccountsPanel(opts={}){
    const list=ordersByUser.get(u.username)||[],expanded=accountsExpanded.has(u.username),visible=expanded?list:list.slice(0,3);
    const active=list.filter(o=>o.providerOrder&&!/completed|cancel|refund/i.test(o.providerStatus||o.status||'')).length;
    const spent=list.reduce((a,o)=>a+Number(o.coinsCharged||o.amountCoins||0)-Number(o.coinsRefunded||0),0);
-   return `<article class="krave-client-account">
-    <div class="krave-client-head"><span><b>${escHtml(u.name||u.username)}</b><small>@${escHtml(u.username)} · ${isAdmin?'Admin':(u.active?'Activa':'Desactivada')}</small></span>${isAdmin?'':`<span class="krave-client-balance"><small>Saldo</small><b>🪙 ${fmtCoins(u.coins)} coins</b></span>`}</div>
+   return `<details class="krave-client-account krave-client-fold">
+    <summary class="krave-client-head"><span><b>${escHtml(u.name||u.username)}</b><small>@${escHtml(u.username)} · ${isAdmin?'Admin':(u.active?'Activa':'Desactivada')}</small></span>${isAdmin?'':`<span class="krave-client-balance"><small>Saldo</small><b>🪙 ${fmtCoins(u.coins)} coins</b></span>`}</summary>
     ${isAdmin?'':`<div class="krave-manual-coins"><input class="input" type="number" step="1" inputmode="numeric" placeholder="Coins a sumar o restar" data-coin-input="${escHtml(u.username)}" value="${escHtml(coinInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-apply-coins="${escHtml(u.username)}">Aplicar</button></div>
     <div class="krave-exact-coins"><label>Saldo exacto</label><div class="krave-manual-coins"><input class="input" type="number" min="0" max="1000000" step="any" inputmode="decimal" placeholder="Escribe el saldo final" data-balance-input="${escHtml(u.username)}" value="${escHtml(balanceInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-set-balance="${escHtml(u.username)}">Guardar saldo</button></div><button type="button" class="krave-cancel-coins" data-user-cancel-coins="${escHtml(u.username)}" ${Number(u.coins||0)>0?'':'disabled'}>Cancelar coins (dejar en 0)</button></div>
     <div class="krave-client-password"><label>Nueva clave del cliente</label><div class="krave-manual-coins"><input class="input" type="text" placeholder="Escribe la nueva contraseña (mín. 6)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-password-input="${escHtml(u.username)}" value="${escHtml(passwordInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-reset="${escHtml(u.username)}">Guardar clave</button></div><small>Se ve lo que escribes. Al guardarla, la cuenta queda activa y entra con esa clave.</small></div>
@@ -487,16 +489,22 @@ async function refreshAccountsPanel(opts={}){
     <div class="krave-client-orders-head"><span><b>📦 Pedidos de ${escHtml(u.name||u.username)}</b><small>${list.length} en historial · ${active} activo(s) · 🪙 ${fmtCoins(spent)} coins usados</small></span></div>
     ${list.length?visible.map(accountOrderCard).join(''):'<div class="krave-empty">Todavía no tiene pedidos.</div>'}
     ${list.length>3?`<button type="button" class="krave-history-toggle" data-history-toggle="${escHtml(u.username)}" aria-expanded="${expanded}">${expanded?'Ocultar historial':'Ver más historial ('+(list.length-3)+' más)'}</button>`:''}
-   </article>`;
+   </details>`;
   };
   const adminOrders=ordersByUser.get('Admin')||[];
   box.innerHTML=`
-   <div class="krave-live-bar"><span class="krave-live-dot"></span><b>En vivo</b><small id="accountsLiveAt">Actualizado ${escHtml(fmtDateTime(new Date().toISOString()))} · pedidos, coins y pagos se actualizan solos</small></div>
-   <div class="krave-accounts-summary"><span><small>Clientes</small><b>${users.length}</b></span><span><small>Pagos por decidir</small><b>${pending.length}</b></span><span><small>Coins por acreditar</small><b>🪙 ${fmtCoins(pendingCoins)}</b></span><span><small>Pedidos</small><b>${orders.length}</b></span><span class="${ownIgReadyAccounts.length?'krave-ig-ready-tile':''}"><small>📸 IG activa</small><b>${ownIgReadyAccounts.length?'🟢 '+ownIgReadyAccounts.length:'🔴 0'}</b></span></div>
-   <div class="krave-ig-status-banner ${ownIgBanner[0]}" id="ownIgStatusBanner" role="status"><b>${escHtml(ownIgBanner[1])}</b><small>${escHtml(ownIgBanner[2])}</small></div>
-   ${ownIgMiniHtml}
+   <div class="krave-live-bar"><span class="krave-live-dot"></span><b>En vivo</b><small id="accountsLiveAt">Actualizado ${escHtml(fmtDateTime(new Date().toISOString()))}</small></div>
+   <div class="krave-accounts-summary krave-admin-tiles"><span class="${pending.length?'krave-attention':''}"><small>🧾 Pagos por decidir</small><b>${pending.length}</b></span><span><small>👥 Clientes</small><b>${users.length}</b></span><span><small>📦 Pedidos</small><b>${orders.length}</b></span></div>
+   ${pending.length?`<div class="krave-admin-alert">🔔 Tienes ${pending.length} pago(s) esperando tu Sí o No.</div>`:'<div class="krave-admin-ok">✅ Todo tranquilo. Nada esperando tu decisión.</div>'}
 
-   <section class="krave-accounts-section krave-own-ig"><h2>📸 Mis cuentas de Instagram</h2>
+   <details class="krave-accounts-section krave-admin-fold" ${pending.length?'open':''}><summary><span>🧾 Pagos</span><small>${pending.length?pending.length+' esperando tu Sí/No':'Nada pendiente'}</small></summary><p class="krave-section-note">Revisa el comprobante y toca Sí o No. Nada se acredita solo.</p>${pendingHtml}
+   ${decided.length?`<details class="krave-decided"><summary>Ver pagos ya decididos (${decided.length})</summary>${decided.slice(0,10).map(r=>`<div class="krave-decided-row"><span><b>${escHtml(r.code)}</b><small>${escHtml(r.accountName||r.username)} · @${escHtml(r.username)}</small></span><b>${r.status==='approved'?'✅ 🪙 '+fmtCoins(r.coinsCredited||r.coins)+' coins':'❌ Rechazado'}</b></div>`).join('')}</details>`:''}</details>
+   <details class="krave-accounts-section krave-admin-fold" open><summary><span>👥 Clientes</span><small>Toca un cliente para ver coins y pedidos</small></summary>
+    <details class="krave-create-client krave-create-fold"><summary>➕ Crear cliente</summary><div><input class="input" id="newUserName" placeholder="Nombre" autocomplete="off"><input class="input" id="newUsername" placeholder="usuario" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"><input class="input" id="newUserPassword" type="text" placeholder="Contraseña visible (mín. 6)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="krave-yes-btn" id="createUserBtn" type="button">Crear cuenta activa</button></div><small class="krave-create-note">La cuenta nueva se crea <b>activa</b>: entra de inmediato con su usuario y esa clave.</small></details>
+    ${users.length?users.map(u=>userCard(u)).join(''):'<div class="krave-empty">Aún no hay clientes creados.</div>'}
+    ${adminOrders.length?userCard({username:'Admin',name:'Admin',active:true,coins:0},true):''}
+   </details>
+   <details class="krave-accounts-section krave-admin-fold" id="ownIgSection"><summary><span>📸 Cuentas propias</span><small>${ownIgReadyAccounts.length?'🟢 '+ownIgReadyAccounts.length+' activa(s)':'🔴 Sin activar'}</small></summary><div class="krave-ig-status-banner ${ownIgBanner[0]}" id="ownIgStatusBanner" role="status"><b>${escHtml(ownIgBanner[1])}</b><small>${escHtml(ownIgBanner[2])}</small></div>
     <p class="krave-section-note">Añade una cuenta <b>tuya</b> desde el navegador y queda <b>esperando orden</b>: cuando un cliente pida un servicio sobre una foto o reel, tu cuenta <b>va y comenta sola exactamente en ese enlace</b> con un comentario natural según la foto. <b>Ritmo humano:</b> máximo 8 comentarios al día por cuenta, espera aleatoria de 12 a 25 min entre comentarios y pausa de noche (23:00–07:00).</p>
     <div class="krave-create-client"><b>➕ Añadir cuenta · navegador de Muse</b><div>
       <input class="input" id="ownIgMuseUsername" placeholder="@usuario de tu cuenta" value="${escHtml(ownIgInputs.museUsername||'')}" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off">
@@ -519,16 +527,8 @@ async function refreshAccountsPanel(opts={}){
       const label=t.status==='done'?'✅ Comentó sola':t.status==='queued'?(t.processor==='muse'?'⏳ En cola · navegador Muse':'⏳ En cola'):t.status==='posting'?'✍️ Comentando…':t.status==='failed'?'❌ No se pudo':t.status==='ready'?'🟠 Lista para pegar':'⏭️ Saltada';
       const origin=t.source==='pedido'?('Pedido '+(t.orderId||'')+(t.client?' · cliente @'+t.client:'')):t.source==='prueba'?'Prueba':'Manual';
       return `<article class="krave-client-account"><div class="krave-client-head"><span><b>${label} · @${escHtml(t.username)}</b><small>${escHtml(origin)} · ${escHtml(fmtDateTime(t.completedAt||t.createdAt))}</small></span></div><p><b>Comentario:</b> ${escHtml(t.comment)}<br><a href="${escHtml(t.link)}" target="_blank" rel="noopener">Abrir publicación exacta${t.shortcode?' ('+escHtml(t.shortcode)+')':''}</a>${t.error?'<br><small>⚠️ '+escHtml(t.error)+'</small>':''}</p><div class="krave-client-actions">${t.status==='ready'?`<button type="button" data-own-ig-copy="${escHtml(t.id)}">Copiar comentario</button><button type="button" data-own-ig-done="${escHtml(t.id)}">Ya comenté</button><button type="button" data-own-ig-skip="${escHtml(t.id)}">Saltar</button>`:''}${['failed','queued'].includes(t.status)?`<button type="button" data-own-ig-retry="${escHtml(t.id)}">Reintentar ahora</button>`:''}</div></article>`;}).join(''):'<div class="krave-empty">Sin comentarios todavía. Haz la primera prueba arriba.</div>'}
-   </section>
-   <section class="krave-accounts-section"><h2>🧾 Pagos por código</h2><p class="krave-section-note">Aquí aparece el cliente, el código y los coins que le corresponden. Nada se acredita hasta que confirmes Sí.</p>${pendingHtml}
-   ${decided.length?`<details class="krave-decided"><summary>Ver pagos ya decididos (${decided.length})</summary>${decided.slice(0,10).map(r=>`<div class="krave-decided-row"><span><b>${escHtml(r.code)}</b><small>${escHtml(r.accountName||r.username)} · @${escHtml(r.username)}</small></span><b>${r.status==='approved'?'✅ 🪙 '+fmtCoins(r.coinsCredited||r.coins)+' coins':'❌ Rechazado'}</b></div>`).join('')}</details>`:''}</section>
-   <section class="krave-accounts-section"><h2>👥 Clientes y sus pedidos</h2>
-    <div class="krave-create-client"><b>Crear cliente</b><div><input class="input" id="newUserName" placeholder="Nombre" autocomplete="off"><input class="input" id="newUsername" placeholder="usuario" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"><input class="input" id="newUserPassword" type="text" placeholder="Contraseña visible (mín. 6)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><button class="krave-yes-btn" id="createUserBtn" type="button">Crear cuenta activa</button></div><small class="krave-create-note">La cuenta nueva se crea <b>activa</b>: entra de inmediato con su usuario y esa clave.</small></div>
-    ${users.length?users.map(u=>userCard(u)).join(''):'<div class="krave-empty">Aún no hay clientes creados.</div>'}
-    ${adminOrders.length?userCard({username:'Admin',name:'Admin',active:true,coins:0},true):''}
-   </section>`;
-
-  if(opts.focusOwnIg){const bnr=$('#ownIgStatusBanner');if(bnr)setTimeout(()=>bnr.scrollIntoView({behavior:'smooth',block:'center'}),60);}
+   </details>`;
+  if(opts.focusOwnIg){const sec=$('#ownIgSection');if(sec)sec.open=true;const bnr=$('#ownIgStatusBanner');if(bnr)setTimeout(()=>bnr.scrollIntoView({behavior:'smooth',block:'center'}),60);}
   const ownIgMini=$('#ownIgMini'),ownIgMiniToggle=$('#ownIgMiniToggle'),ownIgMiniHead=$('#ownIgMiniHead');
   const ownIgMiniSave=patch=>{try{const cur=JSON.parse(localStorage.getItem('krave_own_ig_mini')||'{}')||{};localStorage.setItem('krave_own_ig_mini',JSON.stringify({...cur,...patch}));}catch(_){}};
   if(ownIgMini&&ownIgMiniToggle)ownIgMiniToggle.onclick=e=>{e.stopPropagation();const min=!ownIgMini.classList.contains('min');ownIgMini.classList.toggle('min',min);ownIgMiniToggle.textContent=min?'＋':'−';ownIgMiniToggle.setAttribute('aria-label',(min?'Expandir':'Minimizar')+' ventana');ownIgMiniSave({min});};

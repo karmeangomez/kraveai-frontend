@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v176 respuestas-ticket — actualización automática.
+/* KraveAI Service Worker v177 admin-facil — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v176";
+const CACHE_NAME = "kraveai-v177";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

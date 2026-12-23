@@ -835,3 +835,20 @@ body.krave-vip .krave-coin-track i{background:linear-gradient(90deg,#6ea8fe,#c7d
 @media(prefers-reduced-motion:reduce){
  .krave-vip-enigma img,.krave-vip-aura,.krave-vip-rayo{transition-duration:.15s;transition-delay:0s;animation:none}
 }
+
+/* Admin fácil v177: pocas acciones, todo lo demás plegado */
+.krave-admin-actions{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin:.8rem 0}.krave-admin-actions button{min-height:3.4rem;font-size:1rem}
+.krave-admin-more,.krave-admin-fold,.krave-create-fold{border:1px solid var(--line2);border-radius:1.1rem;padding:.75rem .85rem;margin:.7rem 0;background:rgba(255,255,255,.55)}
+.krave-admin-more>summary,.krave-admin-fold>summary,.krave-create-fold>summary{cursor:pointer;font-weight:900;list-style:none;display:flex;justify-content:space-between;gap:.7rem;align-items:center}
+.krave-admin-fold>summary{font-size:1.05rem}.krave-admin-fold>summary small{font-size:.75rem;color:var(--muted2);font-weight:800;text-align:right}
+.krave-admin-more>summary::-webkit-details-marker,.krave-admin-fold>summary::-webkit-details-marker,.krave-create-fold>summary::-webkit-details-marker,.krave-client-fold>summary::-webkit-details-marker{display:none}
+.krave-admin-more>summary::after,.krave-admin-fold>summary::after,.krave-create-fold>summary::after{content:'›';font-size:1.3rem;transition:transform .2s}
+.krave-admin-more[open]>summary::after,.krave-admin-fold[open]>summary::after,.krave-create-fold[open]>summary::after{transform:rotate(90deg)}
+.krave-admin-tiles{grid-template-columns:repeat(3,1fr)!important}.krave-admin-tiles span{min-height:4.2rem;display:flex;flex-direction:column;justify-content:center}
+.krave-admin-tiles .krave-attention{outline:2px solid #ff9500;background:rgba(255,149,0,.14)}
+.krave-admin-alert,.krave-admin-ok{border-radius:1rem;padding:.75rem .9rem;font-weight:900;margin:.55rem 0}
+.krave-admin-alert{background:rgba(255,149,0,.16);border:1px solid rgba(255,149,0,.55)}
+.krave-admin-ok{background:rgba(52,199,89,.13);border:1px solid rgba(52,199,89,.45)}
+.krave-client-fold>summary{cursor:pointer;list-style:none}.krave-client-fold:not([open]){padding:.65rem .8rem}
+html[data-krave-theme="night"] .krave-admin-more,html[data-krave-theme="night"] .krave-admin-fold,html[data-krave-theme="night"] .krave-create-fold{background:linear-gradient(145deg,rgba(16,48,92,.94),rgba(9,26,50,.94));border-color:rgba(125,180,240,.3)}
+body.krave-vip .krave-admin-more,body.krave-vip .krave-admin-fold,body.krave-vip .krave-create-fold{background:linear-gradient(160deg,rgba(226,238,255,.08),rgba(226,238,255,.03))!important;color:#e8eef7!important;border-color:rgba(148,184,232,.28)!important}
