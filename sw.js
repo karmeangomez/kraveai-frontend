@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v169 enigma-personaje-3d — actualización automática.
+/* KraveAI Service Worker v170 kravion-supremo — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v169";
+const CACHE_NAME = "kraveai-v170";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

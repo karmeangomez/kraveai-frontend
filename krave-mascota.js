@@ -403,12 +403,12 @@
   let identidadSaludada = "", saludoPendiente = false;
 
   let estadoMascota = "esfera", estadoTimer = null;
-  /* Enigma VIP v169: dentro de VIP la mascota ES el Enigma
-     resplandeciente (ojos abiertos, como ya es); fuera de VIP,
-     la mascota normal elegida (robotito por defecto). */
+  /* Kravion VIP v170: dentro de VIP la mascota ES Kravion,
+     el Supremo, resplandeciente (ojos abiertos, como ya es);
+     fuera de VIP, la mascota normal elegida (robotito por defecto). */
   function enVIP() { return sessionStorage.getItem("krave_vip") === "1"; }
   function enigmaHTML() {
-    return `<span class="krave-enigma-masc" aria-hidden="true"><span class="enigma-personaje"><img class="enigma-halo" src="/enigma-mascota.webp" alt=""><img class="enigma-figura" src="/enigma-mascota.webp" alt=""><i class="enigma-ojo-brillo ojo-izq"></i><i class="enigma-ojo-brillo ojo-der"></i><i class="enigma-parpado parpado-izq"></i><i class="enigma-parpado parpado-der"></i></span></span>`;
+    return `<span class="krave-enigma-masc" aria-hidden="true"><span class="enigma-personaje"><img class="enigma-halo" src="/enigma-mascota.webp" alt=""><img class="enigma-figura" src="/enigma-mascota.webp" alt=""><i class="enigma-ojo-brillo ojo-izq"></i><i class="enigma-ojo-brillo ojo-der"></i><i class="krave-enigma-rayo"></i><i class="enigma-medalla-onda"></i><i class="enigma-medalla-brillo"></i><i class="enigma-parpado parpado-izq"></i><i class="enigma-parpado parpado-der"></i></span></span>`;
   }
   function contenidoMascota(c, estadoFigura) {
     if (enVIP()) return enigmaHTML();
@@ -455,7 +455,18 @@
     const flotante = document.getElementById("kraveMascotaFlotante");
     if (flotante) flotante.innerHTML = contenidoMascota(c, "normal");
     const nombre = document.getElementById("kraveMascotaNombre");
-    if (nombre) nombre.textContent = enVIP() ? "✦ Enigma" : "✦ " + porId(ESPECIES, c.especie).nombre;
+    if (nombre) nombre.textContent = enVIP() ? "✦ Kravion, el Supremo" : "✦ " + porId(ESPECIES, c.especie).nombre;
+    if (cuadro) cuadro.setAttribute("aria-label", enVIP()
+      ? "Kravion, el Supremo: toca para que hable, mantén para cambiar tu mascota"
+      : "Tu mascota: toca para que hable, mantén para cambiarla");
+    if (flotante) flotante.setAttribute("aria-label", enVIP()
+      ? "Kravion, el Supremo: toca para que hable"
+      : "Tu mascota animada: toca para que hable");
+    const perfilBtn = document.getElementById("kraveMascotaPerfilBtn");
+    if (perfilBtn) {
+      perfilBtn.title = enVIP() ? "Kravion, el Supremo" : "Tu mascota";
+      perfilBtn.setAttribute("aria-label", enVIP() ? "Kravion, el Supremo: elegir tu mascota" : "Elegir tu mascota");
+    }
   }
 
   function hablar(texto, duracionMs) {
