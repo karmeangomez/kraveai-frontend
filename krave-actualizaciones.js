@@ -52,6 +52,9 @@ body.locked #kraveUpdatesBar{display:none!important}
 .ku-tag{border-radius:999px;padding:2px 8px;font-weight:900;color:#07142e;background:#a9c8f5}
 .ku-tag.new{background:#4ade80}.ku-tag.down{background:#4ade80}.ku-tag.up{background:#fbbf24}.ku-tag.creator{background:#c4b5fd}.ku-tag.removed{background:#f87171}
 .ku-item b{display:block;margin:6px 0 2px;font-size:.92rem;line-height:1.35;word-break:break-word}
+.ku-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 2px}
+.ku-name b{margin:0}
+.ku-karmean{flex:0 0 auto;border-radius:999px;padding:2px 9px;font-size:.68rem;font-weight:900;letter-spacing:.02em;color:#fff;background:linear-gradient(135deg,rgba(124,58,237,.55),rgba(56,189,248,.45));border:1px solid rgba(167,139,250,.75);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 12px rgba(124,58,237,.35);white-space:nowrap}
 .ku-item .ku-price{color:#e8eef7;font-weight:800;font-size:.85rem}
 .ku-item .ku-price s{color:#8fb0dd;font-weight:600}
 .ku-empty{text-align:center;color:#a9c8f5;padding:28px 12px;line-height:1.5}
@@ -117,7 +120,7 @@ function paint(){
  });
  list.innerHTML=rows.length?rows.map(e=>{
   const[cls,label]=tag(e);
-  return `<div class="ku-item"><div class="ku-top"><span class="ku-tag ${cls}">${label}</span><span>${esc(when(e.at))}</span><span>${esc(NET[e.network]||'Otros')} · ${esc(TYPE[e.type]||'Servicio')}${e.id?' · #'+e.id:''}</span></div><b>${esc(e.name||'Servicio KraveAI')}</b><span class="ku-price">${priceLine(e)}</span></div>`;
+  return `<div class="ku-item"><div class="ku-top"><span class="ku-tag ${cls}">${label}</span><span>${esc(when(e.at))}</span><span>${esc(NET[e.network]||'Otros')} · ${esc(TYPE[e.type]||'Servicio')}${e.id?' · #'+e.id:''}</span></div><div class="ku-name"><b>${esc(e.name||'Servicio KraveAI')}</b>${e.kind!=='creator'?'<span class="ku-karmean">Nuevos servicios Karmean</span>':''}</div><span class="ku-price">${priceLine(e)}</span></div>`;
  }).join(''):'<div class="ku-empty">Sin cambios en esta vista todavía.<br>KraveAI sigue conectado en vivo y aquí aparecerá cada servicio nuevo y cada precio que cambie, en coins.</div>';
 }
 function paintBar(){
