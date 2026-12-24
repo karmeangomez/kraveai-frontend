@@ -1468,7 +1468,7 @@ function publicRecharge(r,admin=false){
 }
 async function listRecharges(env,username=null){const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];const out=[];for(const code of idx.slice(0,200)){const r=await getRecharge(env,code);if(r&&(!username||r.username===username))out.push(r);}return out;}
 function rechargeExpired(r,now=Date.now()){const exp=Date.parse(r.expiresAt||'');if(Number.isFinite(exp))return exp<=now;const created=Date.parse(r.createdAt||'');return Number.isFinite(created)&&now-created>86400000;}
-async /* ===== Inteligencia antifraude de comprobantes =====
+/* ===== Inteligencia antifraude de comprobantes =====
    Huella SHA-256 del archivo: el mismo comprobante reusado en otra
    recarga/cuenta se detecta aunque cambie el nombre. Nivel crítico si
    ya fue aprobado antes; alto si está pendiente o fue rechazado.
