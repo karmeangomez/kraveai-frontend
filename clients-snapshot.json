@@ -55,14 +55,14 @@
     "televisa.presenta": {
       "username": "televisa.presenta",
       "full_name": "Televisa Presenta",
-      "follower_count": 471317,
+      "follower_count": 471357,
       "following_count": 626,
       "media_count": 11000,
       "biography": "El canal de los creadores de contenido en Televisa 😎🔥",
       "is_verified": true,
       "is_private": false,
-      "profile_pic_url": "https://scontent-mia5-2.cdninstagram.com/v/t51.82787-19/588645919_18544557814039648_6844255836016608583_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=111&_nc_map=urlgen_bucketless&ig_cache_key=GB8GFiNgxAVVLeJBAEcFqqFrrvtebmNDAQAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=ayp65tOa-8cQ7kNvwH0WBku&_nc_oc=Adqckwl5fhq97Nj1eJ70V_pVTkdjcr9M8qofLHbb-sEnKUFXxNdicd_al9AioDxIXpRTvPv9zRt8EFrEo9fi9bxo&_nc_zt=24&_nc_ht=scontent-mia5-2.cdninstagram.com&_nc_gid=0Frm98dm35UX-0Jm_qJboQ&_nc_ss=7b789&_nc_ct=FQQlChUKLDwVAhUCAAAA&oh=00_AQVUPVJuvO5vZ0TXSg3LbDPKtov7_tUpLwX2yfvAA6YTzA&oe=6B31E136",
-      "updatedAt": "2026-12-23T18:22:15.504Z",
+      "profile_pic_url": "https://scontent-lax3-1.cdninstagram.com/v/t51.82787-19/588645919_18544557814039648_6844255836016608583_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=1&ig_cache_key=GB8GFiNgxAVVLeJBAEcFqqFrrvtebmNDAQAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMzIn0%3D&_nc_ohc=ayp65tOa-8cQ7kNvwH0Z4E9&_nc_oc=AdoILqcGXslautr06_kQFo675RIkJ_0a_WiTTyjCO7wdadVQW8wNGC_kNRHKjxsuwpoASxExrKyu9UMXTGa45Xxq&_nc_zt=24&_nc_ht=scontent-lax3-1.cdninstagram.com&_nc_gid=d062bmveKJcRmAuzJrmW_w&_nc_ss=7b789&_nc_ct=FQQlChUKLDwVAhUCAAAA&oh=00_AQWErjPswxJmkRRsQagW9V3E5mnE5HnpfnBFRwGpsD9G9Q&oe=6B321976",
+      "updatedAt": "2026-12-23T20:21:19.761Z",
       "source": "instagram-html"
     },
     "joscanela": {
@@ -210,7 +210,7 @@
     }
   },
   "total": 16,
-  "updated": 8,
-  "updatedAt": "2026-12-23T19:58:20.432Z",
+  "updated": 1,
+  "updatedAt": "2026-12-23T20:21:25.162Z",
   "source": "github-actions-snapshot"
 }
