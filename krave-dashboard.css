@@ -1095,3 +1095,64 @@ body.krave-vip .topbar{padding-top:calc(14px + env(safe-area-inset-top,0px))!imp
 .krave-vip-backdrop.despide .krave-vip-card{transform:scale(.98) rotateX(4deg);opacity:0}
 html.android-perf .krave-vip-backdrop,html.android-perf .krave-vip-card,html.android-perf .krave-vip-later,html.android-perf .krave-vip-sello{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 @media(prefers-reduced-motion:reduce){.krave-vip-backdrop::before,.krave-vip-enigma img.enigma-cerrado,.krave-vip-enter::after,.krave-vip-backdrop.despierta .krave-vip-destellos i,.krave-vip-backdrop.despierta .krave-vip-enigma::after{animation:none!important}.krave-vip-card{transition:none}}
+
+/* ===== v201 VIP 12 ajustes píxel (guía Karmean) =====
+   Solo body.krave-vip. Sin fingir conexión: estados visuales de apertura;
+   "conectado/@usuario" solo si un día hay conexión real verificada. */
+body.krave-vip{--mint:#34d399;--krave-ambient-y:0px;font-feature-settings:"ss01","cv11"}
+/* 1) Niebla fade+blur bajo la tab bar: tarjetas se disuelven antes de tocarla */
+body.krave-vip::after{content:"";position:fixed;left:0;right:0;bottom:0;height:110px;z-index:65;pointer-events:none;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.55) 55%,rgba(0,0,0,.88));backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);-webkit-mask-image:linear-gradient(to bottom,transparent,#000 70%);mask-image:linear-gradient(to bottom,transparent,#000 70%)}
+body.krave-vip .nav{z-index:70}
+/* 2) Brillo especular que sigue al dedo (--x/--y desde JS) */
+body.krave-vip #socialGrid .card{position:relative;overflow:hidden}
+body.krave-vip #socialGrid .card::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;background:radial-gradient(circle at var(--x,50%) var(--y,50%),rgba(255,255,255,.14),transparent 60%);opacity:0;transition:opacity .3s ease}
+body.krave-vip #socialGrid .card:active::before,body.krave-vip #socialGrid .card.net-connecting::before{opacity:1}
+body.krave-vip #socialGrid .card>*{position:relative;z-index:1}
+/* 3) Borde degradado real hero + tab bar (luz arriba-izquierda) */
+body.krave-vip .krave-approved-hero::after,body.krave-vip .nav::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.05) 40%,rgba(255,255,255,.02));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude}
+body.krave-vip .nav{position:fixed}
+/* 4) Logos coherentes: dado de cristal 28% + reflejo pompa de jabón */
+body.krave-vip #socialGrid .logo-wrap{position:relative}
+body.krave-vip #socialGrid .logo-wrap svg{border-radius:28%;transform:scale(.9);filter:drop-shadow(0 4px 10px rgba(0,0,0,.65))}
+body.krave-vip #socialGrid .logo-wrap::before{content:"";position:absolute;top:7%;left:18%;width:64%;height:26%;border-radius:50%;background:rgba(255,255,255,.2);filter:blur(4px);pointer-events:none;z-index:1}
+/* 5) Tipografía: 3 pesos / 3 opacidades */
+body.krave-vip h1,body.krave-vip h2,body.krave-vip h3{font-weight:700;color:#fff}
+body.krave-vip .krave-approved-hero p,body.krave-vip .krave-network-head p{font-weight:450;color:rgba(255,255,255,.72)!important}
+body.krave-vip .krave-connect,body.krave-vip #kraveUpdatesBar .ku-sub{font-weight:500;letter-spacing:.04em;color:rgba(255,255,255,.6)!important}
+body.krave-vip .krave-robot-tag{font-size:11px!important;text-transform:uppercase;letter-spacing:.14em;font-weight:600}
+/* 6) Estados de red: abriendo (anillo cónico + spinner), activa menta, error */
+@keyframes kraveNetSpin{to{transform:rotate(360deg)}}
+body.krave-vip #socialGrid .card.net-connecting .logo-wrap::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(from 0deg,#38bdf8,#a78bfa,transparent 70%);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));animation:kraveNetSpin .8s linear infinite;pointer-events:none}
+body.krave-vip #socialGrid .card.net-connecting .krave-plus{color:transparent}
+body.krave-vip #socialGrid .card.net-connecting .krave-plus::before{content:"";width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:kraveNetSpin .7s linear infinite}
+body.krave-vip #socialGrid .card.net-active{border-color:var(--mint)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 0 20px rgba(52,211,153,.15),0 14px 34px rgba(0,0,0,.85)!important}
+body.krave-vip #socialGrid .card.net-error{border-color:rgba(255,69,58,.65)!important}
+body.krave-vip #socialGrid .card.net-error .krave-connect{color:rgba(255,150,140,.95)!important}
+/* 7) Un solo verde UI: --mint */
+body.krave-vip #kraveUpdatesBar .ku-dot{background:var(--mint)!important;box-shadow:0 0 14px var(--mint)!important}
+body.krave-vip #kraveCreatorBtn{background:rgba(52,211,153,.14)!important;border-color:rgba(52,211,153,.5)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 18px rgba(52,211,153,.18)!important}
+/* 8) Header colapsa al scroll: logo -15%, subtítulo fade, más bajo/denso */
+body.krave-vip .brand{transition:transform .3s cubic-bezier(.22,1,.36,1);transform-origin:left center}
+body.krave-vip .brand .name:after{transition:opacity .25s ease}
+body.krave-vip.krave-scrolled .brand{transform:scale(.85)}
+body.krave-vip.krave-scrolled .brand .name:after{opacity:0!important}
+body.krave-vip.krave-scrolled .topbar{backdrop-filter:blur(36px) saturate(210%)!important;-webkit-backdrop-filter:blur(36px) saturate(210%)!important}
+/* 9) Luz ambiental reactiva al scroll (±20px vía --krave-ambient-y) */
+body.krave-vip .krave-approved-hero{background-position:0 var(--krave-ambient-y),0 0,0 0!important}
+body.krave-vip #kraveCreatorBtn{transform:translateY(calc(var(--krave-ambient-y)*-.25))}
+/* 10) Vacíos/error/skeleton cristal */
+body.krave-vip .krave-empty{background:linear-gradient(145deg,rgba(255,255,255,.06),rgba(0,0,0,.35))!important;border:1px solid rgba(255,255,255,.14)!important;color:rgba(255,255,255,.72)!important;border-radius:18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.25)}
+body.krave-vip .krave-empty::before{content:"✦ ";color:#a78bfa}
+@keyframes kraveSkeleton{from{background-position:130% 0}to{background-position:-30% 0}}
+body.krave-vip .krave-skeleton{min-height:7rem;border-radius:22px;border:1px solid rgba(255,255,255,.12);background:linear-gradient(105deg,rgba(255,255,255,.03) 40%,rgba(255,255,255,.12) 50%,rgba(255,255,255,.03) 60%);background-size:220% 100%;animation:kraveSkeleton 1.4s ease-in-out infinite}
+/* 11) Rendimiento/contraste: tarjetas pequeñas sin blur real, tinte falso */
+body.krave-vip #socialGrid .card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:linear-gradient(145deg,rgba(255,255,255,.07),rgba(255,255,255,.02) 45%,rgba(0,0,0,.35))!important}
+@media(prefers-reduced-transparency:reduce){body.krave-vip::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:linear-gradient(to bottom,transparent,#000 80%)}body.krave-vip .krave-approved-hero,body.krave-vip #kraveUpdatesBar,body.krave-vip .nav,body.krave-vip .topbar{background:#0a0a10!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+@media(prefers-reduced-motion:reduce){body.krave-vip #socialGrid .card::before,body.krave-vip .brand,body.krave-vip .brand .name:after{transition:none!important}body.krave-vip #socialGrid .card.net-connecting .logo-wrap::after,body.krave-vip #socialGrid .card.net-connecting .krave-plus::before,body.krave-vip .krave-skeleton,body.krave-vip .nav .item.active{animation:none!important}body.krave-vip #kraveCreatorBtn{transform:none}}
+/* 12) Rebote elástico icono activo tab bar */
+@keyframes kraveTabBounce{0%{transform:scale(.9)}55%{transform:scale(1.08)}100%{transform:scale(1)}}
+body.krave-vip .nav .item.active{animation:kraveTabBounce .45s cubic-bezier(.34,1.56,.64,1)}
+/* Android fluidez v193 intacta */
+html.android-perf body.krave-vip::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.android-perf body.krave-vip *,html.android-perf body.krave-vip *::before,html.android-perf body.krave-vip *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.android-perf body.krave-vip .topbar,html.android-perf body.krave-vip .nav{backdrop-filter:blur(6px) saturate(140%)!important;-webkit-backdrop-filter:blur(6px) saturate(140%)!important}

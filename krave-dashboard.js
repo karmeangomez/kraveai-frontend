@@ -296,10 +296,35 @@ if(home&&!$('.krave-approved-hero')){
    al menú/pedido de esa red, con sus servicios dentro y el mejor preseleccionado. */
 function openNetworkDirect(key){
   if(!key||key==='missu')return;
+  const vip=document.body.classList.contains('krave-vip');
+  const card=document.querySelector('#socialGrid [data-net="'+key+'"]');
   $$('#socialGrid .card').forEach(c=>c.classList.toggle('net-active',c.dataset.net===key));
+  if(card){card.classList.remove('net-error');const lbl=card.querySelector('.krave-connect');if(lbl)lbl.textContent='Conectar';}
+  if(vip&&card)card.classList.add('net-connecting');
   closeSheets();
-  if(window.openSmmCatalog)window.openSmmCatalog(key,'');
+  try{
+    if(!window.openSmmCatalog)throw new Error('catalogo_no_disponible');
+    window.openSmmCatalog(key,'');
+    if(vip){try{navigator.vibrate&&navigator.vibrate([10,40,15]);}catch(_){}}
+  }catch(e){
+    if(card){card.classList.add('net-error');const lbl=card.querySelector('.krave-connect');if(lbl)lbl.textContent='No se pudo abrir · Reintentar';}
+  }finally{
+    if(card)setTimeout(()=>card.classList.remove('net-connecting'),650);
+  }
 }
+/* VIP v201: brillo especular sigue al dedo + skeleton si el grid tardara */
+(function(){
+  const grid=$('#socialGrid');if(!grid)return;
+  if(!grid.children.length)grid.innerHTML='<div class="krave-skeleton"></div>'.repeat(6);
+  let tick=false;
+  grid.addEventListener('pointermove',e=>{
+    if(!document.body.classList.contains('krave-vip')||tick)return;
+    const card=e.target.closest&&e.target.closest('#socialGrid .card');if(!card)return;
+    tick=true;requestAnimationFrame(()=>{tick=false;const r=card.getBoundingClientRect();
+      card.style.setProperty('--x',(((e.clientX-r.left)/r.width)*100)+'%');
+      card.style.setProperty('--y',(((e.clientY-r.top)/r.height)*100)+'%');});
+  },{passive:true});
+})();
 document.addEventListener('krave:open-network',e=>openNetworkDirect(e.detail));
 document.addEventListener('click',e=>{
   const card=e.target.closest&&e.target.closest('#socialGrid [data-net]');
@@ -810,5 +835,5 @@ refreshAdminUI();refreshAccessUI();
  window.addEventListener('focus',poll);window.addEventListener('pageshow',poll);
  /* VIP Liquid Glass OS: header colapsable al hacer scroll */
  let kraveScrollTick=false;
- window.addEventListener('scroll',()=>{if(kraveScrollTick)return;kraveScrollTick=true;requestAnimationFrame(()=>{kraveScrollTick=false;document.body.classList.toggle('krave-scrolled',(window.scrollY||0)>40);});},{passive:true});
+ window.addEventListener('scroll',()=>{if(kraveScrollTick)return;kraveScrollTick=true;requestAnimationFrame(()=>{kraveScrollTick=false;const y=window.scrollY||0;document.body.classList.toggle('krave-scrolled',y>40);if(document.body.classList.contains('krave-vip')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)document.body.style.setProperty('--krave-ambient-y',Math.max(-20,Math.min(20,y*.06))+'px');});},{passive:true});
 })();
