@@ -1463,11 +1463,44 @@ function publicRecharge(r,admin=false){
  out.coins=correspondingCoins(r);out.coinsToCredit=correspondingCoins(r);out.needsDecision=['pending','receipt_uploaded'].includes(r.status);
  if(r.coinsCredited!=null)out.coinsCredited=r.coinScaleVersion===COIN_SCALE_VERSION?r.coinsCredited:mxnToCoins(r.approvedMXN||r.coinsCredited);
  out.coinsPerMXN=COINS_PER_MXN;
- if(!admin){delete out.amountMXN;delete out.approvedMXN;} /* cliente solo coins */
+ if(!admin){delete out.amountMXN;delete out.approvedMXN;delete out.fraud;} /* cliente solo coins, sin detalle antifraude */
  return out;
 }
 async function listRecharges(env,username=null){const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];const out=[];for(const code of idx.slice(0,200)){const r=await getRecharge(env,code);if(r&&(!username||r.username===username))out.push(r);}return out;}
 function rechargeExpired(r,now=Date.now()){const exp=Date.parse(r.expiresAt||'');if(Number.isFinite(exp))return exp<=now;const created=Date.parse(r.createdAt||'');return Number.isFinite(created)&&now-created>86400000;}
+async /* ===== Inteligencia antifraude de comprobantes =====
+   Huella SHA-256 del archivo: el mismo comprobante reusado en otra
+   recarga/cuenta se detecta aunque cambie el nombre. Nivel crítico si
+   ya fue aprobado antes; alto si está pendiente o fue rechazado.
+   Aprobar con alerta exige override explícito de Karmean. */
+async function receiptHash(dataUrl){try{const b64=String(dataUrl||'').split(',')[1]||'';if(!b64)return'';const bin=atob(b64);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);const dig=await crypto.subtle.digest('SHA-256',bytes);return[...new Uint8Array(dig)].map(x=>x.toString(16).padStart(2,'0')).join('');}catch{return'';}}
+async function fraudCheckRecharge(env,r){
+ const hash=r.receipt?.hash||(r.receipt?.dataUrl?await receiptHash(r.receipt.dataUrl):'');
+ if(r.receipt&&hash&&!r.receipt.hash)r.receipt.hash=hash;
+ const all=await listRecharges(env).catch(()=>[]);
+ const dupes=hash?all.filter(o=>o.code!==r.code&&o.receipt&&(o.receipt.hash===hash)):[] ;
+ /* legado sin huella: comparar archivo idéntico */
+ if(hash&&r.receipt?.dataUrl)for(const o of all){if(o.code!==r.code&&o.receipt?.dataUrl&&!o.receipt.hash&&o.receipt.dataUrl===r.receipt.dataUrl&&!dupes.includes(o))dupes.push(o);}
+ const reasons=[];let level='ok';
+ if(dupes.some(o=>o.status==='approved')){level='critical';reasons.push('Este comprobante ya fue aprobado en otra recarga');}
+ else if(dupes.length){level='high';reasons.push('Este comprobante ya se usó en otra recarga');}
+ const dayAgo=Date.now()-86400000;
+ const recent=all.filter(o=>o.username===r.username&&o.receipt&&Date.parse(o.receipt.uploadedAt||o.createdAt||0)>=dayAgo).length;
+ if(recent>=3){if(level==='ok')level='medium';reasons.push(recent+' comprobantes de esta cuenta en 24 h');}
+ if(r.receipt?.uploadedAt&&r.expiresAt&&Date.parse(r.receipt.uploadedAt)>Date.parse(r.expiresAt)){if(level==='ok')level='medium';reasons.push('Comprobante subido después de vencer el código');}
+ return{level,reasons,duplicates:dupes.slice(0,5).map(o=>({code:o.code,username:o.username,status:o.status,coins:correspondingCoins(o)})),recentReceipts24h:recent,checkedAt:new Date().toISOString()};
+}
+async function intelligenceAudit(env){
+ const [services,rs]=await Promise.all([catalog(env).catch(()=>[]),listRecharges(env).catch(()=>[])]);
+ const priced=services.filter(x=>x._effEnabled&&x._effPrice>0);
+ const below=priced.filter(x=>x._effPrice+1e-9<(x._minSafePrice||0));
+ const margins=priced.map(x=>x._marginRatio||0).filter(v=>v>0).sort((a,b)=>a-b);
+ const flagged=[];
+ for(const r of rs.filter(x=>x.receipt&&['receipt_uploaded','pending'].includes(x.status)).slice(0,30)){const f=r.fraud?.level&&r.fraud.level!=='ok'?r.fraud:await fraudCheckRecharge(env,r);if(f.level!=='ok')flagged.push({code:r.code,username:r.username,coins:correspondingCoins(r),level:f.level,reasons:f.reasons,duplicates:f.duplicates});}
+ return{ok:true,checkedAt:new Date().toISOString(),
+  price:{rule:'margen mínimo 73.248% en todo',services:services.length,priced:priced.length,belowFloor:below.length,belowFloorIds:below.slice(0,10).map(x=>x.id),minMarginRatio:margins[0]||null,medianMarginRatio:margins.length?margins[Math.floor(margins.length/2)]:null},
+  fraud:{rule:'huella SHA-256 de comprobante, duplicados bloquean aprobación sin override',pendingWithReceipt:rs.filter(x=>x.status==='receipt_uploaded').length,flagged}};
+}
 async function cleanupRecharges(env,rs,bank){const now=Date.now();for(const r of rs){if(r.status!=='pending'||r.receipt)continue;const reason=!methodConfigured(bank,r.method||'bank')?'method_unavailable':rechargeExpired(r,now)?'expired':'';if(!reason)continue;r.status='cancelled';r.cancelledAt=new Date(now).toISOString();r.cancelReason=reason;await saveRecharge(env,r);}return rs;}
 function visibleClientRecharges(rs,bank){return rs.filter(r=>r.status==='receipt_uploaded'||(r.status==='pending'&&methodConfigured(bank,r.method||'bank')&&!rechargeExpired(r))).sort((a,b)=>Date.parse(b.createdAt||0)-Date.parse(a.createdAt||0)).slice(0,1);}
 async function refundOrderCoins(env,o,amountCents,note,ref){
@@ -2757,7 +2790,11 @@ export default {
           if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
           if(r.status==='cancelled'||r.status==='rejected')return json(env,req,409,{error:'Esta recarga ya no está activa; genera una nueva'});
           const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
-          r.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};r.status='receipt_uploaded';r.adminNotice={type:'recharge_receipt',seen:false,at:new Date().toISOString()};await saveRecharge(env,r);await notifyKrave(env,['admin',r.username],'recharge_receipt','📎 Comprobante recibido',`@${r.username} subió comprobante · ${correspondingCoins(r).toLocaleString('es-MX')} coins · código ${r.code}`,'recharge-receipt:'+r.code+':'+r.receipt.uploadedAt);
+          if(!r.receipt&&rechargeExpired(r))return json(env,req,410,{error:'Este código venció; genera una recarga nueva y paga con el código nuevo'});
+          r.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString(),hash:await receiptHash(data)};r.status='receipt_uploaded';r.adminNotice={type:'recharge_receipt',seen:false,at:new Date().toISOString()};
+          r.fraud=await fraudCheckRecharge(env,r);await saveRecharge(env,r);
+          const fraudWarn=r.fraud.level==='critical'||r.fraud.level==='high';
+          await notifyKrave(env,['admin',r.username],'recharge_receipt',fraudWarn?'⚠️ Comprobante repetido':'📎 Comprobante recibido',`@${r.username} subió comprobante · ${correspondingCoins(r).toLocaleString('es-MX')} coins · código ${r.code}`+(fraudWarn?' · ⚠️ '+r.fraud.reasons.join('; '):''),'recharge-receipt:'+r.code+':'+r.receipt.uploadedAt);
           return json(env,req,200,{ok:true,recharge:publicRecharge(r,admin)});
         }
         if(action==='recharges'){
@@ -2781,6 +2818,9 @@ export default {
           }
           if(r.status==='approved')return json(env,req,200,{ok:true,duplicate:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
           if(r.status==='cancelled'||r.status==='rejected')return json(env,req,409,{error:'Esta recarga ya no está activa'});
+          if(r.receipt){r.fraud=await fraudCheckRecharge(env,r);await saveRecharge(env,r);
+           if((r.fraud.level==='critical'||r.fraud.level==='high')&&input.fraudOverride!==true)return json(env,req,409,{error:'⚠️ Antifraude: '+r.fraud.reasons.join('; ')+'. Revisa el comprobante; si de verdad llegó otro pago, aprueba de nuevo confirmando la alerta.',fraud:r.fraud,needsFraudOverride:true});
+           if(input.fraudOverride===true)r.fraudOverride={at:new Date().toISOString(),by:'Admin',level:r.fraud.level};}
           const coins=correspondingCoins(r),approvedMXN=Math.round(Number(r.amountMXN||coinsToMXN(coins))*100)/100;
           if(!(coins>0)||coins>1000000)return json(env,req,400,{error:'Coins de la recarga inválidos'});
           const moved=await walletMove(env,r.username,coinCents(coins),'recharge',`Recarga aprobada ${r.code}`,'recharge:'+r.code);
@@ -2854,6 +2894,7 @@ export default {
         const unique=new Set(comments.map(commentCoreKey)).size;
         return json(env,req,200,{ok:true,name,context,details,gender,detected:analyzed.detected,analysis:{...analyzed,name,context,details,gender},comments,unique});
       }
+      if(action==='intelligence-audit'){if(!admin)return json(env,req,401,{error:'Admin requerido'});return json(env,req,200,await intelligenceAudit(env));}
       if(action==='pricing-config'){const cfg=await pricingConfig(env);return json(env,req,200,admin?{ok:true,...cfg,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)}:{ok:true,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)});}
       if(action==='set-pricing-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});const cfg=mergePricing({...await pricingConfig(env),anchorMXN:input.anchorMXN,fxMXN:input.fxMXN,minMargin:input.minMargin,floors:input.floors});await env.KRAVE_SMM.put('pricing-config',JSON.stringify(cfg));invalidateCatalog();return json(env,req,200,{ok:true,...cfg});}
       if(action==='payment-config'){return json(env,req,200,await paymentConfig(env));}
