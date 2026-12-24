@@ -7,7 +7,7 @@
 
 <!-- PWA -->
 <link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#eaf4ff">
+<meta name="theme-color" content="#000000">
 
 <!-- IMPORTANTE para imágenes externas en Android/Chrome -->
 <meta name="referrer" content="no-referrer">
@@ -20,7 +20,7 @@
 
 <!-- iOS PWA (standalone) -->
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="KraveAI">
 
 <style>
@@ -32,7 +32,7 @@
   .light{--bg:#f6f8fb;--card:#fff;--card-2:#fff;--muted:#5c6b7a;--text:#0b1220;--line:#e7edf4;--brand:#0077ff;--accent:#0057d6;--chip:#eef3f8;--chip-text:#0b1220}
   .neon-theme{--bg:#0a0f14;--card:#1a2430;--text:#e0f7ff;--brand:#00ffcc;--accent:#ff00ff;--line:#2a3442}
   *{box-sizing:border-box}
-  html,body{height:100%;margin:0;padding:0}
+  html,body{height:100%;margin:0;padding:0;background:#000}
   body{
     background:var(--bg);color:var(--text);
     font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;
@@ -194,7 +194,7 @@
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
 <link rel="stylesheet" href="/smm-catalog.css?v=20261223-ig-vip-arriba-v190">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261224-vip-liquid-glass-os-v196">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261224-parte-arriba-negra-v199">
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
@@ -1471,7 +1471,7 @@ function setupYouTubeIntegration() {
 /* KraveAI catalog handles orders */
 </script>
 <script src="/smm-catalog.js?v=20261223-ig-vip-arriba-v190" defer></script>
-<script src="/krave-dashboard.js?v=20261224-vip-liquid-glass-os-v196" defer></script>
+<script src="/krave-dashboard.js?v=20261224-parte-arriba-negra-v199" defer></script>
 <script src="/krave-soporte.js?v=20261224-kravion-agente-v197" defer></script>
 <script src="/krave-actualizaciones.js?v=20261224-nuevos-servicios-karmean-v198" defer></script>
 <script src="/krave-mascota.js?v=20261222-kravion-ojos-internos-v173" defer></script>

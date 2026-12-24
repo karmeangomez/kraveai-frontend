@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v198 Nuevos servicios Karmean — actualización automática.
+/* KraveAI Service Worker v199 parte arriba negra — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v198";
+const CACHE_NAME = "kraveai-v199";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

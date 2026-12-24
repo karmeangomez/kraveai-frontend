@@ -27,7 +27,7 @@ function applyTheme(mode,save=true){
   document.body.classList.toggle('krave-night',resolved==='night');
   document.body.classList.remove('light','neon-theme');
   if(save)try{localStorage.setItem(THEME_KEY,mode);}catch(e){}
-  const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=resolved==='night'?'#071426':'#eaf4ff';
+  const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=document.body.classList.contains('krave-vip')?'#000000':(resolved==='night'?'#071426':'#eaf4ff');
   document.querySelectorAll('[data-theme-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.themeMode===mode?'true':'false'));
   const label=document.getElementById('profileThemeState');
   if(label)label.textContent=mode==='auto'?`Automático · ahora ${resolved==='night'?'noche':'día'}`:resolved==='night'?'Noche':'Día';
@@ -112,6 +112,7 @@ function refreshAccessUI(){
   document.body.classList.toggle('krave-admin',id.admin);
   document.body.classList.toggle('krave-client',!id.admin);
   document.body.classList.toggle('krave-vip',vip);
+  const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=vip?'#000000':(document.documentElement.dataset.kraveTheme==='night'?'#071426':'#eaf4ff');
   $$('[data-admin-only]').forEach(el=>{el.hidden=!id.admin;});
   $$('[data-client-only]').forEach(el=>{el.hidden=id.admin;});
   $$('[data-vip-clients]').forEach(el=>{el.hidden=!(id.admin||vip);});

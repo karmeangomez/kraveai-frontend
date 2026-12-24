@@ -1055,3 +1055,7 @@ body.krave-vip .nav .item:not(.active){opacity:.7;filter:saturate(.35)}
 html.android-perf body.krave-vip *,html.android-perf body.krave-vip *::before,html.android-perf body.krave-vip *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.android-perf body.krave-vip .topbar,html.android-perf body.krave-vip .nav,html.android-perf body.krave-vip .krave-sheet,html.android-perf body.krave-vip .sheet{backdrop-filter:blur(6px) saturate(140%)!important;-webkit-backdrop-filter:blur(6px) saturate(140%)!important}
 @media(prefers-reduced-transparency:reduce){body.krave-vip .topbar,body.krave-vip .nav,body.krave-vip .krave-approved-hero,body.krave-vip #kraveUpdatesBar,body.krave-vip #socialGrid .card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+
+/* v199: parte superior/status bar negra en VIP, sin franja blanca */
+html:has(body.krave-vip),body.krave-vip{background-color:#000!important}
+body.krave-vip .topbar{padding-top:calc(14px + env(safe-area-inset-top,0px))!important;background:rgba(0,0,0,.92)!important}
