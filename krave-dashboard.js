@@ -302,7 +302,7 @@ function openNetworkDirect(key){
 document.addEventListener('krave:open-network',e=>openNetworkDirect(e.detail));
 document.addEventListener('click',e=>{
   const card=e.target.closest&&e.target.closest('#socialGrid [data-net]');
-  if(card&&card.dataset.net!=='missu'){e.preventDefault();e.stopPropagation();openNetworkDirect(card.dataset.net);}
+  if(card&&card.dataset.net!=='missu'){e.preventDefault();e.stopPropagation();if(document.body.classList.contains('krave-vip')){try{navigator.vibrate&&navigator.vibrate(10);}catch(_){}}openNetworkDirect(card.dataset.net);}
 },true);
 /* Sidebar desktop propuesta 3 */
 if(!$('.krave-sidebar')){
@@ -802,4 +802,7 @@ refreshAdminUI();refreshAccessUI();
  bell();paint();setTimeout(poll,400);setInterval(poll,8000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
  window.addEventListener('focus',poll);window.addEventListener('pageshow',poll);
+ /* VIP Liquid Glass OS: header colapsable al hacer scroll */
+ let kraveScrollTick=false;
+ window.addEventListener('scroll',()=>{if(kraveScrollTick)return;kraveScrollTick=true;requestAnimationFrame(()=>{kraveScrollTick=false;document.body.classList.toggle('krave-scrolled',(window.scrollY||0)>40);});},{passive:true});
 })();

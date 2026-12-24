@@ -159,7 +159,7 @@ function placeBar(){
  if($('#kraveUpdatesBar'))return true;
  const head=document.querySelector('.krave-network-head');
  if(!head)return false;
- head.insertAdjacentHTML('beforebegin','<button id="kraveUpdatesBar" type="button"><span class="ku-dot"></span><span>🆕 Actualizaciones en vivo</span><span class="ku-sub">precios en coins · ver todo</span><span class="ku-count" style="display:none"></span><span class="ku-go">›</span></button>');
+ head.insertAdjacentHTML('beforebegin','<button id="kraveUpdatesBar" type="button"><span class="ku-dot"></span><span class="ku-new">NEW</span><span class="ku-title">Actualizaciones en vivo</span><span class="ku-sub">precios en coins · ver todo</span><span class="ku-count" style="display:none"></span><span class="ku-go">›</span></button>');
  $('#kraveUpdatesBar').addEventListener('click',openSheet);
  paintBar();
  return true;
