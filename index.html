@@ -198,12 +198,17 @@
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
-<link rel="preload" href="/clients-snapshot.json" as="fetch" crossorigin><script>/* Fluidez Android: cristal ligero solo en Android, iPhone igual */
-(function(){try{if(!/Android/i.test(navigator.userAgent))return;document.documentElement.classList.add('android-perf');
-function fix(el){try{if(!el||el.nodeType!==1||(el.dataset&&el.dataset.perfGlass))return;var cs=getComputedStyle(el);var bf=cs.backdropFilter||cs.webkitBackdropFilter;if(bf&&bf!=='none'){el.style.setProperty('backdrop-filter','blur(7px) saturate(145%)','important');el.style.setProperty('-webkit-backdrop-filter','blur(7px) saturate(145%)','important');if(el.dataset)el.dataset.perfGlass='1';}}catch(e){}}
-function scan(root){if(!root||!root.querySelectorAll)return;fix(root);var els=root.querySelectorAll('*');for(var i=0;i<els.length;i++)fix(els[i]);}
-document.addEventListener('DOMContentLoaded',function(){scan(document.body);document.querySelectorAll('img:not([loading])').forEach(function(i){i.loading='lazy';i.decoding='async';});
-try{new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var a=ms[i].addedNodes;for(var j=0;j<a.length;j++)scan(a[j]);}}).observe(document.body,{childList:true,subtree:true});}catch(e){}});
+<link rel="preload" href="/clients-snapshot.json" as="fetch" crossorigin><script>/* Fluidez Android v2: CSS puro, sin escanear el DOM (el escaneo
+   con MutationObserver+getComputedStyle congelaba Android).
+   Cristal solo en barras fijas; tarjetas sin blur en Android. */
+(function(){try{if(!/Android/i.test(navigator.userAgent))return;
+var h=document.documentElement;h.classList.add('android-perf');
+var s=document.createElement('style');
+s.textContent='html.android-perf *,html.android-perf *::before,html.android-perf *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;will-change:auto!important}'
++'html.android-perf header,html.android-perf nav,html.android-perf .topbar,html.android-perf .top,html.android-perf .nav,html.android-perf .bottom-nav,html.android-perf .modal,html.android-perf .sheet-backdrop{backdrop-filter:blur(6px) saturate(140%)!important;-webkit-backdrop-filter:blur(6px) saturate(140%)!important}'
++'html.android-perf{scroll-behavior:auto!important}';
+(document.head||h).appendChild(s);
+document.addEventListener('DOMContentLoaded',function(){var imgs=document.images;for(var i=0;i<imgs.length;i++){try{if(!imgs[i].getAttribute('loading'))imgs[i].loading='lazy';imgs[i].decoding='async';}catch(e){}}});
 }catch(e){}})();
 </script>
 </head>
