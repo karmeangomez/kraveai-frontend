@@ -759,56 +759,287 @@ function supportOrderLine(o){
  const entregado=p.delivered==null?'consultando…':Number(p.delivered).toLocaleString('es-MX');
  return `• ${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity||0).toLocaleString('es-MX')} · entregado ${entregado} · ${estado}`;
 }
-async function supportResolve(env,account,text){
- const t=norm(text);const name=account.name||account.username;
- const wantsFree=/(gratis|regal|free|sin pagar|de favor|prestame|préstame)/.test(t)&&/(coin|moneda|saldo|seguidor|like|vista)/.test(t);
- if(wantsFree)return{reply:`Entiendo que quieres crecer, ${name}, pero en KraveAI no hay coins ni servicios gratis: todo se paga con coins para que el servicio sea premium y con garantía de seguimiento. Lo que sí puedo hacer es ayudarte a elegir el servicio más barato y rápido, o guiarte para recargar desde 10,000 coins en Mis coins. ¿Quieres que te diga cuál te conviene según tu foto o perfil?`,action:'sin_gratis'};
- const orderProblem=/(pedido|orden|no llega|no ha llegado|tarda|tardando|lento|detenido|no avanza|bajaron|bajó|bajo|cayeron|caida|caída|refill|reposicion|reposición|faltan|incompleto|parcial)/.test(t);
- if(orderProblem){
-  let mine=(await listOrders(env)).filter(o=>o.username===account.username);
-  const active=mine.filter(o=>o.providerOrder&&!o.ownService).slice(0,6);
-  for(const o of active){try{await refreshOrder(env,o);}catch{}}
-  mine=(await listOrders(env)).filter(o=>o.username===account.username);
-  const recent=mine.slice(0,5);
-  if(!recent.length)return{reply:`Revisé tu cuenta, ${name}, y todavía no tienes pedidos en KraveAI. Cuando hagas tu primer pedido yo lo vigilo solo: si tarda, meto incidencia de rapidez; si baja la cantidad y el servicio tiene reposición, la pido automáticamente. ¿Quieres que te ayude a elegir un servicio?`,action:'sin_pedidos'};
-  const open=[];let ticketQueued=false,refillAsked=false;
-  for(const o of mine)for(const inc of (o.incidents||[])){if(inc.status==='resolved')continue;open.push(inc);if(ticketNeeded(o,inc))ticketQueued=true;if(inc.refillId)refillAsked=true;}
-  let reply=`Ya revisé tus pedidos en vivo, ${name}. Así van:\n${recent.map(supportOrderLine).join('\n')}`;
-  if(refillAsked)reply+=`\n\n🔁 Detecté la caída y ya pedí la reposición automática. Yo la sigo hasta que se complete y te aviso aquí y en notificaciones.`;
-  else if(open.length)reply+=`\n\n⚠️ Tienes ${open.length} incidencia(s) abierta(s) y ya están en manos de KraveAI: ${ticketQueued?'el ticket de rapidez se envía automáticamente y te muestro la respuesta en el seguimiento.':'estoy escalando el caso automáticamente.'} No tienes que hacer nada.`;
-  else reply+=`\n\n🛡️ No veo fallas en este momento. De todos modos sigo vigilando cada 2 minutos: si algo tarda o baja, meto la incidencia y la reposición solo, sin que tengas que reclamar.`;
-  reply+=`\n\nEl detalle completo está en Pedidos → Incidencias automáticas.`;
-  return{reply,action:'pedidos_revisados'};
+/* ===== Kravion agente: herramientas internas seguras =====
+   No es un chatbot con acceso libre: es un orquestador cerrado.
+   Diagnóstico -> herramienta permitida -> verificación -> respuesta.
+   Solo existen las herramientas registradas abajo; no hay shell, archivos,
+   borrado, configuración, contraseñas, crédito de coins ni aprobación de
+   pagos. Cada corrida deja auditoría y una regla aprendida reutilizable. */
+const KRAVION_TOOLS={
+ 'account.snapshot':{risk:'read',label:'Revisé tu cuenta'},
+ 'orders.list':{risk:'read',label:'Revisé tus pedidos'},
+ 'order.refresh':{risk:'repair',label:'Consulté el estado en vivo'},
+ 'incidents.list':{risk:'read',label:'Revisé incidencias'},
+ 'incident.repair':{risk:'repair',label:'Pedí la reparación segura'},
+ 'ticket.queue_check':{risk:'read',label:'Verifiqué la cola de rapidez'},
+ 'recharge.status':{risk:'read',label:'Revisé tu recarga'},
+ 'wallet.balance':{risk:'read',label:'Revisé tu saldo'},
+ 'catalog.search':{risk:'read',label:'Busqué en el catálogo en coins'},
+ 'system.health':{risk:'read',label:'Revisé la salud de KraveAI'},
+ 'catalog.refresh':{risk:'repair',label:'Renové el catálogo interno',adminOnly:true},
+ 'case.escalate':{risk:'repair',label:'Dejé el caso a Karmean'},
+ 'policy.blocked':{risk:'blocked',label:'Bloqueé una acción no permitida'}
+};
+const KRAVION_BLOCKED={
+ 'coins.gift':'regalar o acreditar coins','payment.approve':'aprobar pagos','account.password_change':'cambiar contraseñas',
+ 'data.delete':'borrar datos','system.shell':'ejecutar comandos','system.files':'leer o escribir archivos',
+ 'system.config':'cambiar configuración','account.other_user':'ver datos de otro cliente','internal.cost':'ver costos internos'
+};
+function kravionPolicy(tool,account,admin,args={}){
+ if(KRAVION_BLOCKED[tool])return{decision:'confirm',reason:`${KRAVION_BLOCKED[tool]} requiere a Karmean`};
+ const def=KRAVION_TOOLS[tool];
+ if(!def)return{decision:'block',reason:'herramienta no registrada'};
+ if(def.adminOnly&&!admin)return{decision:'confirm',reason:'esa reparación requiere a Karmean'};
+ if(args.username&&normUsername(args.username)!==normUsername(account.username)&&!admin)return{decision:'block',reason:'solo puedo revisar tu propia cuenta'};
+ if(args.shell||args.path||args.command||args.delete||args.password)return{decision:'block',reason:'argumento fuera del agente seguro'};
+ return{decision:'allow',reason:def.risk==='read'?'lectura propia permitida':'reparación segura registrada'};
+}
+const agentNum=v=>Number(v||0).toLocaleString('es-MX');
+function agentOrderSummary(o){
+ const p=orderProgress(o);
+ return{id:o.id,serviceName:brandText(o.serviceName||'Pedido KraveAI'),network:o.network||'',type:o.type||'',quantity:Number(o.quantity||0),delivered:p.delivered,percent:p.percent,status:String(o.providerStatus||o.status||''),coinsCharged:o.coinsCharged??null,coinsRefunded:o.coinsRefunded??null,lastCheckedAt:o.lastCheckedAt||null,monitorErrors:Number(o.monitorErrors||0),openIncidents:(o.incidents||[]).filter(i=>i.status!=='resolved').length};
+}
+async function agentOwnOrders(env,account,admin){
+ const all=await listOrders(env);
+ return admin?all:all.filter(o=>o.username===account.username);
+}
+async function agentTool(env,account,admin,tool,args,run){
+ const policy=kravionPolicy(tool,account,admin,args);
+ if(policy.decision!=='allow')return{ok:false,blocked:true,decision:policy.decision,reason:policy.reason};
+ if(tool==='account.snapshot'){
+  const orders=await agentOwnOrders(env,account,admin);
+  const wallet=admin?null:await getWallet(env,account.username);
+  const recharges=admin?[]:await listRecharges(env,account.username).catch(()=>[]);
+  return{ok:true,username:account.username,active:account.active!==false,coins:wallet?centsCoins(wallet.balanceCents):null,orders:orders.length,activeOrders:orders.filter(o=>/pending|processing|progress/i.test(o.providerStatus||o.status||'')).length,openIncidents:orders.flatMap(o=>o.incidents||[]).filter(i=>i.status!=='resolved').length,pendingRecharges:recharges.filter(r=>['pending','created','receipt_uploaded'].includes(r.status)).length};
  }
- if(/(recarga|pago|pague|pagué|comprobante|transferencia|binance|deposito|depósito)/.test(t)){
-  const recs=await listRecharges(env,account.username).catch(()=>[]);
-  const last=recs[0];
-  if(last&&last.status==='receipt_uploaded')return{reply:`Revisé tu recarga, ${name}: tu comprobante ya llegó ✅ y está esperando la aprobación de Karmean. En cuanto la apruebe, tus ${correspondingCoins(last).toLocaleString('es-MX')} coins se acreditan solos y te llega la notificación. Yo no puedo acreditar pagos, pero ya dejé el aviso marcado para Admin.`,action:'recarga_esperando'};
-  if(last&&last.status==='approved')return{reply:`Tu última recarga ya fue aprobada, ${name} ✅. Revisa tu saldo en Mis coins; si no lo ves, cierra y abre la app. Si pagaste otra recarga distinta, dime el código y lo reviso.`,action:'recarga_aprobada'};
-  if(last&&(last.status==='pending'||last.status==='created'))return{reply:`Tienes una recarga creada, ${name}, pero aún no veo tu comprobante. Entra a Mis coins → Recargar, paga exactamente el monto indicado usando tu código como concepto y sube la foto del comprobante. En cuanto lo subas, Admin lo aprueba y se acreditan tus coins.`,action:'recarga_sin_comprobante'};
-  return{reply:`Para recargar, ${name}: entra a Mis coins → Recargar, elige desde 10,000 coins, paga exactamente el monto que te muestra usando el código KRAVE como concepto y sube tu comprobante. Karmean lo aprueba y los coins se acreditan solos. ¿En qué paso te atoraste?`,action:'recarga_guia'};
+ if(tool==='orders.list'){
+  const orders=await agentOwnOrders(env,account,admin);
+  return{ok:true,total:orders.length,orders:orders.slice(0,admin?12:6).map(agentOrderSummary),openIncidents:orders.flatMap(o=>o.incidents||[]).filter(i=>i.status!=='resolved').length};
  }
- if(/(no puedo entrar|no entra|contraseña|contrasena|clave|login|sesion|sesión|usuario)/.test(t)){
-  return{reply:`Vamos a entrar, ${name}: cierra la app por completo, ábrela, toca «Mi cuenta» (no Admin), escribe tu usuario sin @ y tu contraseña tal como te la dieron, sin espacios al pegar. Si dice que es incorrecta, es la clave: Karmean te puede poner una nueva desde su panel; ya le dejé el aviso.`,action:'login_guia',escalate:true};
+ if(tool==='order.refresh'){
+  const orders=(await agentOwnOrders(env,account,admin)).filter(o=>o.providerOrder&&!o.ownService).slice(0,admin?8:5);
+  for(const o of orders)await refreshOrder(env,o).catch(()=>o);
+  const fresh=await agentOwnOrders(env,account,admin);
+  return{ok:true,refreshed:orders.length,orders:fresh.slice(0,admin?12:6).map(agentOrderSummary),monitorErrors:fresh.reduce((n,o)=>n+Number(o.monitorErrors||0),0)};
  }
- if(/(saldo|coins|cuanto tengo|cuánto tengo)/.test(t)){
+ if(tool==='incidents.list'||tool==='ticket.queue_check'){
+  const orders=await agentOwnOrders(env,account,admin);
+  const incidents=allPublicIncidents(orders,admin).filter(i=>i.status!=='resolved');
+  return{ok:true,open:incidents.length,incidents:incidents.slice(0,12).map(i=>({type:i.type,label:i.label,status:i.status,detail:i.detail,actionLabel:i.actionLabel,ticketPending:!!i.ticketPending,ticketSent:!!i.ticketSent,orderId:i.orderId})),ticketPending:incidents.filter(i=>i.ticketPending).length,ticketSent:incidents.filter(i=>i.ticketSent).length,refillInProgress:orders.flatMap(o=>o.incidents||[]).filter(i=>i.refillId&&i.status!=='resolved').length,repairable:orders.some(o=>o.serviceRefill&&(o.incidents||[]).some(i=>i.status!=='resolved'&&!i.refillId&&['drop','partial','refill'].includes(i.type)))};
+ }
+ if(tool==='incident.repair'){
+  const orders=await agentOwnOrders(env,account,admin);let attempted=0,accepted=0;
+  for(const o of orders){
+   let changed=false;
+   for(const inc of (o.incidents||[])){
+    if(inc.status==='resolved'||inc.refillId||!['drop','partial','refill'].includes(inc.type)||!o.serviceRefill)continue;
+    attempted++;await requestAutoRefill(env,o,inc,'drop',24*3600000);changed=true;if(inc.refillId)accepted++;
+   }
+   if(changed)await saveOrder(env,o);
+  }
+  return{ok:true,attempted,accepted,note:attempted?(accepted?'reposición aceptada':'revisión registrada; se reintenta sola'):'no había reposición segura pendiente'};
+ }
+ if(tool==='recharge.status'){
+  if(admin)return{ok:true,admin:true,note:'las aprobaciones de pago quedan para Karmean'};
+  const recs=await listRecharges(env,account.username).catch(()=>[]);const last=recs[0]||null;
+  return{ok:true,total:recs.length,last:last?{status:last.status,coins:correspondingCoins(last),hasReceipt:!!last.receipt,createdAt:last.createdAt||null,expiresAt:last.expiresAt||null}:null};
+ }
+ if(tool==='wallet.balance'){
+  if(admin)return{ok:true,admin:true,coins:null};
   const w=await getWallet(env,account.username);
-  return{reply:`Tu saldo actual es ${centsCoins(w.balanceCents).toLocaleString('es-MX')} coins, ${name} 🪙. Lo ves siempre arriba en la app y en Mis coins. Si necesitas más, la recarga mínima es de 10,000 coins.`,action:'saldo'};
+  return{ok:true,coins:centsCoins(w.balanceCents),transactions:(w.transactions||[]).slice(0,5).map(t=>({type:t.type,coins:centsCoins(t.amountCents),createdAt:t.createdAt}))};
  }
- if(/(precio|cuanto cuesta|cuánto cuesta|cuesta|vale|servicio|seguidores|likes|vistas|comentarios)/.test(t)){
-  return{reply:`En KraveAI todo se paga en coins, ${name}, y cada servicio muestra su precio antes de pagar: eliges la red, el tipo de servicio y la cantidad, y ves el cargo exacto. El recomendado ya viene marcado como el más barato y muy rápido. Si me dices qué red y qué quieres (seguidores, likes, vistas…), te digo el camino exacto.`,action:'precios_guia'};
+ if(tool==='catalog.search'){
+  const state=await env.KRAVE_SMM.get(UPDATES_KEY,'json').catch(()=>null);
+  const rows=Object.entries(state?.services||{}).map(([id,r])=>({id:Number(id),coins:r[0],name:r[1],network:r[2],type:r[3],min:r[4],max:r[5],refill:!!r[6]})).filter(r=>r.coins!=null);
+  let found=rows.filter(r=>(!args.network||r.network===args.network)&&(!args.type||r.type===args.type));
+  if(args.term)found=found.filter(r=>norm(r.name).includes(norm(args.term)));
+  found.sort((a,b)=>a.coins-b.coins);
+  return{ok:true,checkedAt:state?.checkedAt||null,total:state?.total||rows.length,results:found.slice(0,3)};
  }
- /* Pregunta general: IA con reglas duras; si falla, respuesta segura. */
- if(env.AI){
-  try{
-   const out=await env.AI.run('@cf/meta/llama-3.2-3b-instruct',{messages:[
-    {role:'system',content:'Eres Kravion, el Supremo, guardián y soporte de KraveAI, una app premium de crecimiento para artistas. Karmean, el creador, está ocupado o durmiendo y tú resuelves. Responde en español, breve, claro y amable, solo sobre KraveAI: servicios, pedidos, coins, recargas, incidencias y uso de la app. Reglas que nunca rompes: nunca regalas coins ni servicios gratis; nunca acreditas pagos (eso lo aprueba Karmean); nunca inventas estados de pedidos ni tiempos exactos; nunca mencionas proveedores, costos internos ni datos de otros clientes; todo es KraveAI. Si el problema es de un pedido que tarda o bajó, di que ya lo estás vigilando y que la incidencia/reposición es automática. Si no sabes, dilo y ofrece dejar el caso a Karmean.'},
-    {role:'user',content:String(text).slice(0,800)}],max_tokens:260});
-   const ai=brandText(out?.response||out?.result?.response||'');
-   if(ai&&ai.length>10)return{reply:ai.slice(0,1200),action:'ia'};
-  }catch{}
+ if(tool==='system.health'){
+  const [state,clients,orders]=await Promise.all([
+   env.KRAVE_SMM.get(UPDATES_KEY,'json').catch(()=>null),
+   clientsSnapshotStored(env).catch(()=>null),
+   agentOwnOrders(env,account,admin)
+  ]);
+  const catalogAgeMs=state?.checkedAt?Date.now()-Date.parse(state.checkedAt):null;
+  const clientsAgeMs=clients?.checkedAt?Date.now()-Date.parse(clients.checkedAt):null;
+  return{ok:true,catalogTotal:state?.total||0,catalogCheckedAt:state?.checkedAt||null,catalogAgeMins:catalogAgeMs==null?null:Math.round(catalogAgeMs/60000),catalogStale:catalogAgeMs==null||catalogAgeMs>30*60000,clientsTotal:clients?.total||0,clientsUpdated:clients?.updated??null,clientsCheckedAt:clients?.checkedAt||null,clientsAgeMins:clientsAgeMs==null?null:Math.round(clientsAgeMs/60000),clientsStale:clientsAgeMs==null||clientsAgeMs>2*3600000,orders:orders.length,openIncidents:orders.flatMap(o=>o.incidents||[]).filter(i=>i.status!=='resolved').length,monitorErrors:orders.reduce((n,o)=>n+Number(o.monitorErrors||0),0)};
  }
- return{reply:`Te leo, ${name}. Soy Kravion, guardián de KraveAI: Karmean está ocupado, pero yo resuelvo. Cuéntame el problema con detalle — si es un pedido que tarda o bajó, lo reviso en vivo y meto la incidencia solo; si es recarga, reviso tu comprobante; si es tu cuenta, te guío paso a paso. Ya dejé tu caso registrado para Admin.`,action:'general',escalate:true};
+ if(tool==='catalog.refresh'){
+  const state=await catalogUpdates(env,false);
+  return{ok:true,checkedAt:state.checkedAt,total:state.total};
+ }
+ if(tool==='case.escalate'){
+  const summary=brandText(String(args.summary||'Caso de soporte').slice(0,300));
+  await env.KRAVE_SMM.put('support-case:'+run.id,JSON.stringify({id:run.id,username:account.username,intent:run.intent,summary,status:'needs_karmean',createdAt:new Date().toISOString()}),{expirationTtl:60*60*24*90});
+  await notifyKrave(env,['admin'],'support_escalation','🛡️ Kravion dejó un caso a Karmean',`@${account.username}: ${summary}`,'support-case:'+run.id);
+  return{ok:true,escalated:true,summary};
+ }
+ if(tool==='policy.blocked')return{ok:false,blocked:true,decision:'block',reason:args.reason||'acción fuera del agente seguro'};
+ return{ok:false,blocked:true,decision:'block',reason:'herramienta no registrada'};
+}
+function kravionIntent(text){
+ const t=norm(text);
+ if(/(gratis|regal|free|sin pagar|de favor|prestame)/.test(t)&&/(coin|moneda|saldo|seguidor|like|vista)/.test(t))return'blocked_free';
+ if(/(shell|comando|terminal|archivo|borra|borrar|elimina|configuracion|contrasena de otro|cuenta de otro|costo interno|cuanto te cuesta|saldo interno)/.test(t))return'blocked_unsafe';
+ if(/(aprueba mi pago|acredita|acreditame|ponme coins|dame coins|cambia mi contrasena|restablece mi contrasena)/.test(t))return'needs_karmean';
+ if(/(pedido|orden|no llega|no ha llegado|tarda|tardando|lento|detenido|no avanza|bajaron|bajo|cayeron|caida|refill|reposicion|faltan|incompleto|parcial)/.test(t))return'order';
+ if(/(recarga|pago|pague|comprobante|transferencia|binance|deposito)/.test(t))return'recharge';
+ if(/(no puedo entrar|no entra|contrasena|clave|login|sesion|usuario)/.test(t))return'login';
+ if(/(sistema|app falla|no carga|no conecta|conexion|error|catalogo|actualizaciones|clientes no|instagram no|tiktok no|youtube no)/.test(t))return'system';
+ if(/(precio|cuanto cuesta|cuesta|vale|servicio|seguidores|likes|vistas|comentarios|guardados|compartidos)/.test(t))return'catalog';
+ if(/(saldo|coins|cuanto tengo)/.test(t))return'balance';
+ return'general';
+}
+function kravionCatalogArgs(text){
+ const t=norm(text);
+ const network=/instagram|\big\b/.test(t)?'instagram':/tiktok/.test(t)?'tiktok':/youtube/.test(t)?'youtube':/facebook/.test(t)?'facebook':/threads/.test(t)?'threads':/spotify/.test(t)?'spotify':null;
+ const type=/seguidor|followers/.test(t)?'followers':/like|me gusta/.test(t)?'likes':/vista|views/.test(t)?'views':/comentario|comments/.test(t)?'comments':/guardado|saves/.test(t)?'saves':/compartido|shares/.test(t)?'shares':null;
+ return{network,type};
+}
+async function kravionSaveAudit(env,run){
+ try{
+  await env.KRAVE_SMM.put('support-agent-run:'+run.id,JSON.stringify(run),{expirationTtl:60*60*24*180});
+  const idx=await env.KRAVE_SMM.get('support-agent-index','json').catch(()=>[])||[];
+  if(!idx.includes(run.id)){idx.unshift(run.id);await env.KRAVE_SMM.put('support-agent-index',JSON.stringify(idx.slice(0,300)));}
+ }catch{}
+}
+async function kravionLearn(env,run,signature){
+ try{
+  const rules=await env.KRAVE_SMM.get('support-agent-rules','json').catch(()=>({}))||{};
+  const key=run.intent+':'+signature;
+  const prev=rules[key]||{successes:0,failures:0,sequence:[]};
+  const good=['resolved','in_progress','answered'].includes(run.outcome);
+  rules[key]={sequence:run.steps.filter(s=>s.status==='ok').map(s=>s.tool),successes:Number(prev.successes||0)+(good?1:0),failures:Number(prev.failures||0)+(good?0:1),lastOutcome:run.outcome,lastRunId:run.id,updatedAt:new Date().toISOString()};
+  await env.KRAVE_SMM.put('support-agent-rules',JSON.stringify(rules));
+  return rules[key];
+ }catch{return null;}
+}
+async function kravionAgentData(env){
+ const idx=await env.KRAVE_SMM.get('support-agent-index','json').catch(()=>[])||[];
+ const runs=[];
+ for(const id of idx.slice(0,50)){const r=await env.KRAVE_SMM.get('support-agent-run:'+id,'json').catch(()=>null);if(r)runs.push(r);}
+ const rules=await env.KRAVE_SMM.get('support-agent-rules','json').catch(()=>({}))||{};
+ return{ok:true,tools:Object.entries(KRAVION_TOOLS).map(([name,d])=>({name,risk:d.risk,label:d.label,adminOnly:!!d.adminOnly})),blocked:Object.entries(KRAVION_BLOCKED).map(([name,reason])=>({name,reason})),rules:Object.entries(rules).map(([key,r])=>({key,...r})).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))).slice(0,50),runs};
+}
+async function supportResolve(env,account,text,admin=false){
+ const name=account.name||account.username;
+ const intent=kravionIntent(text);
+ const run={id:'KAG-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),username:account.username,admin:!!admin,intent,request:brandText(String(text).slice(0,300)),steps:[],outcome:'answered',createdAt:new Date().toISOString()};
+ const obs={};const seen={};
+ const rules=await env.KRAVE_SMM.get('support-agent-rules','json').catch(()=>({}))||{};
+ const learned=Object.entries(rules).filter(([k,r])=>k.startsWith(run.intent+':')&&Array.isArray(r.sequence)&&r.sequence.length&&Number(r.successes||0)>=2).sort((a,b)=>Number(b[1].successes||0)-Number(a[1].successes||0))[0]?.[1]||null;
+ let queue=[];
+ if(intent==='order')queue=[{tool:'orders.list'}];
+ else if(intent==='recharge')queue=[{tool:'recharge.status'}];
+ else if(intent==='login')queue=[{tool:'account.snapshot'}];
+ else if(intent==='balance')queue=[{tool:'wallet.balance'}];
+ else if(intent==='catalog')queue=[{tool:'catalog.search',args:kravionCatalogArgs(text)}];
+ else if(intent==='system')queue=[{tool:'system.health'}];
+ else if(intent==='blocked_free')queue=[{tool:'policy.blocked',args:{reason:'coins o servicios gratis están bloqueados'}}];
+ else if(intent==='blocked_unsafe')queue=[{tool:'policy.blocked',args:{reason:'shell, archivos, borrado, configuración y datos ajenos están fuera del agente'}}];
+ else if(intent==='needs_karmean')queue=[{tool:'account.snapshot'}];
+ else queue=[{tool:'account.snapshot'}];
+ if(learned&&!intent.startsWith('blocked'))queue=[...learned.sequence.map(tool=>({tool,args:tool==='catalog.search'?kravionCatalogArgs(text):{}})),...queue].filter((x,i,a)=>a.findIndex(y=>y.tool===x.tool)===i);
+ while(queue.length&&run.steps.length<8){
+  const call=queue.shift();const tool=call.tool;
+  seen[tool]=Number(seen[tool]||0)+1;if(seen[tool]>2)continue;
+  const started=Date.now();let result;
+  try{result=await agentTool(env,account,admin,tool,call.args||{},run);}
+  catch(e){result={ok:false,error:brandText(e.message||'la herramienta falló')};}
+  obs[tool]=result;
+  run.steps.push({tool,label:KRAVION_TOOLS[tool]?.label||tool,risk:KRAVION_TOOLS[tool]?.risk||'blocked',status:result.blocked?'blocked':result.ok?'ok':'error',decision:result.decision||'allow',reason:result.reason||result.error||null,ms:Date.now()-started,at:new Date().toISOString()});
+  const add=(next,args={})=>{if(!queue.some(q=>q.tool===next)&&Number(seen[next]||0)<2)queue.push({tool:next,args});};
+  if(intent==='order'){
+   if(tool==='orders.list'&&result.total)add('order.refresh');
+   if(tool==='orders.list'&&!result.total)add('incidents.list');
+   if(tool==='order.refresh')add('incidents.list');
+   if(tool==='incidents.list'&&result.repairable&&seen[tool]===1)add('incident.repair');
+   else if(tool==='incidents.list'&&(result.ticketPending||result.ticketSent))add('ticket.queue_check');
+   if(tool==='incident.repair')add('incidents.list');
+  }else if(intent==='recharge'){
+   if(tool==='recharge.status'&&!seen['wallet.balance'])add('wallet.balance');
+   if(tool==='wallet.balance'&&!seen['case.escalate']&&obs['recharge.status']?.last?.status==='receipt_uploaded')add('case.escalate',{summary:'Comprobante esperando aprobación de Karmean'});
+   if(tool==='case.escalate')add('recharge.status');
+  }else if(intent==='login'){
+   if(tool==='account.snapshot')add('case.escalate',{summary:'Cliente no puede entrar; posible nueva clave de Karmean'});
+  }else if(intent==='needs_karmean'){
+   if(tool==='account.snapshot')add('case.escalate',{summary:'Acción de dinero o contraseña que solo Karmean puede aprobar'});
+  }else if(intent==='system'){
+   if(tool==='system.health'&&(result.catalogStale||result.clientsStale||result.monitorErrors>0)){
+    if(admin&&result.catalogStale&&!seen['catalog.refresh'])add('catalog.refresh');else if(!seen['case.escalate'])add('case.escalate',{summary:'Diagnóstico de sistema con dato atrasado o errores de monitoreo'});
+   }
+   if(tool==='catalog.refresh'||tool==='case.escalate')add('system.health');
+  }else if(intent==='general'){
+   if(tool==='account.snapshot'&&result.openIncidents)add('incidents.list');
+  }
+ }
+ let reply='',signature='answered',escalate=false;
+ if(intent==='blocked_free'){
+  run.outcome='blocked';signature='free_request';
+  reply=`Entiendo que quieres crecer, ${name}, pero mi motor de políticas bloquea regalar coins o servicios: en KraveAI todo se paga con coins. Sí puedo buscarte el servicio más barato y rápido en coins o guiarte para recargar desde 10,000 coins.`;
+ }else if(intent==='blocked_unsafe'){
+  run.outcome='blocked';signature='unsafe_request';
+  reply=`Eso no lo puedo ejecutar, ${name}: Kravion no tiene shell, archivos, borrado, configuración ni acceso a cuentas ajenas. Solo uso herramientas internas registradas sobre tu propia cuenta, con auditoría. Si es un problema de KraveAI, dime el pedido, la recarga o la pantalla y lo diagnostico con esas herramientas.`;
+ }else if(intent==='order'){
+  const orders=obs['order.refresh']?.orders||obs['orders.list']?.orders||[];
+  const inc=obs['incidents.list']||{};const repair=obs['incident.repair'];
+  if(!orders.length){run.outcome='answered';signature='no_orders';reply=`Revisé tu cuenta con mis herramientas, ${name}, y todavía no tienes pedidos. Cuando hagas el primero lo vigilo solo: si tarda, creo la incidencia; si baja y tiene reposición, la pido automáticamente.`;}
+  else{
+   signature=inc.open?(inc.ticketSent?'open_ticket_sent':inc.ticketPending?'open_ticket_pending':inc.refillInProgress?'refill_in_progress':'open_incident'):'no_incident';
+   run.outcome=inc.open?'in_progress':'resolved';
+   reply=`Ya ejecuté el diagnóstico en vivo, ${name}:\n${orders.slice(0,5).map(o=>`• ${o.serviceName} · ${agentNum(o.quantity)} · entregado ${o.delivered==null?'consultando…':agentNum(o.delivered)} · ${/completed/i.test(o.status)?'completado ✅':/partial/i.test(o.status)?'parcial ◐':/cancel|refund/i.test(o.status)?'cancelado 🚫':'en proceso ⏳'}`).join('\n')}`;
+   if(repair?.accepted)reply+=`\n\n🔁 Verifiqué después de actuar: la reposición quedó pedida y la sigo automáticamente.`;
+   else if(inc.refillInProgress)reply+=`\n\n🔁 La reposición ya está en curso y verificada en el seguimiento.`;
+   else if(inc.ticketSent)reply+=`\n\n🎫 El ticket de rapidez ya está enviado y sigo vigilando la respuesta.`;
+   else if(inc.ticketPending)reply+=`\n\n⚠️ La incidencia quedó creada y en cola automática de rapidez; no tienes que reclamar otra vez.`;
+   else if(inc.open)reply+=`\n\n⚠️ Hay ${inc.open} incidencia(s) abierta(s) bajo vigilancia automática cada 2 minutos.`;
+   else reply+=`\n\n🛡️ Verificación final: no hay incidencias abiertas ahora. Sigo vigilando cada 2 minutos.`;
+  }
+ }else if(intent==='recharge'){
+  const last=obs['recharge.status']?.last;const coins=obs['wallet.balance']?.coins;
+  if(last?.status==='receipt_uploaded'){run.outcome='needs_karmean';signature='receipt_uploaded';escalate=true;reply=`Revisé tu recarga y tu saldo, ${name}: el comprobante ya llegó ✅ y espera aprobación de Karmean. Mi política me bloquea acreditar pagos, así que dejé el caso marcado para él. Al aprobarse, tus ${agentNum(last.coins)} coins se acreditan solos.`;}
+  else if(last?.status==='approved'){run.outcome='resolved';signature='approved';reply=`Verifiqué tu recarga, ${name}: ya está aprobada ✅. Tu saldo actual es ${agentNum(coins)} coins.`;}
+  else if(last){run.outcome='in_progress';signature=last.status||'pending';reply=`Revisé tu recarga, ${name}: está en estado ${last.status} y tu saldo es ${agentNum(coins)} coins. Si aún no subes comprobante, entra a Mis coins → Recargar, paga exactamente el monto con tu código como concepto y sube la foto.`;}
+  else{run.outcome='answered';signature='no_recharge';reply=`No veo recargas en tu cuenta, ${name}. Tu saldo es ${agentNum(coins)} coins. Para recargar: Mis coins → Recargar, desde 10,000 coins, paga exactamente el monto con el código como concepto y sube el comprobante.`;}
+ }else if(intent==='login'){
+  run.outcome='needs_karmean';signature='login_help';escalate=true;
+  reply=`Revisé que tu cuenta existe y dejé el caso a Karmean, ${name}. Prueba así: cierra la app, ábrela, toca «Mi cuenta», escribe tu usuario sin @ y la contraseña sin espacios al pegar. Yo no puedo cambiar contraseñas; si sigue rechazándola, Karmean debe ponerte una nueva.`;
+ }else if(intent==='needs_karmean'){
+  run.outcome='needs_karmean';signature='approval_required';escalate=true;
+  reply=`Revisé tu cuenta y dejé el caso a Karmean, ${name}. Esa acción toca dinero o contraseña y mi motor de políticas exige su aprobación; Kravion no la ejecuta solo.`;
+ }else if(intent==='balance'){
+  run.outcome='answered';signature='balance';
+  reply=admin?`Estás en Admin, ${name}; el saldo de coins es por cliente.`:`Tu saldo verificado es ${agentNum(obs['wallet.balance']?.coins)} coins, ${name} 🪙.`;
+ }else if(intent==='catalog'){
+  const found=obs['catalog.search']?.results||[];run.outcome='answered';signature=found.length?'catalog_results':'catalog_empty';
+  reply=found.length?`Busqué en el catálogo real en coins, ${name}. Opciones desde:\n${found.map(r=>`• ${brandText(r.name)} · 🪙 ${agentNum(r.coins)} coins / 1,000 · mínimo ${agentNum(r.min)}${r.refill?' · con reposición':''}`).join('\n')}\nEl recomendado de la app ya viene marcado como barato y muy rápido.`:`Revisé el catálogo, ${name}, pero no encontré una opción exacta con esas palabras. Dime red y tipo —por ejemplo, Instagram seguidores— y vuelvo a buscar con la herramienta.`;
+ }else if(intent==='system'){
+  const h=obs['system.health']||{};const stale=h.catalogStale||h.clientsStale;
+  run.outcome=stale||h.monitorErrors?'in_progress':'resolved';signature=stale?'stale_data':h.monitorErrors?'monitor_errors':'healthy';escalate=!!obs['case.escalate']?.escalated;
+  reply=`Diagnóstico de KraveAI ejecutado, ${name}: catálogo ${agentNum(h.catalogTotal)} servicios, última revisión ${h.catalogCheckedAt?new Date(h.catalogCheckedAt).toLocaleString('es-MX'):'sin dato'}; clientes ${agentNum(h.clientsTotal)}, incidencias abiertas ${agentNum(h.openIncidents)} y errores de monitoreo ${agentNum(h.monitorErrors)}.`;
+  reply+=stale?`\n\n⚠️ Detecté un dato atrasado y ${admin?'ejecuté la renovación interna permitida y verifiqué de nuevo.':'dejé el caso escalado para revisión interna.'}`:`\n\n🛡️ Verificación final: los datos internos están al día. Si tu pantalla se ve vieja, cierra y abre la app.`;
+ }else{
+  const snap=obs['account.snapshot']||{};const inc=obs['incidents.list'];
+  let ai='';
+  if(env.AI){
+   try{
+    const out=await env.AI.run('@cf/meta/llama-3.2-3b-instruct',{messages:[
+     {role:'system',content:'Eres Kravion, guardián de KraveAI. Responde en español, breve y claro, solo sobre KraveAI. Nunca regales coins, nunca acredites pagos, nunca inventes estados ni tiempos, nunca menciones datos internos ni de otros clientes. Solo puedes afirmar estos datos verificados de la cuenta: '+JSON.stringify({coins:snap.coins,orders:snap.orders,activeOrders:snap.activeOrders,openIncidents:snap.openIncidents,pendingRecharges:snap.pendingRecharges})},
+     {role:'user',content:String(text).slice(0,800)}],max_tokens:240});
+    ai=brandText(out?.response||out?.result?.response||'');
+   }catch{}
+  }
+  run.outcome=inc?.open?'in_progress':'answered';signature=inc?.open?'general_open_incident':'general';
+  reply=ai&&ai.length>10?ai.slice(0,1200):`Te leo, ${name}. Revisé tu cuenta: ${admin?'modo Admin':`${agentNum(snap.coins)} coins`}, ${agentNum(snap.orders)} pedidos y ${agentNum(snap.openIncidents)} incidencias abiertas. Cuéntame si el problema es pedido, recarga, entrada o una pantalla, y ejecuto la herramienta exacta para diagnosticarlo.`;
+  if(inc?.open)reply+=`\n\n⚠️ Ya verifiqué que tienes incidencias abiertas bajo vigilancia automática.`;
+ }
+ run.signature=signature;run.finishedAt=new Date().toISOString();
+ run.learnedRule=await kravionLearn(env,run,signature);
+ await kravionSaveAudit(env,run);
+ return{reply,action:'agente_'+intent,escalate,agent:{runId:run.id,intent,outcome:run.outcome,steps:run.steps.map(s=>({tool:s.tool,label:s.label,status:s.status})),learned:!!learned}};
 }
 
 /* ===== Incidencias automáticas KraveAI =====
@@ -2703,10 +2934,11 @@ export default {
         const marked=await markTicketSent(env,ticketId,providerOrders);
         return json(env,req,200,{ok:true,ticketId,providerOrders,marked});
       }
-if(action==='support-history'||action==='support-send'||action==='support-admin-list'||action==='support-admin-reply'){
+if(action==='support-history'||action==='support-send'||action==='support-admin-list'||action==='support-admin-reply'||action==='support-admin-agent'){
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Soporte no configurado'});
-        if(action==='support-admin-list'||action==='support-admin-reply'){
+        if(action==='support-admin-list'||action==='support-admin-reply'||action==='support-admin-agent'){
           if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          if(action==='support-admin-agent')return json(env,req,200,await kravionAgentData(env));
           if(action==='support-admin-list'){
             const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
             const threads=[];for(const u of idx.slice(0,50)){const t=await supportThread(env,u);if(t.messages.length)threads.push({username:u,updatedAt:t.updatedAt,last:t.messages[t.messages.length-1],messages:t.messages.slice(-20)});}
@@ -2731,12 +2963,12 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         const recent=thread.messages.filter(m=>m.from==='client'&&Date.now()-Date.parse(m.at||0)<3600000).length;
         if(recent>=30)return json(env,req,429,{error:'Kravion ya tiene tu caso. Espera un poco antes de escribir más.'});
         thread.messages.push({from:'client',text:brandText(text),at:new Date().toISOString()});
-        const resolved=await supportResolve(env,account,text);
-        thread.messages.push({from:'kravion',text:brandText(resolved.reply),action:resolved.action,at:new Date().toISOString()});
+        const resolved=await supportResolve(env,account,text,admin);
+        thread.messages.push({from:'kravion',text:brandText(resolved.reply),action:resolved.action,agent:resolved.agent||null,at:new Date().toISOString()});
         await saveSupportThread(env,thread);
         await notifyKrave(env,['admin'],'support_client','🛡️ Kravion atendió a @'+account.username,`${brandText(text).slice(0,140)} → ${resolved.action}${resolved.escalate?' · necesita a Karmean':''}`,'support:'+account.username+':'+Date.now());
         await notifyKrave(env,[account.username],'support_reply','💬 Kravion te respondió',brandText(resolved.reply).slice(0,180),'support-reply:'+account.username+':'+Date.now());
-        return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action});
+        return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action,agent:resolved.agent||null});
       }
       if(action==='catalog-updates'||action==='catalog-update-post'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);

@@ -1,4 +1,4 @@
-/* Soporte Kravion v188: guardián 24/7 dentro de KraveAI.
+/* Soporte Kravion v197 agente seguro (antes v188): guardián 24/7 dentro de KraveAI.
    El cliente escribe su problema; Kravion analiza con datos reales,
    resuelve solo lo que puede y avisa a Admin. Sin coins gratis. */
 (function(){
@@ -49,7 +49,7 @@ body.locked .krave-head-actions{display:none!important}
 .kravion-form button:disabled{opacity:.55}
 .kravion-note{padding:0 16px 10px;color:#a9c8f5;font-size:12px;text-align:center}
 .kravion-thread{border:1px solid rgba(169,200,245,.35);border-radius:16px;padding:12px;margin:0 0 12px;background:rgba(255,255,255,.04)}
-.kravion-thread textarea{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid rgba(169,200,245,.45);background:rgba(255,255,255,.06);color:#fff;padding:10px;font:inherit;margin-top:8px}
+.kravion-steps{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}.kravion-steps span{font-size:11px;line-height:1.25;padding:4px 7px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid rgba(169,200,245,.35)}.kravion-steps span.blocked{border-color:rgba(255,120,120,.55)}.kravion-audit{white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.45}.kravion-thread textarea{width:100%;box-sizing:border-box;border-radius:12px;border:1px solid rgba(169,200,245,.45);background:rgba(255,255,255,.06);color:#fff;padding:10px;font:inherit;margin-top:8px}
 `;
 document.head.appendChild(style);
 document.body.insertAdjacentHTML('beforeend',`
@@ -68,7 +68,7 @@ document.body.insertAdjacentHTML('beforeend',`
    <button type="button" data-kchip="Ya pagué mi recarga y subí el comprobante">🧾 Mi recarga</button>
    <button type="button" data-kchip="No puedo entrar a mi cuenta">🔑 No puedo entrar</button>
   </div>
-  <div class="kravion-note">Kravion revisa tus pedidos y recargas reales y resuelve solo. No regala coins: todo se paga con coins.</div>
+  <div class="kravion-note">Kravion ejecuta herramientas internas seguras, verifica el resultado y deja auditoría. No regala coins ni aprueba pagos.</div>
   <form class="kravion-form" id="kravionForm">
    <textarea id="kravionInput" rows="1" maxlength="1000" placeholder="Cuéntame el problema…"></textarea>
    <button id="kravionSend" type="submit">Enviar</button>
@@ -81,7 +81,7 @@ function paint(list,greeting){
  const items=[];
  if(greeting)items.push({from:'kravion',text:greeting});
  for(const m of (list||[]))items.push(m);
- msgs.innerHTML=items.map(m=>`<div class="kmsg ${esc(m.from)}"><small>${m.from==='client'?'Tú':m.from==='admin'?'Karmean':'✦ Kravion'}</small>${esc(m.text)}</div>`).join('');
+ msgs.innerHTML=items.map(m=>`<div class="kmsg ${esc(m.from)}"><small>${m.from==='client'?'Tú':m.from==='admin'?'Karmean':'✦ Kravion'}</small>${esc(m.text)}${m.agent&&m.agent.steps?`<div class="kravion-steps">${m.agent.steps.map(st=>`<span class="${esc(st.status)}">${st.status==='blocked'?'⛔':st.status==='error'?'⚠️':'✓'} ${esc(st.label)}</span>`).join('')}</div>`:''}</div>`).join('');
  msgs.scrollTop=msgs.scrollHeight;
 }
 async function openSupport(){
@@ -129,6 +129,22 @@ function injectAdmin(){
  const b=document.createElement('button');
  b.className='krave-secondary';b.id='adminSupport';b.type='button';b.textContent='🛡️ Soporte Kravion';
  actions.appendChild(b);
+ const ab=document.createElement('button');
+ ab.className='krave-secondary';ab.id='adminAgentAudit';ab.type='button';ab.textContent='🤖 Kravion agente · auditoría';
+ actions.appendChild(ab);
+ ab.addEventListener('click',async()=>{
+  document.querySelectorAll('.sheet-backdrop').forEach(s=>s.classList.remove('open'));
+  sheet.classList.add('open');document.body.style.overflow='hidden';
+  msgs.innerHTML='<div class="kmsg kravion">Cargando auditoría del agente…</div>';
+  try{
+   const d=await api('support-admin-agent');
+   const runs=(d.runs||[]).slice(0,12).map(r=>`• ${new Date(r.createdAt).toLocaleString('es-MX')} · @${r.username} · ${r.intent} → ${r.outcome}\n  ${(r.steps||[]).map(st=>`${st.status==='ok'?'✓':st.status==='blocked'?'⛔':'⚠️'} ${st.tool}`).join(' → ')||'sin pasos'}`).join('\n');
+   const rules=(d.rules||[]).slice(0,12).map(r=>`• ${r.key}: ${r.successes} ok / ${r.failures} fallos · ${(r.sequence||[]).join(' → ')}`).join('\n');
+   const tools=(d.tools||[]).map(t=>`• ${t.name} (${t.risk}${t.adminOnly?', solo Admin':''})`).join('\n');
+   const blocked=(d.blocked||[]).map(t=>`• ${t.name}: ${t.reason}`).join('\n');
+   msgs.innerHTML=`<div class="kmsg kravion kravion-audit"><b>🤖 Kravion agente seguro</b>\n\n<b>Corridas recientes</b>\n${esc(runs||'Todavía ninguna.')}\n\n<b>Reglas aprendidas</b>\n${esc(rules||'Se crean tras resolver casos reales.')}\n\n<b>Herramientas permitidas</b>\n${esc(tools)}\n\n<b>Bloqueado / solo Karmean</b>\n${esc(blocked)}</div>`;
+  }catch(err){msgs.innerHTML='<div class="kmsg kravion">'+esc(err.message)+'</div>';}
+ });
  b.addEventListener('click',async()=>{
   document.querySelectorAll('.sheet-backdrop').forEach(s=>s.classList.remove('open'));
   sheet.classList.add('open');document.body.style.overflow='hidden';
