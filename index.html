@@ -809,9 +809,34 @@ function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
 
 let __kraveSnapMemo=null,__kraveSnapMemoAt=0;
 async function postRefresh(users){
-  // Ruta principal: snapshot real publicado cada 30 min. Rapidez v155:
-  // sin ?v=Date.now ni no-store (caché HTTP/SW) y memo en memoria 60 s,
-  // para no descargar el snapshot en cada lote.
+  // Ruta principal v192: clientes IG dentro de KraveAI. El propio servidor
+  // los guarda y renueva cada 30 min; ya no se publican por GitHub.
+  // Memo en memoria 60 s para no descargar la lista en cada lote.
+  try{
+    if(__kraveSnapMemo&&Date.now()-__kraveSnapMemoAt<60000){
+      const usuarios={};
+      (users||[]).forEach(u=>{ const info=__kraveSnapMemo.usuarios&&__kraveSnapMemo.usuarios[String(u).toLowerCase()]; if(info) usuarios[String(u).toLowerCase()]=info; });
+      if(Object.keys(usuarios).length)return {usuarios,total:users.length,updated:Object.keys(usuarios).length,updatedAt:__kraveSnapMemo.updatedAt};
+    }
+    const r = await fetchWithTimeout('https://kraveai-smm.karmeang99.workers.dev',{
+      method:'POST', timeout:9000,
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({action:'clients-snapshot'})
+    });
+    if(r.ok){
+      const snap = await r.json();
+      if(snap && snap.usuarios && Object.keys(snap.usuarios).length){
+        __kraveSnapMemo=snap; __kraveSnapMemoAt=Date.now();
+        const usuarios={};
+        (users||[]).forEach(u=>{ const info=snap.usuarios[String(u).toLowerCase()]; if(info) usuarios[String(u).toLowerCase()]=info; });
+        if(Object.keys(usuarios).length){
+          window.__kraveSnapshotAt = snap.updatedAt || null;
+          return {usuarios,total:users.length,updated:Object.keys(usuarios).length,updatedAt:snap.updatedAt};
+        }
+      }
+    }
+    throw new Error('interno_empty');
+  }catch(e){ /* respaldo: snapshot estático publicado */ }
   try{
     if(__kraveSnapMemo&&Date.now()-__kraveSnapMemoAt<60000){
       const usuarios={};

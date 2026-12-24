@@ -549,6 +549,47 @@ async function clientsRefresh(env, users) {
   return { usuarios, total: list.length, updated: Object.keys(usuarios).length, updatedAt: new Date().toISOString() };
 }
 
+/* Clientes IG dentro de KraveAI (2026-12-23): el propio servidor guarda y
+   renueva la lista cada 30 min en su almacén. Ya no se publica por GitHub,
+   así Karmean no tiene que tocar Permitir. Sin inventar: si IG no da dato
+   de una cuenta, se conserva su último dato real. La primera vez se siembra
+   desde el snapshot estático publicado. */
+const CLIENTS_IG = ['cadillacf1','manuelturizo','pesopluma','aaronmercury','televisa.presenta','joscanela','jimenagallegotv','elmalilla_','mariobautista','aldotdenigris','sonymusiclatin','lacasafamososmx','oscar_maydonn','omarcamacho____','diegodeericemx','victor_mendivil_'];
+const CLIENTS_SNAP_KEY = 'clients-snapshot';
+const CLIENTS_SNAP_TTL_MS = 30 * 60 * 1000;
+async function clientsSnapshotStored(env){
+  if(!env.KRAVE_SMM) return null;
+  return await env.KRAVE_SMM.get(CLIENTS_SNAP_KEY,'json').catch(()=>null);
+}
+async function clientsSnapshotRefresh(env, force=false){
+  if(!env.KRAVE_SMM) return null;
+  let prev = await clientsSnapshotStored(env);
+  if(prev && !force && prev.checkedAt && Date.now()-new Date(prev.checkedAt).getTime() < CLIENTS_SNAP_TTL_MS) return prev;
+  if(!prev || !prev.usuarios || !Object.keys(prev.usuarios).length){
+    const seed = await fetch('https://kraveai.netlify.app/clients-snapshot.json').then(r=>r.ok?r.json():null).catch(()=>null);
+    if(seed && seed.usuarios) prev = seed;
+  }
+  const usuarios = { ...((prev && prev.usuarios) || {}) };
+  let updated = 0, i = 0;
+  async function worker(){ while(i < CLIENTS_IG.length){ const u = CLIENTS_IG[i++];
+    const info = await igFromHtml(u).catch(()=>null) || await igFromApi(u).catch(()=>null);
+    if(info && info.follower_count != null){ usuarios[u] = info; updated++; }
+  } }
+  await Promise.all(Array.from({ length: 3 }, worker));
+  const snap = { usuarios, total: CLIENTS_IG.length, updated, updatedAt: updated ? new Date().toISOString() : ((prev && prev.updatedAt) || new Date().toISOString()), checkedAt: new Date().toISOString(), source: 'kraveai-interno' };
+  await env.KRAVE_SMM.put(CLIENTS_SNAP_KEY, JSON.stringify(snap)).catch(()=>{});
+  return snap;
+}
+async function clientsSnapshot(env, ctx){
+  const stored = await clientsSnapshotStored(env);
+  const stale = !stored || !stored.checkedAt || Date.now()-new Date(stored.checkedAt).getTime() >= CLIENTS_SNAP_TTL_MS;
+  if(stored && stored.usuarios && Object.keys(stored.usuarios).length){
+    if(stale && ctx) ctx.waitUntil(clientsSnapshotRefresh(env).catch(()=>null));
+    return stored;
+  }
+  return await clientsSnapshotRefresh(env, true);
+}
+
 function normalizePaymentConfig(raw={}){const cfg={bank:String(raw.bank||''),holder:String(raw.holder||raw.cardHolder||''),clabe:String(raw.clabe||''),account:String(raw.account||''),cardLink:String(raw.cardLink||raw.card||''),binancePayId:String(raw.binancePayId||raw.binanceId||'').trim(),usdtAddress:String(raw.usdtAddress||'').trim(),usdtNetwork:String(raw.usdtNetwork||''),usdtRateMXN:Math.min(100,Math.max(1,Number(raw.usdtRateMXN||raw.usdtRate)||19))};cfg.card=cfg.cardLink;cfg.cardHolder=cfg.holder;cfg.binanceId=cfg.binancePayId;cfg.usdtRate=cfg.usdtRateMXN;return cfg;}
 async function paymentConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('payment-config','json').catch(()=>null):null;return normalizePaymentConfig({bank:env.PAYMENT_BANK_NAME||'',holder:env.PAYMENT_ACCOUNT_HOLDER||'',clabe:env.PAYMENT_CLABE||'',account:env.PAYMENT_ACCOUNT_NUMBER||'',...(saved||{})});}
 const RECHARGE_METHODS={bank:'Banco / transferencia',card:'Tarjeta',binance:'Binance Pay',usdt:'USDT'};
@@ -2122,7 +2163,7 @@ export default {
   async scheduled(event, env, ctx) { env=withStore(env);
     /* Cola automática exacta: cada minuto procesa comentarios vencidos
        y mantiene verificadas las sesiones esperando una orden. */
-    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);})());
+    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);})());
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -2426,6 +2467,30 @@ export default {
       if(action==='user-me'){const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});const w=await getWallet(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(w.balanceCents)},wallet:publicWallet(w)});}
       if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
+      if (action === 'clients-snapshot') { const snap = await clientsSnapshot(env, ctx); if(!snap) return json(env, req, 503, { error:'Clientes no disponibles' }); return json(env, req, 200, snap); }
+      if (action === 'clients-snapshot-ingest') {
+        /* Renovación interna: la tarea automática de Muse lee Instagram y
+           entrega aquí la lista con llave propia. Sin GitHub, sin aprobaciones. */
+        const okKey = env.KRAVE_INGEST_TOKEN && await timingSafe(String(req.headers.get('x-krave-ingest')||'').trim(), String(env.KRAVE_INGEST_TOKEN).trim());
+        if(!okKey) return json(env, req, 401, { error:'No autorizado' });
+        const incoming = (input.usuarios && typeof input.usuarios==='object') ? input.usuarios : {};
+        const prev = await clientsSnapshotStored(env);
+        const usuarios = { ...((prev && prev.usuarios) || {}) };
+        let updated = 0;
+        for(const u of CLIENTS_IG){ const info = incoming[u];
+          if(info && typeof info==='object' && info.follower_count != null && Number.isFinite(Number(info.follower_count))){
+            usuarios[u] = { username:u, full_name:String(info.full_name||''), follower_count:Number(info.follower_count),
+              following_count:info.following_count==null?null:Number(info.following_count),
+              media_count:info.media_count==null?null:Number(info.media_count),
+              biography:String(info.biography||''), is_verified:!!info.is_verified, is_private:!!info.is_private,
+              profile_pic_url:String(info.profile_pic_url||''), updatedAt:String(info.updatedAt||new Date().toISOString()), source:'kraveai-interno' };
+            updated++;
+          }
+        }
+        const snap = { usuarios, total: CLIENTS_IG.length, updated, updatedAt: updated ? new Date().toISOString() : ((prev && prev.updatedAt) || new Date().toISOString()), checkedAt: new Date().toISOString(), source:'kraveai-interno' };
+        if(env.KRAVE_SMM) await env.KRAVE_SMM.put(CLIENTS_SNAP_KEY, JSON.stringify(snap)).catch(()=>{});
+        return json(env, req, 200, { ok:true, total:snap.total, updated, updatedAt:snap.updatedAt });
+      }
 
       if(action==='wallet'||action==='create-recharge'||action==='upload-recharge-receipt'||action==='recharges'||action==='approve-recharge'||action==='reject-recharge'||action==='admin-adjust-coins'||action==='admin-set-coins'){
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Wallet no configurada'});
