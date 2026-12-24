@@ -950,3 +950,45 @@ body.krave-vip .krave-logout{background:rgba(255,59,92,.12)!important;color:#ffb
 html.android-perf body.krave-vip *,html.android-perf body.krave-vip *::before,html.android-perf body.krave-vip *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 html.android-perf body.krave-vip .topbar,html.android-perf body.krave-vip .nav,html.android-perf body.krave-vip .krave-sheet,html.android-perf body.krave-vip .sheet{backdrop-filter:blur(6px) saturate(140%)!important;-webkit-backdrop-filter:blur(6px) saturate(140%)!important}
 @media(prefers-reduced-transparency:reduce){body.krave-vip .card,body.krave-vip .krave-approved-hero,body.krave-vip .topbar,body.krave-vip .nav,body.krave-vip #kraveUpdatesBar,body.krave-vip #socialGrid .card,.krave-vip-card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
+
+/* ===== VIP v195: sin Aa en header + cristal consolidado (guía Karmean) =====
+   Solo dentro de body.krave-vip. El ajuste Aa sigue disponible en Perfil;
+   fuera de VIP el header no cambia. Dinero/servicios intactos. */
+body.krave-vip{background:#000!important;background-image:radial-gradient(circle at 75% 25%,rgba(124,58,237,.25),transparent 55%),radial-gradient(circle at 85% 45%,rgba(16,185,129,.12),transparent 45%),linear-gradient(180deg,#030305,#000 72%)!important;background-attachment:fixed!important}
+body.krave-vip .topbar{background:rgba(0,0,0,.45)!important;backdrop-filter:blur(25px) saturate(180%)!important;-webkit-backdrop-filter:blur(25px) saturate(180%)!important;border-bottom:1px solid rgba(255,255,255,.08)!important}
+body.krave-vip .brand{margin-left:.35rem}
+body.krave-vip .right-head{gap:10px!important}
+body.krave-vip #aaOpen{display:none!important}
+body.krave-vip .krave-bell{background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 10px 24px -10px rgba(0,0,0,.8)!important}
+body.krave-vip .krave-bell i,body.krave-vip .krave-notif-count{background:#ff3b30!important;border:2px solid #000!important;box-shadow:0 0 10px rgba(255,59,48,.5)!important}
+body.krave-vip .krave-masc-perfil{background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 0 18px rgba(124,58,237,.22)!important}
+body.krave-vip .krave-approved-hero{background:radial-gradient(75% 95% at 88% 18%,rgba(124,58,237,.34),rgba(124,58,237,.13) 48%,transparent 72%),radial-gradient(55% 60% at 6% 105%,rgba(16,185,129,.09),transparent 70%),linear-gradient(160deg,rgba(255,255,255,.07),rgba(20,16,32,.55) 58%,rgba(255,255,255,.03))!important;backdrop-filter:blur(28px) saturate(180%)!important;-webkit-backdrop-filter:blur(28px) saturate(180%)!important;border:1px solid rgba(255,255,255,.18)!important;border-top-color:rgba(255,255,255,.38)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset -70px -34px 70px -34px rgba(0,0,0,.85),0 18px 44px -12px rgba(0,0,0,.85)!important}
+body.krave-vip .krave-approved-hero h1{text-shadow:0 2px 12px rgba(0,0,0,.8)}
+body.krave-vip .krave-approved-hero p{color:rgba(255,255,255,.62)!important}
+body.krave-vip .krave-eyebrow2{background:rgba(255,255,255,.05)!important;border:1px solid rgba(255,255,255,.15)!important;color:rgba(255,255,255,.75)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.2)!important}
+body.krave-vip .krave-robot-tag{background:rgba(15,5,30,.7)!important;border:1px solid rgba(167,139,250,.7)!important;color:#fff!important}
+body.krave-vip .krave-connect-now{background:rgba(255,255,255,.9)!important;color:#050505!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 0 25px rgba(255,255,255,.12),0 14px 30px -10px rgba(0,0,0,.8)!important}
+body.krave-vip #kraveUpdatesBar{background:rgba(255,255,255,.045)!important;border:1px solid rgba(255,255,255,.14)!important;border-top-color:rgba(255,255,255,.3)!important;backdrop-filter:blur(20px) saturate(180%)!important;-webkit-backdrop-filter:blur(20px) saturate(180%)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 10px 30px -10px rgba(0,0,0,.8)!important}
+body.krave-vip #kraveUpdatesBar .ku-dot{background:#34d399!important;box-shadow:0 0 8px #34d399!important}
+body.krave-vip #kraveUpdatesBar .ku-title{color:rgba(255,255,255,.85)!important}
+body.krave-vip #kraveUpdatesBar .ku-sub{color:rgba(255,255,255,.5)!important}
+body.krave-vip #kraveUpdatesBar .ku-count{background:rgba(255,255,255,.15)!important;border:1px solid rgba(255,255,255,.35)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)!important}
+body.krave-vip .krave-network-head p{color:rgba(255,255,255,.55)!important;font-weight:500}
+body.krave-vip #kravionBtn{background:rgba(124,58,237,.15)!important;border:1px solid rgba(167,139,250,.5)!important}
+body.krave-vip #kraveCreatorBtn{background:rgba(52,211,153,.18)!important;border:1px solid rgba(52,211,153,.6)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 0 15px rgba(52,211,153,.2)!important}
+body.krave-vip #socialGrid .card{background:rgba(255,255,255,.03)!important;border:1px solid rgba(255,255,255,.12)!important;border-top-color:rgba(255,255,255,.24)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 8px 20px rgba(0,0,0,.6)!important;transition:transform .15s ease,border-color .15s ease,box-shadow .15s ease}
+body.krave-vip #socialGrid .card:active{transform:scale(.96);border-color:rgba(255,255,255,.38)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 0 18px rgba(167,139,250,.28),0 8px 20px rgba(0,0,0,.6)!important}
+body.krave-vip #socialGrid .logo-wrap{background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.16),rgba(255,255,255,.06) 58%,rgba(255,255,255,.025))!important;border:1px solid rgba(255,255,255,.22)!important;box-shadow:inset 0 4px 8px rgba(255,255,255,.25),inset 0 -12px 20px rgba(0,0,0,.35),0 14px 28px -10px rgba(0,0,0,.85)!important}
+body.krave-vip #socialGrid .logo-wrap svg{filter:drop-shadow(0 4px 8px rgba(0,0,0,.6))}
+body.krave-vip #socialGrid [data-net="x"] .logo-wrap,body.krave-vip #socialGrid [data-net="twitter"] .logo-wrap,body.krave-vip #socialGrid [data-net="threads"] .logo-wrap{background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.28),rgba(255,255,255,.08) 62%,rgba(255,255,255,.03))!important;box-shadow:inset 0 4px 8px rgba(255,255,255,.3),0 0 22px rgba(255,255,255,.22),0 14px 28px -10px rgba(0,0,0,.85)!important}
+body.krave-vip #socialGrid .krave-plus{background:rgba(56,189,248,.25)!important;border:1px solid rgba(125,211,252,.7)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 0 12px rgba(56,189,248,.5)!important}
+body.krave-vip #socialGrid .krave-connect{color:rgba(255,255,255,.55)!important;font-weight:500}
+body.krave-vip .nav{background:rgba(10,10,14,.65)!important;backdrop-filter:blur(35px) saturate(200%)!important;-webkit-backdrop-filter:blur(35px) saturate(200%)!important;border:1px solid rgba(255,255,255,.22)!important;border-top-color:rgba(255,255,255,.38)!important}
+body.krave-vip .nav .item:not(.active){opacity:.72}
+body.krave-vip .nav .item.active{opacity:1;color:#0a0a0a!important}
+body.krave-vip .nav-liquid{background:rgba(255,255,255,.85)!important;border:1px solid rgba(255,255,255,.65)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -8px 14px rgba(0,0,0,.14),0 10px 24px -8px rgba(0,0,0,.8)!important}
+@media(max-width:760px){body.krave-vip #socialGrid{-webkit-mask-image:linear-gradient(to bottom,#000 92%,transparent 100%);mask-image:linear-gradient(to bottom,#000 92%,transparent 100%)}}
+/* Android fluido manda otra vez al final: sin blur en contenido */
+html.android-perf body.krave-vip *,html.android-perf body.krave-vip *::before,html.android-perf body.krave-vip *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.android-perf body.krave-vip .topbar,html.android-perf body.krave-vip .nav,html.android-perf body.krave-vip .krave-sheet,html.android-perf body.krave-vip .sheet{backdrop-filter:blur(6px) saturate(140%)!important;-webkit-backdrop-filter:blur(6px) saturate(140%)!important}
+@media(prefers-reduced-transparency:reduce){body.krave-vip .topbar,body.krave-vip .nav,body.krave-vip .krave-approved-hero,body.krave-vip #kraveUpdatesBar,body.krave-vip #socialGrid .card{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
