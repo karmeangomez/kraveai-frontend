@@ -678,7 +678,7 @@ $('#adminAccountsOpen')?.addEventListener('click',()=>{closeSheets();openAccount
 document.body.insertAdjacentHTML('beforeend',`
 <div class="krave-vip-backdrop" id="kraveVipBackdrop" role="dialog" aria-modal="true" aria-labelledby="kraveVipTitle" hidden>
  <section class="krave-vip-card">
-  <div class="krave-vip-enigma" aria-hidden="true"><img class="enigma-cerrado" src="/enigma-cerrado.webp" alt=""><img class="enigma-abierto" src="/enigma-vip.webp" alt=""><i class="krave-vip-aura"></i><i class="krave-vip-rayo"></i></div>
+  <div class="krave-vip-enigma" aria-hidden="true"><img class="enigma-cerrado" src="/enigma-cerrado.webp" alt=""><img class="enigma-abierto" src="/enigma-vip.webp" alt=""><i class="krave-vip-aura"></i><i class="krave-vip-rayo"></i><span class="krave-vip-sello">✦ INVITACIÓN</span><span class="krave-vip-destellos"><i></i><i></i><i></i><i></i><i></i></span></div>
   <small>ACCESO EXCLUSIVO · SOLO ARTISTAS</small>
   <h2 id="kraveVipTitle">Artistas VIP</h2>
   <p>Premium</p>
@@ -692,7 +692,7 @@ function kraveVipAnnounce(){
   if(!loggedIn||document.body.classList.contains('locked'))return;
   if(sessionStorage.getItem('krave_vip')==='1')return;
   if(sessionStorage.getItem('krave_vip_pending')!=='1')return;
-  const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta');box.hidden=false;}
+  const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta','portal','despide');box.hidden=false;}
 }
 window.kraveVipAnnounce=kraveVipAnnounce;
 /* Enigma v163: sonido sintetizado (sin archivos) — click + carga que sube,
@@ -737,12 +737,14 @@ $('#kraveVipEnter')?.addEventListener('click',()=>{
   const enter=$('#kraveVipEnter'),later=$('#kraveVipLater');
   if(enter)enter.disabled=true;if(later)later.disabled=true;
   kraveVipSonido();
+  try{if(navigator.vibrate)navigator.vibrate([15,30,25]);}catch(e){}
   if(box)box.classList.add('despierta'); /* ojos cerrados → resplandecientes */
   const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(!reduce)setTimeout(()=>{if(box)box.classList.add('portal');},1350);
   setTimeout(()=>{
     sessionStorage.setItem('krave_vip','1');
     sessionStorage.removeItem('krave_vip_pending');
-    if(box){box.hidden=true;box.classList.remove('despierta');}
+    if(box){box.hidden=true;box.classList.remove('despierta','portal');}
     if(enter)enter.disabled=false;if(later)later.disabled=false;
     kraveVipDespertando=false;
     refreshAccessUI();
@@ -753,7 +755,10 @@ $('#kraveVipEnter')?.addEventListener('click',()=>{
 });
 $('#kraveVipLater')?.addEventListener('click',()=>{
   sessionStorage.removeItem('krave_vip_pending');
-  const box=$('#kraveVipBackdrop');if(box)box.hidden=true;
+  const box=$('#kraveVipBackdrop');if(!box)return;
+  const reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduce){box.hidden=true;return;}
+  box.classList.add('despide');setTimeout(()=>{box.hidden=true;box.classList.remove('despide');},340);
 });
 setTimeout(kraveVipAnnounce,600);
 
