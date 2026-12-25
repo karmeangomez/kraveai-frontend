@@ -125,6 +125,82 @@ const COIN_SCALE_VERSION=2; /* v1: 1 coin=$1 MXN · v2: $1 MXN=10 coins */
 const mxnToCoins=v=>Math.round(Number(v||0)*COINS_PER_MXN*100)/100;
 const coinsToMXN=v=>Math.round(Number(v||0)/COINS_PER_MXN*100)/100;
 const NETWORK_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500};
+
+/* Combos por red (lógica IG adaptada): solo redes donde un mismo link
+   recibe varias partes reales. ratios sobre la base (me gusta, salvo
+   Spotify = reproducciones). El servicio de cada parte se elige como el
+   más rápido cuya mitad de precio sigue >=1.85x costo (badge combo-fast);
+   si ninguno cumple, esa parte no se ofrece en combo. */
+const COMBO_DEFS={
+ instagram:{sizes:[5000,10000,25000,50000],ratios:{likes:1,views:20,comments:.01,saves:.15,shares:.10}},
+ tiktok:{sizes:[5000,10000,25000,50000],ratios:{views:20,likes:1,comments:.01,saves:.15,shares:.10}},
+ youtube:{sizes:[5000,10000,25000,50000],ratios:{views:20,likes:1,comments:.01}},
+ facebook:{sizes:[5000,10000,25000,50000],ratios:{views:20,likes:1,shares:.10}},
+ spotify:{sizes:[50000,100000,250000,500000],ratios:{views:1,saves:.02,followers:.05}},
+ x:{sizes:[5000,10000,25000,50000],ratios:{views:20,likes:1,comments:.01,shares:.10}},
+ telegram:{sizes:[5000,10000,25000,50000],ratios:{views:10,likes:1,comments:.01,shares:.10}},
+ kwai:{sizes:[5000,10000,25000,50000],ratios:{views:20,likes:1,comments:.01,saves:.15,shares:.10}}
+ };
+function comboQtyRange(network,type){
+ const d=COMBO_DEFS[network];if(!d||d.ratios[type]==null)return null;
+ const q=size=>{let v=Math.round(size*d.ratios[type]);if(type==='comments')v=Math.min(Math.max(v,100),300);return Math.max(v,NETWORK_MINIMUMS[type]||1);};
+ return{min:q(d.sizes[0]),max:q(d.sizes[d.sizes.length-1])};
+}
+function comboExpectedQty(network,type,size,svc){
+ const d=COMBO_DEFS[network];if(!d||d.ratios[type]==null)return null;
+ let v=Math.round(Number(size)*d.ratios[type]);if(type==='comments')v=Math.min(Math.max(v,100),300);
+ v=Math.max(v,NETWORK_MINIMUMS[type]||1);
+ if(svc)v=Math.max(Number(svc.min||1),Math.min(Number(svc.max||v),v));
+ return v;
+}
+/* Filtro semántico: la clasificación por tipo mezcla servicios que no
+   sirven para el link del combo (ej. likes de comentario en YouTube,
+   PK Battle en TikTok shares, playlist plays en Spotify saves). */
+function comboServiceOk(s){
+ const h=norm(`${s.category||''} ${s.name||''}`);
+ const bad=/poll|vote|voto|traffic|trafico|watch ?time|horas|monthly listener|oyentes mensuales|detail click|profile click|last \d+ posts|pk battle|not interested|negative|negativ|story|historia|live|stream|concurrent|comment likes|likes? (de|for) comment|\bauto\b/;
+ if(s.type==='comments'&&/chinese|china|germany|german|indian|india|arabic|arab|russia|russian|turkiye|turkish|israel|korean|korea/.test(h))return false;
+ if(s.type==='comments'&&s.network!=='instagram'&&/custom|personaliz/.test(h+' '+norm(s.providerType||'')))return false;
+ if(bad.test(h))return false;
+ const n=s.network,t=s.type;
+ if(n==='tiktok'&&t==='shares')return /share|compart/.test(h)&&!/save|guardado|viral views/.test(h);
+ if(n==='tiktok'&&t==='saves')return /save|guardado|favorite|favorito/.test(h);
+ if(n==='youtube'&&t==='views')return /view|vista/.test(h)&&!/adwords|adword|native|seo|ads/.test(h);
+ if(n==='youtube'&&t==='likes')return /like/.test(h)&&!/comment/.test(h);
+ if(n==='facebook'&&t==='likes')return /post|reel|video|photo|foto/.test(h)&&!/page|pagina|follower|seguidor/.test(h);
+ if(n==='facebook'&&t==='views')return /video|reel/.test(h);
+ if(n==='spotify'&&t==='views')return /play|reproduccion/.test(h)&&!/playlist|artist|album|monthly|listener|oyente|ads|\buk\b|usa|united kingdom/.test(h);
+ if(n==='spotify'&&t==='saves')return /\bsaves?\b|guardado/.test(h)&&!/playlist plays/.test(h);
+ if(n==='spotify'&&t==='followers')return /follower|seguidor/.test(h)&&!/combo|package|paquete/.test(h);
+ if(n==='x'&&t==='views')return /tweet|video|post/.test(h)&&/view|impression|vista/.test(h);
+ if(n==='x'&&t==='shares')return /share|repost|retweet/.test(h);
+ if(n==='telegram'&&t==='likes')return /reaction|reaccion/.test(h);
+ if(n==='telegram'&&t==='views')return /post view|views|vistas/.test(h)&&!/share/.test(h);
+ if(n==='kwai'&&t==='views')return /kwai global views|global kwai views/.test(norm(s.name||''));
+ if(n==='kwai'&&(t==='likes'||t==='comments'||t==='saves'||t==='shares'))return !/arab|brazil|turk|russia|india/.test(h);
+ if(n==='soundcloud'&&t==='views')return /play|reproduccion/.test(h);
+ if(n==='soundcloud'&&t==='likes')return /like/.test(h)&&!/comment|repost/.test(h);
+ if(n==='soundcloud'&&t==='shares')return /repost|share/.test(h);
+ return true;
+}
+function comboLinkOk(network,type,link){
+ const l=String(link||'');
+ switch(network){
+  case 'instagram':return /instagram\.com\/(p|reel|tv|share)\//i.test(l);
+  case 'tiktok':return /tiktok\.com\/(@[\w.-]+\/video\/|v\/|t\/)|vm\.tiktok\.com\/|vt\.tiktok\.com\//i.test(l);
+  case 'youtube':return /youtube\.com\/(watch\?|shorts\/|live\/)|youtu\.be\//i.test(l);
+  case 'facebook':return /facebook\.com\/(watch|reel|share|.*\/(posts|videos|photos)\/)|fb\.watch\//i.test(l);
+  case 'spotify':{
+    if(type==='saves')return /open\.spotify\.com\/(track|album)\//i.test(l);
+    if(type==='followers')return /open\.spotify\.com\/(artist|playlist|user)\//i.test(l);
+    return /open\.spotify\.com\/(track|album|artist|playlist)\//i.test(l);}
+  case 'x':return /(x|twitter)\.com\/[^/]+\/status\//i.test(l);
+  case 'telegram':return /t\.me\/[^/]+\/\d+/i.test(l);
+  case 'kwai':return /kwai\.com\/|kw\.ai\//i.test(l);
+  case 'soundcloud':return /soundcloud\.com\/[^/]+\/[^/?#]+/i.test(l)&&!/soundcloud\.com\/(discover|search|you|upload)/i.test(l);
+  default:return false;
+ }
+}
 const IG_ANCHOR_RATE_USD=4.224;
 const IG_TARGET_MULTIPLIER=300/(IG_ANCHOR_RATE_USD*19); /* 3.738038... = 73.248% ganancia */
 const NETWORK_FIXED_PRICE_MXN={followers:300,likes:200,views:10}; /* 3,000 / 2,000 / 100 coins por 1,000 */
@@ -251,17 +327,23 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
      >=50%). Por eso el likes 1.2M/día entra en foto/mitad, pero en
      Pequeño video (parte menor) gana el siguiente más rápido rentable.
      Comentarios solo personalizados; cantidades de todos los tamaños. */
-  let comboFast=null,comboFastSmallPhoto=null,comboFastSmallVideo=null;
+  let comboFast=null,comboFastFull=null,comboFastSmallPhoto=null,comboFastSmallVideo=null;
   const first=list[0];
-  if(first&&first.network==='instagram'&&['likes','views','comments','saves','shares'].includes(first.type)){
+  const faster=(a,b)=>!b||(a._stats?.speedMax||0)>(b._stats?.speedMax||0)||((a._stats?.speedMax||0)===(b._stats?.speedMax||0)&&((a._stats?.startHours??99)<(b._stats?.startHours??99)||((a._stats?.startHours??99)===(b._stats?.startHours??99)&&(a._effPrice<b._effPrice||(a._effPrice===b._effPrice&&(a._stats?.score||0)>(b._stats?.score||0))))));
+  if(first&&COMBO_DEFS[first.network]&&COMBO_DEFS[first.network].ratios[first.type]!=null){
+   const range=comboQtyRange(first.network,first.type);
    const allocPhoto={likes:96,comments:100,saves:7,shares:3},allocVideo={likes:48,views:2.4,comments:100,saves:7,shares:3};
-   const minQty={likes:5000,views:100000,comments:100,saves:1000,shares:1000},maxQty={likes:50000,views:1000000,comments:300,saves:7500,shares:5000};
-   const faster=(a,b)=>!b||(a._stats?.speedMax||0)>(b._stats?.speedMax||0)||((a._stats?.speedMax||0)===(b._stats?.speedMax||0)&&((a._stats?.startHours??99)<(b._stats?.startHours??99)||((a._stats?.startHours??99)===(b._stats?.startHours??99)&&(a._effPrice<b._effPrice||(a._effPrice===b._effPrice&&(a._stats?.score||0)>(b._stats?.score||0))))));
-   for(const s of priced){const costMXN=s._rate*fx;if(!(costMXN>0)||s.min>minQty[s.type]||s.max<maxQty[s.type]||s._effPrice<s._minSafePrice)continue;
-    if(s.type==='comments'&&!isCustomComments(s))continue;
-    if(s._effPrice/2>=costMXN*1.85&&faster(s,comboFast))comboFast=s;
-    if(allocPhoto[s.type]&&allocPhoto[s.type]>=costMXN*2&&faster(s,comboFastSmallPhoto))comboFastSmallPhoto=s;
-    if(allocVideo[s.type]&&allocVideo[s.type]>=costMXN*2&&faster(s,comboFastSmallVideo))comboFastSmallVideo=s;}}
+   const comboEligibleList=priced.filter(s=>s._rate>0&&s._effPrice>=s._minSafePrice&&comboServiceOk(s)&&s.min<=range.min&&s.max>=(first.type==='comments'?300:range.min)&&!(first.network==='instagram'&&s.type==='comments'&&!isCustomComments(s))&&s._effPrice/2>=s._rate*fx*1.85);
+   const comboMinEff=comboEligibleList.length?Math.min(...comboEligibleList.map(s=>s._effPrice)):0;
+   const comboPriceCap={likes:600,views:70,followers:900,comments:1200,saves:200,shares:200}[first.type]||0;
+   for(const s of comboEligibleList){const costMXN=s._rate*fx;
+    if(comboPriceCap>0&&s._effPrice>comboPriceCap)continue;
+    /* Mitad de precio con ganancia protegida: cobra >=1.85x costo. */
+    if(s._effPrice/2>=costMXN*1.85){if(faster(s,comboFast))comboFast=s;if(s.max>=range.max&&faster(s,comboFastFull))comboFastFull=s;}
+    if(first.network==='instagram'){
+     if(allocPhoto[s.type]&&allocPhoto[s.type]>=costMXN*2&&faster(s,comboFastSmallPhoto))comboFastSmallPhoto=s;
+     if(allocVideo[s.type]&&allocVideo[s.type]>=costMXN*2&&faster(s,comboFastSmallVideo))comboFastSmallVideo=s;}}}
+  comboFast=comboFastFull||comboFast;
   for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended','combo-fast','combo-fast-small-photo','combo-fast-small-video'].includes(x)));
    if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');
    if(s===comboFast)b.add('combo-fast');if(s===comboFastSmallPhoto)b.add('combo-fast-small-photo');if(s===comboFastSmallVideo)b.add('combo-fast-small-video');
@@ -4287,15 +4369,20 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
            reparto interno validado aquí (suma 5,000 con todo activado) y
            cantidades exactas del tamaño, para que el cargo no se pueda
            manipular desde el cliente. Cada parte queda sobre costo. */
-        const comboEligible=input.combo===true&&svc.network==='instagram'&&['likes','views','comments','saves','shares'].includes(svc.type)&&/instagram\.com\/(p|reel|tv|share)\//i.test(link);
+        const comboDef=COMBO_DEFS[svc.network];
+        const comboSizeOk=!!comboDef&&comboDef.sizes.includes(Number(input.comboSize));
+        const comboQtyOk=comboSizeOk&&quantity===comboExpectedQty(svc.network,svc.type,Number(input.comboSize),svc);
+        const comboEligible=input.combo===true&&comboSizeOk&&comboQtyOk&&comboDef.ratios[svc.type]!=null&&comboServiceOk(svc)&&comboLinkOk(svc.network,svc.type,link);
+        if(input.combo===true&&!comboEligible)return json(env,req,400,{error:'Esa parte no aplica para el combo de '+(NETWORK_ES[svc.network]||svc.network)+' con ese link o tamaño. Recarga la app e inténtalo otra vez. No se descontó nada.'});
         const comboIsPhoto=/instagram\.com\/p\//i.test(link);
         const comboSmallQty={likes:5000,views:100000,comments:100,saves:1000,shares:1000};
         const comboSmallCoins=comboIsPhoto?{likes:4800,comments:100,saves:70,shares:30}:{likes:2400,views:2400,comments:100,saves:70,shares:30};
-        const comboFixedSmall=comboEligible&&Number(input.comboSize)===5000&&comboSmallCoins[svc.type]!=null&&quantity===comboSmallQty[svc.type];
-        if(comboEligible&&Number(input.comboSize)===5000&&!comboFixedSmall)return json(env,req,400,{error:'El Servicio Premium Artista Pequeño tiene cantidades fijas. Recarga la app e inténtalo otra vez. No se descontó nada.'});
+        const comboFixedSmall=comboEligible&&svc.network==='instagram'&&Number(input.comboSize)===5000&&comboSmallCoins[svc.type]!=null&&quantity===comboSmallQty[svc.type];
+        if(comboEligible&&svc.network==='instagram'&&Number(input.comboSize)===5000&&!comboFixedSmall)return json(env,req,400,{error:'El Servicio Premium Artista Pequeño tiene cantidades fijas. Recarga la app e inténtalo otra vez. No se descontó nada.'});
         const comboHalf=comboEligible&&!comboFixedSmall;
         const fullMXN=orderAmountMXN(svc,sale.price,quantity);
         const amountMXN=comboFixedSmall?coinsToMXN(comboSmallCoins[svc.type]):comboHalf?Math.round(fullMXN/2*100)/100:fullMXN,amountCoins=comboFixedSmall?comboSmallCoins[svc.type]:mxnToCoins(amountMXN);
+        if(comboHalf&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*1.85)return json(env,req,409,{error:'Ese servicio ya no deja ganancia a mitad de precio en el combo: no se ordenó para no perder. No se descontó nada.'});
         if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*2)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
         let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length,commentsText:customLines.join('\n')}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
         let debit=null;
