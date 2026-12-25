@@ -1201,7 +1201,7 @@ async function rescueComments(env,o){
  if(o.type!=='comments')return null;
  const analyzed=await analyzeIgLink(env,o.link);
  if(!analyzed.read)return null;
- const comments=naturalComments(analyzed.name||'',analyzed.context||'',Number(o.quantity),analyzed.details||[],Date.now(),analyzed.username||'',analyzed.gender||'');
+ const comments=naturalComments(analyzed.name||'',analyzed.context||'',Number(o.quantity),analyzed.details||[],Date.now(),analyzed.username||'',analyzed.gender||'',[],analyzed.caption||'');
  if(comments.length!==Number(o.quantity)||new Set(comments.map(commentCoreKey)).size!==comments.length)return null;
  return comments.join('\n');
 }
@@ -1659,7 +1659,7 @@ const COMMENT_DETAIL_RULES=[
  [/vestido largo|\bgown\b|\blong dress\b/i,'ese vestido largo','vestido largo'],
  [/hombros descubiertos|off[- ]shoulder|\bstrapless\b/i,'ese escote del vestido','hombros descubiertos']];
 function commentDetailsFrom(text,manual=''){
- const hay=String(text||'')+' '+String(manual||'');const details=[],labels=[];
+ const hay=(String(text||'').split(';').map(seg=>{if(!seg.includes('|'))return seg;const parts=seg.split('|').map(x=>x.trim());return parts.length===2&&/^(no se ve|ninguno)$/i.test(parts[1])?parts[0]:'';}).filter(Boolean).join(';'))+' '+String(manual||'');const details=[],labels=[];
  const COLORS=[[/negr[oa]|\bblack\b/i,'negro'],[/blanc[oa]|\bwhite\b/i,'blanco'],[/roj[oa]|\bred\b/i,'rojo'],[/rosa|rosad[oa]|\bpink\b/i,'rosa'],[/verde olivo|\bolive\b/i,'verde olivo'],[/verde|\bgreen\b/i,'verde'],[/beige|crema|\bcream\b/i,'beige'],[/azul|\bblue\b/i,'azul'],[/morad[oa]|p[uú]rpura|\bpurple\b/i,'morado'],[/lila|\blilac\b/i,'lila'],[/amarill[oa]|\byellow\b/i,'amarillo'],[/dorad[oa]|\bgold\b/i,'dorado'],[/platead[oa]|\bsilver\b/i,'plateado'],[/marr[oó]n|\bbrown\b/i,'café'],[/gris|\bgray\b|\bgrey\b/i,'gris'],[/naranja|\borange\b/i,'naranja'],[/turquesa|\bteal\b/i,'turquesa']];
  const nearestColor=(around,center)=>{let best=null,bd=1e9;for(const[cre,c]of COLORS){const cm=visibleMatch(cre,around);if(!cm)continue;const d=Math.abs(cm.index-center);if(d<bd){bd=d;best=c;}}return best;};
  const GARMENTS=[[/vestido|\bdress\b/i,'vestido'],[/conjunto|\boutfit\b|\blook\b/i,'outfit'],[/blusa|\bblouse\b/i,'blusa'],[/\btop\b/i,'top'],[/falda|\bskirt\b/i,'falda'],[/pantal[oó]n|\bpants\b|\bjeans\b/i,'pantalón'],[/\bshorts?\b/i,'short'],[/bikini|traje de ba[ñn]o|\bswimsuit\b/i,'traje de baño'],[/camiseta|playera|camisa|\bshirt\b|\bt-shirt\b/i,'camisa'],[/chaqueta|\bjacket\b/i,'chaqueta'],[/sudadera|\bhoodie\b/i,'sudadera'],[/tacones|\bheels\b/i,'tacones'],[/sandalias|\bsandals\b/i,'sandalias'],[/zapatos|\bshoes\b|\bsneakers\b/i,'zapatos'],[/\bmedias\b|\btights\b|\bleggings\b/i,'medias'],[/\btraje\b|\bsuit\b/i,'traje']];
@@ -1676,14 +1676,26 @@ function commentDetailsFrom(text,manual=''){
  for(const[re,detail,label]of COMMENT_DETAIL_RULES){if(visibleMatch(re,hay)){if(!details.includes(detail))details.push(detail);if(!labels.includes(label))labels.push(label);}}
  const m=String(manual||'').trim();
  if(m&&!details.some(d=>d.toLowerCase().includes(m.toLowerCase())))details.unshift(m.length<42?('eso de '+m):m);
- let gender='';
- const pm=low.match(/persona\s*:\s*(hombre|mujer|grupo|no se distingue)/);
- if(pm)gender=pm[1]==='hombre'?'hombre':pm[1]==='mujer'?'mujer':'';
- if(!gender){const masc=!!visibleMatch(/\b(hombre|chico|masculino|barba|bigote)\b/i,low),fem=!!visibleMatch(/\b(mujer|chica|femenina)\b|vestido|falda|tacones|bikini|maquillaje/i,low);if(masc&&!fem)gender='hombre';else if(fem&&!masc)gender='mujer';}
+ /* Capa 1 literal: la visión no decide género. Solo rasgos visibles;
+    el género se resuelve después con rasgos fuertes + contexto. */
+ const traits=[];
+ if(/cabello largo|pelo largo|long hair/.test(low))traits.push('cabello largo');
+ if(/cabello corto|pelo corto|short hair/.test(low))traits.push('cabello corto');
+ if(/\bbarba\b|beard/.test(low))traits.push('barba');
+ if(/bigote|mustache|moustache/.test(low))traits.push('bigote');
+ if(/maquillaje|makeup/.test(low))traits.push('maquillaje visible');
+ if(/tatuaje|tattoo/.test(low))traits.push('tatuajes visibles');
+ let mascScore=0,femScore=0;
+ if(traits.includes('barba'))mascScore+=3;
+ if(traits.includes('bigote'))mascScore+=3;
+ if(traits.includes('maquillaje visible'))femScore+=2;
+ if(traits.includes('cabello largo'))femScore+=1;
+ if(/vestido|falda|bikini|tacones/.test(low))femScore+=2;
+ const gender=mascScore>=3&&mascScore-femScore>=2?'hombre':femScore>=3&&femScore-mascScore>=2?'mujer':'';
  let dedup=details.filter(d=>!details.some(o=>o!==d&&o.includes(d.replace(/^(ese|esa|esas|esos) /,''))));
  dedup=[...new Set(dedup)];
  let cleanLabels=[...new Set(labels)].filter(l=>!labels.some(o=>o!==l&&o.startsWith(l+' ')));
- return{details:dedup.slice(0,8),labels:cleanLabels.slice(0,6),gender};
+ return{details:dedup.slice(0,8),labels:cleanLabels.slice(0,6),gender,traits};
 }
 async function fetchTextTimeout(url,ms=9000){
  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
@@ -1703,7 +1715,7 @@ function igField(html,key){
 }
 async function visionDescribe(env,bytes){
  if(!env||!env.AI||!bytes||!bytes.length)return '';
- const prompt='Describe en español, en una sola línea, SOLO lo que se ve claramente en la imagen. Regla dura: si algo no se ve claramente, escribe no se ve; nunca supongas ni completes. No menciones sombrero, gorra, lentes ni ningún accesorio u objeto si no se ve claramente en la foto. PRIMERO identifica a la persona principal: mira cara, cabello, barba/bigote, maquillaje, cuerpo y ropa, y di si es hombre o mujer; si hay varias personas di grupo; si de verdad no se distingue di no se distingue. Formato exacto: persona: hombre|mujer|grupo|no se distingue; ropa: prenda y color exacto o no se ve; fondo: color o no se ve; pose: ... o no se ve; expresion: sonriendo|serio|no se ve; objetos: solo objetos claramente visibles o ninguno; ambiente: ... o no se ve.';
+ const prompt='Describe en español, en una sola línea, SOLO rasgos literales que se ven claramente. NO decidas género, edad ni identidad; no digas hombre ni mujer. Si algo no se ve claramente, escribe no se ve; nunca supongas. Elige UN solo valor por campo; no repitas las opciones ni uses barras. Formato exacto: personas: una|varias|no se ve; rasgos: cabello largo|cabello corto|barba|bigote|maquillaje visible|tatuajes visibles o no se ve; ropa: prenda y color exacto o no se ve; fondo: color o no se ve; pose: ... o no se ve; expresion: sonriendo|serio|no se ve; objetos: solo objetos claramente visibles o ninguno; ambiente: ... o no se ve.';
  try{
   let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
   const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+btoa(bin)}}]}],max_tokens:180});
@@ -1757,9 +1769,31 @@ async function consensusVision(env,bytes){
  const countBy=key=>{const m=new Map();for(const x of parsed)for(const v of new Set(x[key]))m.set(v,(m.get(v)||0)+1);return[...m].filter(([,n])=>n>=need).map(([v])=>v);};
  const genders=parsed.map(x=>x.gender).filter(Boolean);
  const gender=genders.find(g=>genders.filter(x=>x===g).length>=need)||'';
- let found={details:countBy('details').slice(0,8),labels:countBy('labels').slice(0,6),gender};
+ let found={details:countBy('details').slice(0,8),labels:countBy('labels').slice(0,6),gender,traits:countBy('traits')};
  found=await verifyVisibleObjects(env,bytes,found);
- return{vision:texts.join(' | '),found,verified:!!gender||found.details.length>0,looks:texts.length};
+ return{vision:texts.join(' | '),found,verified:!!gender||found.details.length>0||found.traits.length>0,looks:texts.length};
+}
+
+/* Capa 2 contexto: username/nombre/caption confirman género solo con
+   señales fuertes. Si literal y contexto chocan, neutro. El caption
+   nunca crea detalles de la foto, solo ayuda a rey/reina. */
+function contextGender(name,username,caption){
+ const first=String(name||'').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/\s+/)[0];
+ const FEM=new Set(['yuya','jimena','maria','ana','sofia','valentina','camila','fernanda','alejandra','daniela','paola','karla','laura','andrea','natalia','regina','ximena','renata','isabella','victoria','gabriela','mariana','lucia','elena','carmen','rosa','patricia','claudia','veronica','monica','adriana','diana','paulina','melissa','yessica','jessica','vanessa','brenda','erika','mayra','liliana','itzel','fatima','guadalupe','alejandra']);
+ const MASC=new Set(['mario','manuel','jonathan','juan','jose','luis','carlos','miguel','alejandro','fernando','ricardo','eduardo','roberto','francisco','javier','daniel','diego','andres','sergio','raul','hector','oscar','victor','omar','aldo','aaron','peso','karmean']);
+ if(FEM.has(first))return'mujer';
+ if(MASC.has(first))return'hombre';
+ const user=String(username||'').toLowerCase().replace(/[^a-z]/g,'');
+ for(const n of FEM)if(user.startsWith(n))return'mujer';
+ for(const n of MASC)if(user.startsWith(n))return'hombre';
+ const cap=' '+String(caption||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z ]/g,' ')+' ';
+ const femIn=[...FEM].filter(n=>cap.includes(' '+n+' ')),mascIn=[...MASC].filter(n=>cap.includes(' '+n+' '));
+ if(femIn.length&&!mascIn.length)return'mujer';
+ if(mascIn.length&&!femIn.length)return'hombre';
+ const t=(String(username||'')+' '+String(caption||'')).toLowerCase();
+ if(/\b(reina|diosa|ella|galana|actriz|cantante mexicana)\b/.test(t))return'mujer';
+ if(/\b(rey|galan|galán|el cantante|actor mexicano)\b/.test(t))return'hombre';
+ return'';
 }
 async function analyzeIgLink(env,link){
  let name='',username='',context='',caption='',image='',alt='',location='';
@@ -1780,9 +1814,11 @@ async function analyzeIgLink(env,link){
  if(isPost){routes.push(clean+'embed/captioned/');routes.push('https://www.instagram.com/api/v1/oembed/?url='+encodeURIComponent(clean));}
  const pages=await Promise.all(routes.map(x=>fetchTextTimeout(x)));
  const html=pages.map(x=>x.text).join('\n');
+ const pageHtml=pages[0]?.text||'',embedHtml=pages[1]?.text||'',oembedHtml=pages[2]?.text||'';
  const meta=prop=>{const m=html.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+prop+'["\'][^>]+content=["\']([^"\']+)','i'))||html.match(new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']'+prop+'["\']','i'));return decodeHtmlText(m?.[1]||'');};
  const title=meta('og:title'),desc=meta('og:description');
- image=meta('og:image')||meta('twitter:image')||igField(html,'display_url')||igField(html,'thumbnail_src')||igField(html,'thumbnail_url');
+ const metaIn=(src,prop)=>{const m=src.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+prop+'["\'][^>]+content=["\']([^"\']+)','i'))||src.match(new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']'+prop+'["\']','i'));return decodeHtmlText(m?.[1]||'');};
+ image=metaIn(pageHtml,'og:image')||metaIn(pageHtml,'twitter:image')||igField(oembedHtml,'thumbnail_url')||igField(embedHtml,'display_url')||igField(embedHtml,'thumbnail_src')||meta('og:image');
  alt=igField(html,'accessibility_caption')||meta('og:image:alt');
  const fullName=igField(html,'full_name')||igField(html,'author_name');
  username=igField(html,'username')||(title.match(/\(@([\w.]+)\)/)||[])[1]||(desc.match(/@([\w.]+)/)||[])[1]||'';
@@ -1793,15 +1829,24 @@ async function analyzeIgLink(env,link){
  /* Detalles SOLO de la imagen: descripción de la foto (alt) y visión.
     El caption y la ubicación nunca crean detalles: pueden mencionar
     cosas que no se ven en la foto. */
- let found={details:[],labels:[],gender:''};let gender='';let visionVerified=false,visionText='',imageBytes=0;
+ let found={details:[],labels:[],gender:'',traits:[]};let gender='';let visionVerified=false,visionText='',imageBytes=0;
  context='';
  let source='';
  /* Visión real de la imagen cuando el binding Workers AI (AI) existe. */
  if(env&&env.AI&&image){
-  try{const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),9000);
-   const ir=await fetch(image,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'image/avif,image/webp,image/jpeg,image/png,*/*','referer':'https://www.instagram.com/'}});clearTimeout(t);
-   const bytes=new Uint8Array(await ir.arrayBuffer());imageBytes=bytes.length;
-   const consensus=ir.ok&&bytes.length&&bytes.length<4000000?await consensusVision(env,bytes):null;
+  try{
+   /* Instagram a veces sirve og:image recortada en cuadrado; se pide
+      primero la foto completa y si el CDN la rechaza, la original. */
+   const fullImage=image.replace(/([?&]stp=)[^&]+/,'$1dst-jpg_e35_tt6');
+   const candidates=[...new Set([fullImage,image])];let ir=null,bytes=new Uint8Array();
+   for(const candidate of candidates){
+    const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),9000);
+    try{ir=await fetch(candidate,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'image/avif,image/webp,image/jpeg,image/png,*/*','referer':'https://www.instagram.com/'}});bytes=new Uint8Array(await ir.arrayBuffer());}catch(e){ir=null;bytes=new Uint8Array();}
+    clearTimeout(t);
+    if(ir?.ok&&bytes.length>3000){image=candidate;break;}
+   }
+   imageBytes=bytes.length;
+   const consensus=ir?.ok&&bytes.length&&bytes.length<4000000?await consensusVision(env,bytes):null;
    const vision=consensus?.vision||'';
    if(vision){visionText=vision;let vf=consensus.found;visionVerified=consensus.verified;
     if(vf.gender)gender=vf.gender;
@@ -1809,10 +1854,12 @@ async function analyzeIgLink(env,link){
     found=vf;context=vf.labels.join(' · ');alt=vision;source='visión de la imagen';}
   }catch(e){}
  }
+ let genderSource=gender?'rasgos visibles':'';
+ if(visionVerified){const cg=contextGender(name,username,caption);if(cg&&gender&&cg!==gender){gender='';found.gender='';genderSource='conflicto: neutro';}else if(cg&&!gender){gender=cg;found.gender=cg;genderSource='contexto';}}
  if(found.details.includes('ese vestido rojo')){found.details=found.details.filter(d=>d!=='ese vestido');const li=found.labels.indexOf('vestido');if(li>-1)found.labels.splice(li,1);context=found.labels.join(' · ');}
  const read=visionVerified;
- if(!read){found={details:[],labels:[],gender:''};context='';gender='';source='';}
- return{read,visionVerified,visionText:visionText.slice(0,280),imageBytes,name,username,context,details:found.details.slice(0,8),caption:caption.slice(0,280),image,alt:(visionText||alt).slice(0,280),location,detected:read?[name,gender==='hombre'?'👨 hombre':gender==='mujer'?'👩 mujer':'',context].filter(Boolean).join(' · '):'',gender,source,reason:read?'':(image?'vision_no_confirmada':'instagram_bloqueo'),ai:!!(env&&env.AI),resolvedLink:resolvedLink||'',shortcode:igShortcode(resolvedLink||clean)};
+ if(!read){found={details:[],labels:[],gender:'',traits:[]};context='';gender='';genderSource='';source='';}
+ return{read,visionVerified,visionText:visionText.slice(0,280),imageBytes,name,username,context,details:found.details.slice(0,8),caption:caption.slice(0,280),image,alt:(visionText||alt).slice(0,280),location,detected:read?[name,gender==='hombre'?'👨 hombre':gender==='mujer'?'👩 mujer':'',context].filter(Boolean).join(' · '):'',gender,genderSource,traits:found.traits||[],source,reason:read?'':(image?'vision_no_confirmada':'instagram_bloqueo'),ai:!!(env&&env.AI),resolvedLink:resolvedLink||'',shortcode:igShortcode(resolvedLink||clean)};
 }
 async function analyzeUploadedPhoto(env,dataUrl){
  const m=String(dataUrl||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
@@ -1823,13 +1870,13 @@ async function analyzeUploadedPhoto(env,dataUrl){
  if(!vision)return{read:false,reason:'vision_fallo',details:[],context:'',detected:'',source:'',ai:true};
  let found=consensus.found;
  if(!found.gender&&!found.details.length)return{read:false,visionVerified:false,visionText:vision.slice(0,280),reason:'vision_no_confirmada',details:[],context:'',detected:'',source:'',ai:true};
- return{read:true,visionVerified:true,visionText:vision.slice(0,280),imageBytes:bytes.length,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',gender:found.gender||'',detected:[found.gender==='hombre'?'👨 hombre':found.gender==='mujer'?'👩 mujer':'',found.labels.join(' · ')].filter(Boolean).join(' · '),source:'visión de la foto subida',reason:'',ai:true};
+ return{read:true,visionVerified:true,visionText:vision.slice(0,280),imageBytes:bytes.length,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',gender:found.gender||'',genderSource:found.gender?'rasgos visibles':'',traits:found.traits||[],detected:[found.gender==='hombre'?'👨 hombre':found.gender==='mujer'?'👩 mujer':'',found.labels.join(' · ')].filter(Boolean).join(' · '),source:'visión de la foto subida',reason:'',ai:true};
 }
 /* Clave anti-repetidos: si el comentario es solo emoji (muy común en fans),
    la clave es el propio emoji; antes quedaba vacía y TODOS los solo-emoji
    contaban como repetidos y bloqueaban el pedido. */
 const commentCoreKey=s=>{const raw=String(s||'').trim().toLowerCase();const core=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();return core||raw.replace(/\s+/g,' ');};
-function naturalComments(name,context,count,details=[],seed=1,username='',gender='',exclude=[]){
+function naturalComments(name,context,count,details=[],seed=1,username='',gender='',exclude=[],caption=''){
  /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
     frases cortas de amor/gratitud/bendiciones, diminutivos, vocales
     estiradas, emojis como reacción, minúsculas y puntuación imperfecta.
@@ -1838,7 +1885,7 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
     la gente normal. Si se menciona a la persona por su usuario, va con
     @usuario, como en Instagram. */
  const handleRaw=String(username||'').trim().replace(/^@/,'').toLowerCase();
- const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)?'@'+handleRaw:'';
+ const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)&&!/esquire|revista|magazine|official|noticias|news/.test(handleRaw)?'@'+handleRaw:'';
 
  /* Género de la persona de la foto: el diccionario base nació de fans de
     una mujer; si la foto es de un hombre se adapta todo a masculino y si
@@ -1876,7 +1923,34 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
        hasElegant=/gala|elegante|traje|vestido largo/.test(detText);
  const cores=new Set((exclude||[]).map(commentCoreKey));
  const buckets={fan:[],short:[],detail:[],emoji:[],extra:[]};
- const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
+
+ /* Banco propio por capas (2026-12-25): patrones aprendidos de hilos fan
+    reales — Yuya y tres publicaciones de Mario Bautista (portada Esquire,
+    skincare y concierto). Instagram no dejó leer textos individuales en
+    esas tres (solo conteos/resumen de audiencia), así que NO hay copias
+    verbatim: son plantillas originales por categoría/género/tono.
+    Few-shot de estilo: corto, minúsculas, q, vocal estirada, emoji como
+    reacción, cariño/apoyo, detalle visible primero. */
+ const COMMENT_LIBRARY={
+  retrato:{m:['q guapo en esa portada','ese look de portada todooo','portada de diez rey','q porte en esa foto','ese estilo te queda brutal','guapo nivel portada','q facha en esa foto','ese retrato esta de diez'],f:['q guapa en esa portada','ese look de portada todooo','portada de diez reina','q porte en esa foto','ese estilo te queda brutal','guapa nivel portada','q estilo en esa foto','ese retrato esta de diez'],n:['q nivel esa portada','ese look todooo','portada de diez','q porte en esa foto','ese estilo brutal','ese retrato esta de diez']},
+  musica:{m:['ya quiero escuchar esa nueva etapa','esa nueva etapa promete muchisimo','q guapo y q buena vibra','a escuchar eso en repeat','esa etapa te queda de diez','q orgullo verte crecer asi','esto suena a exito rey','ya quiero oir todo el proyecto'],f:['ya quiero escuchar esa nueva etapa','esa nueva etapa promete muchisimo','q guapa y q buena vibra','a escuchar eso en repeat','esa etapa te queda de diez','q orgullo verte crecer asi','esto suena a exito reina','ya quiero oir todo el proyecto'],n:['ya quiero escuchar esa nueva etapa','esa nueva etapa promete muchisimo','a escuchar eso en repeat','esa etapa de diez','q orgullo verte crecer asi','esto suena a exito','ya quiero oir todo el proyecto']},
+  concierto:{m:['q energia en ese escenario','verte en vivo es otro nivel','ese show se ve brutal','q guapo en el escenario','esa energia contagia todo','ya quiero verte en mi ciudad','cuando vienes otra vez rey','ese concierto se ve inolvidable'],f:['q energia en ese escenario','verte en vivo es otro nivel','ese show se ve brutal','q guapa en el escenario','esa energia contagia todo','ya quiero verte en mi ciudad','cuando vienes otra vez reina','ese concierto se ve inolvidable'],n:['q energia en ese escenario','verte en vivo es otro nivel','ese show se ve brutal','esa energia contagia todo','ya quiero verte en mi ciudad','cuando vienes otra vez','ese concierto se ve inolvidable']},
+  cuidado:{m:['q piel tan cuidada rey','ese glow se nota muchisimo','ya me convenciste con ese cuidado','q guapo y con ese glow','ese tip de piel si lo quiero','piel de diez en serio','con ese cuidado te ves de diez'],f:['q piel tan cuidada reina','ese glow se nota muchisimo','ya me convenciste con ese cuidado','q guapa y con ese glow','ese tip de piel si lo quiero','piel de diez en serio','con ese cuidado te ves de diez'],n:['q piel tan cuidada','ese glow se nota muchisimo','ya me convenciste con ese cuidado','ese tip de piel si lo quiero','piel de diez en serio','con ese cuidado de diez']},
+  apoyo:{m:['siempre apoyandote rey','aqui estamos siempre','q orgullo verte asi','sigue creciendo asi','te mereces todo lo bonito','desde siempre tu fan','gracias por tanto rey'],f:['siempre apoyandote reina','aqui estamos siempre','q orgullo verte asi','sigue creciendo asi','te mereces todo lo bonito','desde siempre tu fan','gracias por tanto reina'],n:['siempre apoyandote','aqui estamos siempre','q orgullo verte asi','sigue creciendo asi','te mereces todo lo bonito','desde siempre tu fan','gracias por tanto']},
+  carino:{m:['te quiero mucho rey','te amo guapo','mi favorito siempre','guapo de mi corazon','te adoro rey','q guapo por dios'],f:['te quiero mucho reina','te amo guapa','mi favorita siempre','guapa de mi corazon','te adoro reina','q guapa por dios'],n:['te quiero mucho','te amo','siempre lo mejor','de mi corazon','te adoro','q nivel por dios']}
+ };
+ const categoryText=(String(context||'')+' '+det.join(' ')+' '+String(caption||'')+' '+String(username||'')+' '+String(name||'')).toLowerCase();
+ const commentCategory=/concierto|escenario|en vivo|show|tour|gira|microfono|publico/.test(categoryText)?'concierto':/crema|piel|skincare|bodycare|nivea|locion|baño|espejo/.test(categoryText)?'cuidado':/portada|revista|esquire|retrato|lentes|gafas|collar|tatuaje/.test(categoryText)?'retrato':/musica|cancion|album|track|loverboy|escenario|concierto/.test(categoryText)?'musica':'';
+
+ /* Guardrail de coherencia: nada formal, nada de género opuesto, nada de
+    detalles no vistos y nada de repetir patrón seguido. */
+ const formalRe=/\b(excelente|maravillos[oa]|espectacular|incre[ií]blemente|absolutamente|definitivamente|verdaderamente|realmente hermos[oa])\b/i;
+ const oppositeRe=G==='m'?/\b(reina|diosa|hermosa|bonita|linda|guapa|preciosa|favorita|maquillaje|vestido|falda|tacones)\b/i:G==='f'?/\b(rey|crack|idolo|guapo|guapisimo|favorito|barba|bigote)\b/i:/\b(reina|diosa|hermosa|bonita|linda|guapa|preciosa|favorita|rey|crack|idolo|guapo|guapisimo|favorito)\b/i;
+ const unseenDetail=t=>{const x=t.toLowerCase();const checks=[[/sonrisa|sonriendo/,hasSmile],[/maquillaje/,hasMakeup],[/barba|bigote/,hasBeard],[/sombrero|gorra/,/sombrero|gorra/.test(detText)],[/lentes|gafas/,/lentes|gafas/.test(detText)],[/espejo/,/espejo/.test(detText)],[/flores/,/flores/.test(detText)],[/concierto|escenario/,commentCategory==='concierto'],[/crema|piel cuidada|glow/,commentCategory==='cuidado'||/glow/.test(detText)],[/portada/,commentCategory==='retrato']];return checks.some(([re,ok])=>re.test(x)&&!ok);};
+ const coherent=t=>!formalRe.test(t)&&!oppositeRe.test(t)&&!unseenDetail(t);
+ const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);if(coherent(t))buckets[b].push(t);}}; const libraryLines=[...(commentCategory?COMMENT_LIBRARY[commentCategory][G]:[]),...COMMENT_LIBRARY.apoyo[G],...COMMENT_LIBRARY.carino[G]];
+ libraryLines.forEach(t=>add('fan',t));
+
  /* --- Fan real: amor, gratitud, bendiciones, diminutivo --- */
  ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','gracias por esta foto','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
  const mentions=[dim,first,handle].filter(Boolean);
@@ -1944,6 +2018,8 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
   let t=text;
   if(rnd()<.5)t=t.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
   if(rnd()<.2)t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|guapo|guapisimo|amo|ame|wow|reina|rey|crack|sonrisa|favorita|favorito)\b/i,m=>m+m.slice(-1).repeat(2));
+  if(rnd()<.45)t=t.replace(/\bque\b/gi,'q');
+  if(rnd()<.06)t=t.replace(/jaja/g,'jaj').replace(/\.$/,'');
   const end=rnd();t+=end<.08?'!!':end<.14?'...':end<.24?'!':'';
   if(rnd()<.42){const em=emojis[Math.floor(rnd()*emojis.length)];t=rnd()<.1?em+' '+t:t+' '+(rnd()<.12?em+em:em);}
   t=rnd()<.82?t.charAt(0).toLowerCase()+t.slice(1):t.charAt(0).toUpperCase()+t.slice(1);
@@ -1960,7 +2036,8 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
   let o=humanize(core),tries=0;
   const keyOf=x=>commentCoreKey(x)||x;
   while(seen.has(keyOf(o))&&tries++<8)o=humanize(core);
-  if(seen.has(keyOf(o)))continue;
+  const pattern=keyOf(o).split(' ').slice(0,2).join(' ');
+  if(seen.has(keyOf(o))||!coherent(o)||out.slice(-3).some(x=>commentCoreKey(x).split(' ').slice(0,2).join(' ')===pattern))continue;
   seen.add(keyOf(o));out.push(o);
   if(out.length>=count)break;
  }
@@ -2435,7 +2512,7 @@ async function ownIgAutoCommentForOrder(env,order){
     if(analyzed?.username&&analyzed.username.toLowerCase()===a.username)continue; /* no comentar su propia foto */
     let comment='';
     for(let s=seed;s<seed+6&&!comment;s++){
-     const c=naturalComments(analyzed.name||'',analyzed.context||'',1,analyzed.details||[],s,analyzed.username||'',analyzed.gender||'')[0]||'';
+     const c=naturalComments(analyzed.name||'',analyzed.context||'',1,analyzed.details||[],s,analyzed.username||'',analyzed.gender||'',[],analyzed.caption||'')[0]||'';
      if(!tasks.some(t=>t.accountId===a.id&&igShortcode(t.link)===igShortcode(order.link)&&commentCoreKey(t.comment)===commentCoreKey(c)))comment=c;
     }
     if(!comment)continue;
@@ -2639,7 +2716,7 @@ async function abExecutePart(env,cfg,report,part){
   let lines=[];let analysis=null;
   try{
    analysis=await analyzeIgLink(env,link);
-   if(analysis.read)lines=naturalComments(analysis.name||'',analysis.context||'',part.qty,analysis.details||[],Date.now()%100000,cfg.igUsername,analysis.gender||'');
+   if(analysis.read)lines=naturalComments(analysis.name||'',analysis.context||'',part.qty,analysis.details||[],Date.now()%100000,cfg.igUsername,analysis.gender||'',[],analysis.caption||'');
   }catch(e){}
   part.analysis=analysis?{read:!!analysis.read,visionVerified:!!analysis.visionVerified,gender:analysis.gender||'',context:analysis.context||'',details:analysis.details||[],source:analysis.source||'',reason:analysis.reason||''}:null;
   if(!analysis?.read){part.status='skipped';part.error='Kravion no pudo verificar la foto/video con visión: comentarios no enviados, sin inventar y sin descontar coins.';await abNotify(env,cfg,'🛡️ Kravion AutoBoost','Detecté tu publicación, pero no pude verificar la foto/video para comentarios. No envié comentarios inventados ni desconté esa parte.','ab-vision:'+report.id);return part;}
@@ -3160,7 +3237,7 @@ export default {
           if(!comment){
             const analyzed=await analyzeIgLink(env,u.toString()).catch(()=>null);
             if(!analyzed?.read)return json(env,req,422,{error:'No pude verificar la foto/video con visión, así que no inventé un comentario. Escribe el comentario manual o sube otra foto.'});
-            comment=naturalComments(analyzed.name||'',analyzed.context||'',1,analyzed.details||[],Date.now()%100000,analyzed.username||'',analyzed.gender||'')[0]||'';
+            comment=naturalComments(analyzed.name||'',analyzed.context||'',1,analyzed.details||[],Date.now()%100000,analyzed.username||'',analyzed.gender||'',[],analyzed.caption||'')[0]||'';
           }
           if(comment.length<2||comment.length>220)return json(env,req,400,{error:'Escribe un comentario de 2 a 220 caracteres'});
           const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:igCanonicalLink(u.toString()),shortcode:igShortcode(u.toString()),comment,status:(a.sessionEnc||a.mode==='muse')?'queued':'ready',processor:a.mode==='muse'?'muse':'session',source:action==='admin-ig-own-test'?'prueba':'manual',orderId:null,client:null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:a.mode==='muse'?ownIgHumanNextAt(a,tasks,igRandMs(20000,60000)):null,error:null};
@@ -3359,12 +3436,12 @@ export default {
         const context=manualContext||analyzed.context||merged.labels.join(' · ');const gender=analyzed.gender||merged.gender||input.gender||'';
         if(action==='analyze-link'||action==='analyze-photo'){
           const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
-          const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender,Array.isArray(input.exclude)?input.exclude.slice(0,1000):[]):[];
+          const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender,Array.isArray(input.exclude)?input.exclude.slice(0,1000):[],analyzed.caption||''):[];
           return json(env,req,200,{ok:true,...analyzed,name,context,details,gender,comments,unique:new Set(comments.map(commentCoreKey)).size});
         }
         if(!analyzed.read&&!manualContext)return json(env,req,422,{error:'No pude verificar la foto/video con visión, así que no generé comentarios inventados. Sube la foto o escribe qué se ve y genero sobre eso.',analysis:analyzed});
         const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
-        const comments=naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender);
+        const comments=naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender,[],analyzed.caption||'');
         const unique=new Set(comments.map(commentCoreKey)).size;
         return json(env,req,200,{ok:true,name,context,details,gender,detected:analyzed.detected,analysis:{...analyzed,name,context,details,gender},comments,unique});
       }

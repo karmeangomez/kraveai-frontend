@@ -36,7 +36,7 @@ function commentTheme(ctx){const c=String(ctx||'').toLowerCase();
    la clave es el propio emoji; antes quedaba vacía y TODOS los solo-emoji
    contaban como repetidos y bloqueaban el pedido. */
 const commentCoreKey=s=>{const raw=String(s||'').trim().toLowerCase();const core=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();return core||raw.replace(/\s+/g,' ');};
-function generateNaturalComments({name='',username='',context='',count=100,details=[],seed=Date.now(),exclude=[],gender=''}={}){
+function generateNaturalComments({name='',username='',context='',count=100,details=[],seed=Date.now(),exclude=[],gender='',caption=''}={}){
  /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
     frases cortas de amor/gratitud/bendiciones, diminutivos, vocales
     estiradas, emojis como reacción, minúsculas y puntuación imperfecta.
@@ -45,7 +45,7 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
     la gente normal. Si se menciona a la persona por su usuario, va con
     @usuario, como en Instagram. */
  const handleRaw=String(username||'').trim().replace(/^@/,'').toLowerCase();
- const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)?'@'+handleRaw:'';
+ const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)&&!/esquire|revista|magazine|official|noticias|news/.test(handleRaw)?'@'+handleRaw:'';
 
  /* Género de la persona de la foto: el diccionario base nació de fans de
     una mujer; si la foto es de un hombre se adapta todo a masculino y si
@@ -83,7 +83,34 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
        hasElegant=/gala|elegante|traje|vestido largo/.test(detText);
  const cores=new Set((exclude||[]).map(commentCoreKey));
  const buckets={fan:[],short:[],detail:[],emoji:[],extra:[]};
- const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
+
+ /* Banco propio por capas (2026-12-25): patrones aprendidos de hilos fan
+    reales — Yuya y tres publicaciones de Mario Bautista (portada Esquire,
+    skincare y concierto). Instagram no dejó leer textos individuales en
+    esas tres (solo conteos/resumen de audiencia), así que NO hay copias
+    verbatim: son plantillas originales por categoría/género/tono.
+    Few-shot de estilo: corto, minúsculas, q, vocal estirada, emoji como
+    reacción, cariño/apoyo, detalle visible primero. */
+ const COMMENT_LIBRARY={
+  retrato:{m:['q guapo en esa portada','ese look de portada todooo','portada de diez rey','q porte en esa foto','ese estilo te queda brutal','guapo nivel portada','q facha en esa foto','ese retrato esta de diez'],f:['q guapa en esa portada','ese look de portada todooo','portada de diez reina','q porte en esa foto','ese estilo te queda brutal','guapa nivel portada','q estilo en esa foto','ese retrato esta de diez'],n:['q nivel esa portada','ese look todooo','portada de diez','q porte en esa foto','ese estilo brutal','ese retrato esta de diez']},
+  musica:{m:['ya quiero escuchar esa nueva etapa','esa nueva etapa promete muchisimo','q guapo y q buena vibra','a escuchar eso en repeat','esa etapa te queda de diez','q orgullo verte crecer asi','esto suena a exito rey','ya quiero oir todo el proyecto'],f:['ya quiero escuchar esa nueva etapa','esa nueva etapa promete muchisimo','q guapa y q buena vibra','a escuchar eso en repeat','esa etapa te queda de diez','q orgullo verte crecer asi','esto suena a exito reina','ya quiero oir todo el proyecto'],n:['ya quiero escuchar esa nueva etapa','esa nueva etapa promete muchisimo','a escuchar eso en repeat','esa etapa de diez','q orgullo verte crecer asi','esto suena a exito','ya quiero oir todo el proyecto']},
+  concierto:{m:['q energia en ese escenario','verte en vivo es otro nivel','ese show se ve brutal','q guapo en el escenario','esa energia contagia todo','ya quiero verte en mi ciudad','cuando vienes otra vez rey','ese concierto se ve inolvidable'],f:['q energia en ese escenario','verte en vivo es otro nivel','ese show se ve brutal','q guapa en el escenario','esa energia contagia todo','ya quiero verte en mi ciudad','cuando vienes otra vez reina','ese concierto se ve inolvidable'],n:['q energia en ese escenario','verte en vivo es otro nivel','ese show se ve brutal','esa energia contagia todo','ya quiero verte en mi ciudad','cuando vienes otra vez','ese concierto se ve inolvidable']},
+  cuidado:{m:['q piel tan cuidada rey','ese glow se nota muchisimo','ya me convenciste con ese cuidado','q guapo y con ese glow','ese tip de piel si lo quiero','piel de diez en serio','con ese cuidado te ves de diez'],f:['q piel tan cuidada reina','ese glow se nota muchisimo','ya me convenciste con ese cuidado','q guapa y con ese glow','ese tip de piel si lo quiero','piel de diez en serio','con ese cuidado te ves de diez'],n:['q piel tan cuidada','ese glow se nota muchisimo','ya me convenciste con ese cuidado','ese tip de piel si lo quiero','piel de diez en serio','con ese cuidado de diez']},
+  apoyo:{m:['siempre apoyandote rey','aqui estamos siempre','q orgullo verte asi','sigue creciendo asi','te mereces todo lo bonito','desde siempre tu fan','gracias por tanto rey'],f:['siempre apoyandote reina','aqui estamos siempre','q orgullo verte asi','sigue creciendo asi','te mereces todo lo bonito','desde siempre tu fan','gracias por tanto reina'],n:['siempre apoyandote','aqui estamos siempre','q orgullo verte asi','sigue creciendo asi','te mereces todo lo bonito','desde siempre tu fan','gracias por tanto']},
+  carino:{m:['te quiero mucho rey','te amo guapo','mi favorito siempre','guapo de mi corazon','te adoro rey','q guapo por dios'],f:['te quiero mucho reina','te amo guapa','mi favorita siempre','guapa de mi corazon','te adoro reina','q guapa por dios'],n:['te quiero mucho','te amo','siempre lo mejor','de mi corazon','te adoro','q nivel por dios']}
+ };
+ const categoryText=(String(context||'')+' '+det.join(' ')+' '+String(caption||'')+' '+String(username||'')+' '+String(name||'')).toLowerCase();
+ const commentCategory=/concierto|escenario|en vivo|show|tour|gira|microfono|publico/.test(categoryText)?'concierto':/crema|piel|skincare|bodycare|nivea|locion|baño|espejo/.test(categoryText)?'cuidado':/portada|revista|esquire|retrato|lentes|gafas|collar|tatuaje/.test(categoryText)?'retrato':/musica|cancion|album|track|loverboy|escenario|concierto/.test(categoryText)?'musica':'';
+
+ /* Guardrail de coherencia: nada formal, nada de género opuesto, nada de
+    detalles no vistos y nada de repetir patrón seguido. */
+ const formalRe=/\b(excelente|maravillos[oa]|espectacular|incre[ií]blemente|absolutamente|definitivamente|verdaderamente|realmente hermos[oa])\b/i;
+ const oppositeRe=G==='m'?/\b(reina|diosa|hermosa|bonita|linda|guapa|preciosa|favorita|maquillaje|vestido|falda|tacones)\b/i:G==='f'?/\b(rey|crack|idolo|guapo|guapisimo|favorito|barba|bigote)\b/i:/\b(reina|diosa|hermosa|bonita|linda|guapa|preciosa|favorita|rey|crack|idolo|guapo|guapisimo|favorito)\b/i;
+ const unseenDetail=t=>{const x=t.toLowerCase();const checks=[[/sonrisa|sonriendo/,hasSmile],[/maquillaje/,hasMakeup],[/barba|bigote/,hasBeard],[/sombrero|gorra/,/sombrero|gorra/.test(detText)],[/lentes|gafas/,/lentes|gafas/.test(detText)],[/espejo/,/espejo/.test(detText)],[/flores/,/flores/.test(detText)],[/concierto|escenario/,commentCategory==='concierto'],[/crema|piel cuidada|glow/,commentCategory==='cuidado'||/glow/.test(detText)],[/portada/,commentCategory==='retrato']];return checks.some(([re,ok])=>re.test(x)&&!ok);};
+ const coherent=t=>!formalRe.test(t)&&!oppositeRe.test(t)&&!unseenDetail(t);
+ const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);if(coherent(t))buckets[b].push(t);}}; const libraryLines=[...(commentCategory?COMMENT_LIBRARY[commentCategory][G]:[]),...COMMENT_LIBRARY.apoyo[G],...COMMENT_LIBRARY.carino[G]];
+ libraryLines.forEach(t=>add('fan',t));
+
  /* --- Fan real: amor, gratitud, bendiciones, diminutivo --- */
  ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','gracias por esta foto','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
  const mentions=[dim,first,handle].filter(Boolean);
@@ -151,6 +178,8 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
   let t=text;
   if(rnd()<.5)t=t.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
   if(rnd()<.2)t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|guapo|guapisimo|amo|ame|wow|reina|rey|crack|sonrisa|favorita|favorito)\b/i,m=>m+m.slice(-1).repeat(2));
+  if(rnd()<.45)t=t.replace(/\bque\b/gi,'q');
+  if(rnd()<.06)t=t.replace(/jaja/g,'jaj').replace(/\.$/,'');
   const end=rnd();t+=end<.08?'!!':end<.14?'...':end<.24?'!':'';
   if(rnd()<.42){const em=emojis[Math.floor(rnd()*emojis.length)];t=rnd()<.1?em+' '+t:t+' '+(rnd()<.12?em+em:em);}
   t=rnd()<.82?t.charAt(0).toLowerCase()+t.slice(1):t.charAt(0).toUpperCase()+t.slice(1);
@@ -167,7 +196,8 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
   let o=humanize(core),tries=0;
   const keyOf=x=>commentCoreKey(x)||x;
   while(seen.has(keyOf(o))&&tries++<8)o=humanize(core);
-  if(seen.has(keyOf(o)))continue;
+  const pattern=keyOf(o).split(' ').slice(0,2).join(' ');
+  if(seen.has(keyOf(o))||!coherent(o)||out.slice(-3).some(x=>commentCoreKey(x).split(' ').slice(0,2).join(' ')===pattern))continue;
   seen.add(keyOf(o));out.push(o);
   if(out.length>=count)break;
  }
@@ -182,7 +212,7 @@ function ensureUniqueComments(lines,count,analysis={},exclude=[]){
  for(const line of lines||[]){const k=commentCoreKey(line);if(!k||seen.has(k))continue;seen.add(k);out.push(line);if(out.length>=count)break;}
  let guard=0;
  while(canFill&&out.length<count&&guard++<6){
-  const fresh=generateNaturalComments({name:analysis.name||'',username:analysis.username||'',context:analysis.context||'',details:analysis.details||[],gender:analysis.gender||'',count:count-out.length,seed:Date.now()+guard*7919,exclude:[...out,...(exclude||[])]});
+  const fresh=generateNaturalComments({name:analysis.name||'',username:analysis.username||'',context:analysis.context||'',details:analysis.details||[],gender:analysis.gender||'',caption:analysis.caption||'',count:count-out.length,seed:Date.now()+guard*7919,exclude:[...out,...(exclude||[])]});
   let added=0;
   for(const line of fresh){const k=commentCoreKey(line);if(!k||seen.has(k))continue;seen.add(k);out.push(line);added++;if(out.length>=count)break;}
   if(!added)break;
@@ -732,7 +762,7 @@ function render(){
   syncCharge(comments.length||state.customCount);
   if(scroll&&comments.length){syncLinkFields(state.link);(customLinkEl||customEl)?.scrollIntoView({behavior:'smooth',block:'center'});}
  };
- const localComments=(count,exclude=[])=>generateNaturalComments({name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||state.comboAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],gender:state.customAnalysis?.gender||state.comboAnalysis?.gender||'',count,seed:Date.now(),exclude});
+ const localComments=(count,exclude=[])=>generateNaturalComments({name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||state.comboAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],gender:state.customAnalysis?.gender||state.comboAnalysis?.gender||'',caption:state.customAnalysis?.caption||state.comboAnalysis?.caption||'',count,seed:Date.now(),exclude});
  let regenTimer=null;
  const scheduleRegen=()=>{ /* al cambiar la cantidad se ajustan solos, sin volver a analizar */
   clearTimeout(regenTimer);
