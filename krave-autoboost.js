@@ -19,7 +19,7 @@ async function api(action,body={},silent=false){
    ...(t.admin?{'x-krave-admin':t.admin}:{}),...(t.user?{'x-krave-user':t.user}:{})},
    body:JSON.stringify({action,...body})});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(d.error||'Error '+r.status);
+  if(!r.ok){const e=new Error(d.error||'Error '+r.status);e.status=r.status;throw e;}
   return d;
  }finally{ if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken); }
 }
@@ -186,16 +186,16 @@ function render(){
   if(box){box.style.display='none';box.innerHTML='';}
   const btn=$('#abSave');
   if(btn&&!busy){
-   const blocked=v&&(v.status==='private'||v.status==='not_found');
+   const blocked=vv&&(vv.status==='private'||vv.status==='not_found');
    btn.textContent=!ig?'Escribe tu @usuario para activar'
-    :blocked?(v.status==='private'?'Cuenta privada: no se puede monitorear':'Usuario no encontrado')
+    :blocked?(vv.status==='private'?'Cuenta privada: no se puede monitorear':'Usuario no encontrado')
     :(c?'Guardar y seguir':'🚀 ACTIVAR AHORA');
    btn.classList.toggle('ab-waiting',!ig||!!blocked);
    btn.classList.toggle('ab-ready',!!ig&&!blocked);
    btn.setAttribute('aria-disabled',ig&&!blocked?'false':'true');
   }
   const det=$('#abDetected');
-  const v=(validation&&validationFor===ig)?validation:null;
+  const v=vv;
   if(det){
    if(!ig){det.style.display='none';det.textContent='';}
    else if(v){
@@ -276,7 +276,8 @@ async function openSheet(){
  sheet.classList.add('open');document.body.style.overflow='hidden';
  $('#abBody').innerHTML='<div class="ab-status">Cargando tu Community Manager…</div>';
  try{data=await api('autoboost-get',{});render();}
- catch(e){$('#abBody').innerHTML=`<div class="ab-status">⚠️ ${esc(e.message)}<br><small>Inicia sesión con tu cuenta para activar AutoBoost.</small></div>`;}
+ catch(e){const login=e.status===401||/inicia sesión|sesión vencida/i.test(e.message||'');
+  $('#abBody').innerHTML=`<div class="ab-status">⚠️ ${esc(e.message)}<br><small>${login?'Inicia sesión con tu cuenta para activar AutoBoost.':'No se pudo cargar AutoBoost. Cierra y vuelve a tocar la barra para reintentar.'}</small></div>`;}
 }
 window.kraveOpenAutoBoost=openSheet;
 function paintBar(){
