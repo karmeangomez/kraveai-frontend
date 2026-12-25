@@ -2714,6 +2714,18 @@ async function igProfileStatus(username){
    apiExplicit=IG_NOT_FOUND_TEXT.test(body);apiBlocked=IG_BLOCK_TEXT.test(body);
   }else if(r&&(r.status===401||r.status===403||r.status===429))apiBlocked=true;
  }catch(e){}
+ /* Ruta viva extra (sin listas): función Netlify con otra salida a
+    internet lee Instagram + Threads en vivo. Threads con og exacto
+    prueba existencia de cuentas pequeñas aunque IG bloquee al Worker. */
+ try{
+  const r=await fetch('https://kraveai.netlify.app/.netlify/functions/ig-live-validate?u='+encodeURIComponent(u),{headers:{'Accept':'application/json'}}).catch(()=>null);
+  if(r&&r.ok){const d=await r.json().catch(()=>null);const v=d&&d.validation;
+   if(v&&(v.status==='public'||v.status==='private'))return{...v,posts:v.posts||[],postsRead:!!v.postsRead};
+   if(v&&v.exists===true)return{username:u,status:'pending',exists:true,private:null,followers:v.followers??null,
+    following:null,mediaCount:null,fullName:v.fullName||'',pic:v.pic||'',posts:[],postsRead:false,
+    pendingRead:true,source:v.source||'threads-en-vivo'};
+  }
+ }catch(e){}
  /* No encontrado solo con prueba fuerte y repetida:
     - 2+ HTML de error de Instagram (título genérico + PolarisError, sin
       og del usuario y sin muro de login), o
@@ -3926,7 +3938,8 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
             return json(env,req,200,{ok:true,validation:{username:raw,status:'not_found',exists:false,private:false,
              message:'❌ Usuario no encontrado: revisa que el @usuario esté bien escrito.'}});
           const info=await igProfileStatusKnown(env,raw);
-          const message=info.known&&info.exists?`✓ @${info.username} detectado${info.private===false?' · cuenta pública conocida en KraveAI':info.private===true?' · cuenta conocida en KraveAI (última lectura: privada)':' · cuenta conocida en KraveAI'} · ⏳ Instagram no dejó leerla ahora, Kravion reintenta solo`
+          const message=info.exists&&info.status==='pending'&&!info.known?`✓ @${info.username} detectado en vivo · ⏳ verificando sus publicaciones, Kravion reintenta solo`
+            :info.known&&info.exists?`✓ @${info.username} detectado${info.private===false?' · cuenta pública conocida en KraveAI':info.private===true?' · cuenta conocida en KraveAI (última lectura: privada)':' · cuenta conocida en KraveAI'} · ⏳ Instagram no dejó leerla ahora, Kravion reintenta solo`
             :info.status==='public'?`✓ @${info.username} detectado · cuenta pública`
             :info.status==='private'?'⚠️ Esta cuenta es privada, no se puede monitorear'
             :info.status==='not_found'?'❌ Usuario no encontrado'

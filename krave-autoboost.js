@@ -200,7 +200,7 @@ function render(){
    if(!ig){det.style.display='none';det.textContent='';}
    else if(v){
     det.style.display='block';
-    det.className='ab-detected'+((v.status==='public'||(v.exists&&v.known))?'':v.status==='private'?' warn':v.status==='not_found'?' err':' pending');
+    det.className='ab-detected'+((v.status==='public'||v.exists)?'':v.status==='private'?' warn':v.status==='not_found'?' err':' pending');
     det.textContent=v.message+((v.status==='public'||v.exists)&&v.followers!=null?` · ${fmt(v.followers)} seguidores`:'')+((v.status==='public'||v.exists)&&v.mediaCount!=null?` · ${fmt(v.mediaCount)} publicaciones`:'');
    }else if(c&&cleanIg(c.igUsername)===ig&&c.validationStatus){
     det.style.display='block';
@@ -237,9 +237,19 @@ function render(){
   const ig=cleanIg($('#abIg').value);
   if(!/^[a-z0-9._]{1,30}$/.test(ig)){validation=null;validationFor='';syncState();return;}
   const seq=++validationSeq;
-  try{const d=await api('autoboost-validate',{igUsername:ig},true);
+  try{
+   const [d,live]=await Promise.all([
+    api('autoboost-validate',{igUsername:ig},true).catch(()=>null),
+    fetch('/.netlify/functions/ig-live-validate?u='+encodeURIComponent(ig)).then(r=>r.json()).catch(()=>null)
+   ]);
    if(seq!==validationSeq)return;
-   validation=d.validation;validationFor=ig;
+   const lv=live&&live.validation;
+   if(lv&&(lv.status==='public'||lv.status==='private'||lv.exists===true)){
+    validation={...lv,message:lv.status==='public'?`✓ @${ig} detectado · cuenta pública`
+     :lv.status==='private'?'⚠️ Esta cuenta es privada, no se puede monitorear'
+     :`✓ @${ig} detectado en vivo · ⏳ verificando sus publicaciones, Kravion reintenta solo`};
+   }else validation=(d&&d.validation)||{status:'pending',message:'⏳ Pendiente de verificación: Instagram no dejó leer el perfil ahora; Kravion reintenta solo.'};
+   validationFor=ig;
   }catch(e){if(seq!==validationSeq)return;validation={status:'pending',message:'⏳ Pendiente de verificación: Instagram no dejó leer el perfil ahora; Kravion reintenta solo.'};validationFor=ig;}
   syncState();
  };
