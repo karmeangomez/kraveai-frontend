@@ -319,7 +319,7 @@ async function kraveRefreshCoinMeter(force=false){
   if(kraveCoinFetching||(!force&&now-kraveCoinLastFetch<6000))return;
   kraveCoinFetching=true;kraveCoinLastFetch=now;
   try{
-    const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'wallet'})});
+    const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'wallet',lite:true})});
     const d=await r.json().catch(()=>({}));
     if(r.ok&&d.wallet){kraveUpdateCoinMeter(d.wallet);if(d.level)kraveApplyLevel(d.level);}
   }catch(e){/* conserva el último saldo visible */}
@@ -328,7 +328,7 @@ async function kraveRefreshCoinMeter(force=false){
 window.kraveRefreshCoinMeter=kraveRefreshCoinMeter;
 $('#kraveCoinMeter')?.addEventListener('click',()=>{if(window.openWallet)window.openWallet();});
 kraveRefreshCoinMeter(true);
-setInterval(()=>{if(!document.hidden)kraveRefreshCoinMeter();},8000);
+setInterval(()=>{if(!document.hidden)kraveRefreshCoinMeter();},30000);
 addEventListener('focus',()=>kraveRefreshCoinMeter(true));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)kraveRefreshCoinMeter(true);});
 /* Inicio: todas las redes en una pantalla; al tocar entra directo a su pedido.
@@ -954,7 +954,7 @@ refreshAdminUI();refreshAccessUI();
    if(a&&a.admin){const mine=await fetchNotifs(a.h);if(mine){const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));items=mine;if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();}}
   }catch(e){}finally{busy=false;}}
  window.kraveRefreshNotifications=poll;
- bell();paint();setTimeout(poll,400);setInterval(poll,8000);
+ bell();paint();setTimeout(poll,400);setInterval(poll,20000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
  window.addEventListener('focus',poll);window.addEventListener('pageshow',poll);
  /* VIP Liquid Glass OS: header colapsable al hacer scroll */

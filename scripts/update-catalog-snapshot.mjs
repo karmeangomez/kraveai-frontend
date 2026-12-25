@@ -50,7 +50,7 @@ await mkdir(outDir, { recursive: true });
 const PAGE = 500;
 let pages = 0;
 for (let offset = 0; offset < sorted.length; offset += PAGE) {
-  const body = { total: sorted.length, totalCatalog: services.length, pricing, categories, syncedAt,
+  const body = { total: sorted.length, totalCatalog: services.length, syncedAt,
     services: sorted.slice(offset, offset + PAGE).map(s => W.publicService(s, {}, false)) };
   const text = JSON.stringify(body);
   if (/providerCost|_rate|minSafePrice|\bsmm(provider)?\b|\bprovider\b|proveedor/i.test(text)) { console.error('ERROR: costo filtrado en página', offset); process.exit(1); }

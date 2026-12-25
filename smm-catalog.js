@@ -221,7 +221,11 @@ function ensureUniqueComments(lines,count,analysis={},exclude=[]){
  return out;
 }
 const chargeText=(s,qty)=>s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(orderTotal(s,qty))+' coins';
-async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
+const kraveRecentLinks=()=>{try{return JSON.parse(localStorage.getItem('krave_recent_links')||'[]').filter(Boolean).slice(0,5)}catch(e){return[]}};
+const kraveSaveLink=l=>{l=String(l||'').trim();if(!l)return;try{localStorage.setItem('krave_recent_links',JSON.stringify([l,...kraveRecentLinks().filter(x=>x!==l)].slice(0,5)))}catch(e){}};
+const kraveRecentLinksHtml=id=>{const ls=kraveRecentLinks();return ls.length?`<div class="smm-recent-links"><small>Links guardados:</small>${ls.map(l=>`<button type="button" class="btn" data-recent-link="${esc(l)}" data-recent-target="${id}">${esc(l.replace(/^https?:\/\/(www\.)?/,'').slice(0,42))}</button>`).join('')}</div>`:''};
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-recent-link]');if(!b)return;const el=document.getElementById(b.dataset.recentTarget);if(el){el.value=b.dataset.recentLink;el.dispatchEvent(new Event('input',{bubbles:true}));el.focus();}});
+async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{lite:true},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
 
 /* Todo se muestra en español y resumido como KraveAI: nunca el nombre largo original. */
 const NET_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',twitch:'Twitch',snapchat:'Snapchat',reddit:'Reddit',discord:'Discord',whatsapp:'WhatsApp',kwai:'Kwai',soundcloud:'SoundCloud',bluesky:'Bluesky',deezer:'Deezer',audiomack:'Audiomack',dribbble:'Dribbble',vk:'VK',shopee:'Shopee',google:'Google',other:'Otros'};
@@ -319,12 +323,12 @@ async function load(){
   // se carga el catálogo completo una vez y todo se filtra localmente.
   /* Rapidez v155: primera página y el resto EN PARALELO (antes 9
      peticiones seguidas al Worker). Mismos datos/precios del servidor. */
-  const first=await api('catalog',{sort:'recommended',offset:0,limit:500});
+  const first=await api('catalog',{sort:'recommended',offset:0,limit:1000});
   const total=first.total,categories=first.categories||[];
   let all=first.services||[];
   if(all.length&&all.length<total){
-   const offsets=[];for(let o=all.length;o<total;o+=500)offsets.push(o);
-   const pages=await Promise.all(offsets.map(o=>api('catalog',{sort:'recommended',offset:o,limit:500})));
+   const offsets=[];for(let o=all.length;o<total;o+=1000)offsets.push(o);
+   const pages=await Promise.all(offsets.map(o=>api('catalog',{sort:'recommended',offset:o,limit:1000})));
    for(const d of pages)all=all.concat(d.services||[]);
   }
   state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all).map(remapNetwork);if(!state.services.some(isOwnIgService))state.services.push(ownIgService());state.cachedAdmin=state.admin;state.cachedUser=state.user;
@@ -487,7 +491,7 @@ function renderCombo(box,groups){
    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Servicio Premium Artista · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
   </select>${serviceHintHtml(networkGroups,'instagram')}</label>
   <div class="smm-combo-head"><b>✨ Servicio Premium Artista</b><small>Pega el link y KraveAI detecta si es foto o video y reparte proporcional con los servicios más rápidos que dejan buena ganancia. ${plan.fixedSmall?'<b>Pequeño: precio fijo de 5,000 coins en foto o video.</b>':'<b>Servicio Premium Artista a mitad de precio en coins (-50%).</b>'} Puedes apagar lo que no quieras.</small></div>
-  <label class="smm-field"><span>🔗 Link de la foto o video</span><input class="input" id="comboLink" type="url" inputmode="url" placeholder="https://www.instagram.com/p/… o /reel/…" value="${esc(state.comboLink)}" autocomplete="off" autocapitalize="none" spellcheck="false">
+  <label class="smm-field"><span>🔗 Link de la foto o video</span><input class="input" id="comboLink" type="url" inputmode="url" placeholder="https://www.instagram.com/p/… o /reel/…" value="${esc(state.comboLink)}" autocomplete="off" autocapitalize="none" spellcheck="false">${kraveRecentLinksHtml('comboLink')}
   <small class="smm-custom-hint" id="comboKind">${state.comboLink?(plan.kind?`Detectado: <b>${plan.kind==='video'?'▶️ Video / reel':plan.kind==='foto'?'📷 Foto':'📷▶️ Foto/video (link de Compartir)'}</b>`:'⚠️ Pega un link de Instagram /p/, /reel/ o /share/'):'Al pegar el link detecto foto o video y analizo los comentarios.'}</small></label>
   <div class="smm-analysis" id="comboAnalysis">${state.comboAnalysis?analysisHtml(state.comboAnalysis):'<small>👀 Los comentarios se generan de la foto al pegar el link.</small>'}</div>
   <label class="smm-field"><span>Tamaño del Servicio Premium Artista</span><select class="input" id="comboBudget">
@@ -596,7 +600,7 @@ function renderCombo(box,groups){
      showPay(`<div class="smm-payment"><b>⏳ Enviando ${esc(r.label)}… (${sent.length+failed.length+1}/${plan2.rows.length})</b><p class="muted">No cierres la app…</p></div>`);
      try{
        const requestId=(crypto.randomUUID?crypto.randomUUID():'combo-'+Date.now()+'-'+r.type);
-       const d=await api('add',{service:r.svc.id,link:state.comboLink,quantity:r.qty,combo:true,comboSize:plan2.baseLikes,...(r.type==='comments'?{comments:commentLines.join('\n')}:{}),requestId},35000);
+       kraveSaveLink(state.comboLink);const d=await api('add',{service:r.svc.id,link:state.comboLink,quantity:r.qty,combo:true,comboSize:plan2.baseLikes,...(r.type==='comments'?{comments:commentLines.join('\n')}:{}),requestId},35000);
        if(d.record?.status==='send_failed')throw new Error('No se envió'+(d.record.coinsRefunded?' · coins regresados':''));
        if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
        sent.push({...r,order:d.order});
@@ -656,7 +660,7 @@ function render(){
       <span class="smm-check">${x.id===s.id?'✓':''}</span>
     </button>`).join('')}
    </div>`:''}
-   <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="${ownService?'Pega el enlace de Compartir, foto o reel':'Pega el enlace o @usuario'}" value="${esc(state.link)}"></label>
+   <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="${ownService?'Pega el enlace de Compartir, foto o reel':'Pega el enlace o @usuario'}" value="${esc(state.link)}">${kraveRecentLinksHtml('smmLink')}</label>
    <div class="smm-row2">
    <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${effectiveMin(s)}" max="${s.max}" value="${qty}"></label>
    <label class="smm-field"><span>Cargo en coins</span><input class="input smm-charge" id="smmCharge" readonly value="${chargeText(s,qty)}"></label>
@@ -936,7 +940,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
    payProgress(state.admin?'Enviando tu pedido con KraveAI…':'Descontando tus coins y enviando tu pedido…');
    try{
     state.orderRequestId=state.orderRequestId||((crypto.randomUUID?crypto.randomUUID():'req-'+Date.now()+'-'+Math.random().toString(16).slice(2)));
-    const d=await api('add',{service:s.id,link:effectiveLink,quantity:Number(qtyEl.value),...(customComments?{comments:commentLines.join('\n')}:{}) ,...(ownService?{ownAccountIds:ownAllocation(commentLines.length).map(x=>x.id)}:{}),requestId:state.orderRequestId},35000);
+    const d=await api('add',{service:s.id,link:effectiveLink,quantity:Number(qtyEl.value),...(customComments?{comments:commentLines.join('\n')}:{}) ,...(ownService?{ownAccountIds:ownAllocation(commentLines.length).map(x=>x.id)}:{}),requestId:state.orderRequestId},35000);kraveSaveLink(effectiveLink);
     if(d.record?.status==='send_failed'){state.orderRequestId=null;await loadWallet();throw new Error('No se envió. '+(d.record.coinsRefunded?`Se te regresaron ${coinsFmt(d.record.coinsRefunded)} coins.`:'Revisa Pedidos.'));}
     state.orderRequestId=null;
     if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
@@ -975,16 +979,11 @@ function orderStatus(o){
 }
 function fmtDate(v){if(!v)return'—';const d=new Date(v);return isNaN(d)?String(v):d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'numeric',minute:'2-digit'});}
 function fmtElapsed(v){const t=Date.parse(v||'');if(!Number.isFinite(t))return'—';const mins=Math.max(0,Math.floor((Date.now()-t)/60000));if(mins<1)return'ahora mismo';if(mins<60)return mins+' min';const hours=mins/60;if(hours<48)return (Math.round(hours*10)/10).toLocaleString('es-MX')+' horas';return (Math.round(hours/24*10)/10).toLocaleString('es-MX')+' días';}
-let ordersTimer=null;
-async function openOrders(refresh=true){
- state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
- if(typeof showView==='function')showView('orders');
- const box=document.getElementById('ordersResults');if(!box)return;
- const scrollY=window.scrollY,hadOrders=!!box.querySelector('.smm-order-card');
- if(!hadOrders)box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">${'Cargando tu seguimiento KraveAI…'}</div></section>`;
- try{
-  const d=await api('orders',{refresh},30000);
-  const list=d.orders||[];
+let ordersTimer=null,ordersCacheData=null;
+const ordersCacheKey=()=>{const t=state.admin||state.user||'';let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))>>>0;return 'krave_orders_cache_'+h;};
+function paintOrders(box,d,cached=false){
+  const list=d.orders||[];ordersCacheData=d;
+  const scrollY=window.scrollY,hadOrders=!!box.querySelector('.smm-order-card');
   box.innerHTML=`<section class="smm-easy smm-one smm-orders">
    <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>${'Seguimiento KraveAI'} · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div><div class="smm-incident-tabs"><button type="button" class="active">📦 Pedidos</button><button type="button" id="openIncidentsTab">⚠️ Incidencias automáticas${d.openIncidents?' · '+d.openIncidents:''}</button></div>
    ${list.length?list.map(o=>{const[st,cls]=orderStatus(o);const pct=o.percent;const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};
@@ -1008,19 +1007,36 @@ async function openOrders(refresh=true){
       <b>Última consulta real:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
       ${(o.incidents||[]).some(i=>i.status!=='resolved')?`<br><span class="smm-order-error">⚠️ Incidencia automática abierta: ${esc((o.incidents||[]).find(i=>i.status!=='resolved').label)} · ${esc((o.incidents||[]).find(i=>i.status!=='resolved').actionLabel)}</span>`:''}${o.lastError?`<br><span class="smm-order-error">⚠️ ${esc(brandText(o.lastError))}</span>`:''}
      </p>
-     ${(o.providerOrder||o.ownService)?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}
+     <button class="btn smm-order-repeat" data-repeat="${esc(o.id)}" type="button">↻ Repetir pedido</button> ${(o.providerOrder||o.ownService)?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}
     </article>`;}).join(''):'<p class="muted">Aún no hay pedidos. Cuando envíes uno aparecerá aquí con su seguimiento.</p>'}
   </section>`;
+  if(cached){const h=box.querySelector('.smm-orders-head small');if(h)h.textContent+=' · mostrando último dato, actualizando…';}
   if(hadOrders)window.scrollTo(0,scrollY);
   document.getElementById('ordersRefresh').onclick=()=>openOrders(true);document.getElementById('openIncidentsTab').onclick=()=>openIncidents(true);
   box.querySelectorAll('.smm-order-refresh').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando KraveAI…';try{await api('order-status',{id:b.dataset.order},30000);openOrders(false);}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar este pedido';}});
+  box.querySelectorAll('.smm-order-repeat').forEach(b=>b.onclick=async()=>{const o=(ordersCacheData?.orders||[]).find(x=>String(x.id)===b.dataset.repeat);if(!o)return;kraveSaveLink(o.link);if(!state.services.length)await load();const svc=state.services.find(x=>x.id===Number(o.service));state.network=o.network||svc?.network||'instagram';state.group=o.combo?'instagram|combo':(svc?svc.network+'|'+svc.type:state.group);state.selected=svc?.id??null;state.link=o.link||'';state.comboLink=o.link||'';state.quantity=Number(o.quantity)||null;state.expanded=false;const nt=document.getElementById('networkTitle');if(nt)nt.textContent='Nuevo pedido · '+(NET_ES[state.network]||state.network);showView('network');render();showToast('Pedido listo para revisar y enviar ↻');});
+}
+async function openOrders(refresh=true){
+ state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
+ if(typeof showView==='function')showView('orders');
+ const box=document.getElementById('ordersResults');if(!box)return;
+ let cached=null;try{cached=JSON.parse(localStorage.getItem(ordersCacheKey())||'null');}catch(e){}
+ if(cached?.orders)paintOrders(box,cached,true);else if(!box.querySelector('.smm-order-card'))box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">Cargando tu seguimiento KraveAI…</div></section>`;
+ try{
+  const d=await api('orders',{refresh},30000);
+  try{localStorage.setItem(ordersCacheKey(),JSON.stringify({orders:(d.orders||[]).slice(0,30),openIncidents:d.openIncidents||0,checkedAt:d.checkedAt}));}catch(e){}
+  (d.orders||[]).slice(0,5).forEach(o=>kraveSaveLink(o.link));
+  paintOrders(box,d,false);
  }catch(e){
-  box.innerHTML=`<section class="smm-easy smm-one"><b>📦 Pedidos</b><p>${esc(e.message)}</p><p class="muted">Si acabas de actualizar, el seguimiento se activa al desplegar el servidor nuevo.</p><button class="btn primary" id="ordersRetry" type="button">Reintentar</button></section>`;
-  document.getElementById('ordersRetry').onclick=()=>openOrders(true);
+  if(!cached?.orders){box.innerHTML=`<section class="smm-easy smm-one"><b>📦 Pedidos</b><p>${esc(e.message)}</p><button class="btn primary" id="ordersRetry" type="button">Reintentar</button></section>`;document.getElementById('ordersRetry').onclick=()=>openOrders(true);}
  }
  clearInterval(ordersTimer);
- ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active'))openOrders(true);else clearInterval(ordersTimer);},20000);
+ const hasActive=(ordersCacheData?.orders||[]).some(o=>!/completed|cancel|refund/i.test(o.providerStatus||o.status||''));
+ if(hasActive)ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden)openOrders(true);else clearInterval(ordersTimer);},30000);
 }
+window.kravePrefetchOrders=async()=>{state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';if(!state.admin&&!state.user)return;try{const d=await api('orders',{refresh:false},20000);localStorage.setItem(ordersCacheKey(),JSON.stringify({orders:(d.orders||[]).slice(0,30),openIncidents:d.openIncidents||0,checkedAt:d.checkedAt}));}catch(e){}};
+document.addEventListener('pointerover',e=>{if(e.target.closest?.('[data-go="orders"]'))window.kravePrefetchOrders();},{passive:true});
+document.addEventListener('touchstart',e=>{if(e.target.closest?.('[data-go="orders"]'))window.kravePrefetchOrders();},{passive:true});
 window.openOrders=openOrders;
 let incidentsTimer=null;
 async function openIncidents(refresh=true){
@@ -1060,7 +1076,7 @@ async function openIncidents(refresh=true){
   document.getElementById('incidentsRetry').onclick=()=>openIncidents(true);
  }
  clearInterval(ordersTimer);clearInterval(incidentsTimer);
- incidentsTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&document.getElementById('incidentsRefresh'))openIncidents(true);else clearInterval(incidentsTimer);},30000);
+ incidentsTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&document.getElementById('incidentsRefresh'))openIncidents(true);else clearInterval(incidentsTimer);},60000);
 }
 window.openIncidents=openIncidents;
 
@@ -1168,7 +1184,7 @@ setInterval(async()=>{
   if(walletLiveSignature&&signature!==walletLiveSignature&&!generated)openWallet(document.getElementById('rechargeAmount')?.value||'');
   walletLiveSignature=signature;
  }catch(e){}finally{walletLiveBusy=false;}
-},12000);
+},30000);
 
 async function openPayments(){
  state.admin=sessionStorage.getItem('krave_admin')||state.admin;
@@ -1215,14 +1231,14 @@ async function checkAdminRechargeAlerts(){
   sessionStorage.setItem('krave_recharge_seen',JSON.stringify(pending.map(r=>r.code)));
  }catch(e){}
 }
-setInterval(checkAdminRechargeAlerts,10000);setTimeout(checkAdminRechargeAlerts,2000);
+setInterval(checkAdminRechargeAlerts,30000);setTimeout(checkAdminRechargeAlerts,2000);
 setInterval(()=>{
  const box=document.getElementById('smmResults');
  if(document.hidden||!state.admin||!box||!document.getElementById('paySave')||box.dataset.payDirty)return;
  if(box.contains(document.activeElement)&&['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;
  if(document.getElementById('decisionSheet')?.classList.contains('open'))return;
  openPayments();
-},15000);
+},30000);
 window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);if(document.getElementById('smmResults'))load();checkAdminRechargeAlerts();};
 window.kraveGroups=async function(){
  state.admin=sessionStorage.getItem('krave_admin')||'';

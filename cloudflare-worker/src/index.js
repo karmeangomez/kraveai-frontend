@@ -347,7 +347,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
   const sort = String(input.sort || 'recommended');
   if (sort !== 'recommended') return null;
   const offset = Math.max(0, Number(input.offset || 0));
-  const limit = Math.min(500, Math.max(1, Number(input.limit || 100)));
+  const limit = Math.min(1000, Math.max(1, Number(input.limit || 100)));
   const [meta, p, cfg] = await Promise.all([getSnapshotMeta(env), prices(env), pricingConfig(env)]);
   if (!meta) return null;
   if (JSON.stringify(cfg) !== JSON.stringify(mergePricing(meta.cfg))) return null; /* config cambió: camino calculado */
@@ -364,10 +364,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
   if (!body || !Array.isArray(body.services)) return null;
   let services = body.services;
   const startInPage = offset - pageIndex * SNAPSHOT_PAGE;
-  if (startInPage + limit > services.length && offset + limit < body.total) {
-    const r2 = await fetchPage(pageIndex + 1);
-    if (r2) { const b2 = await r2.json().catch(()=>null); if (b2?.services) services = services.concat(b2.services); }
-  }
+  for(let pi=pageIndex+1;startInPage+limit>services.length&&offset+limit<body.total;pi++){const r2=await fetchPage(pi);if(!r2)break;const b2=await r2.json().catch(()=>null);if(!b2?.services?.length)break;services=services.concat(b2.services);}
   services = services.slice(startInPage, startInPage + limit);
   if (hasManual) for (const svc of services) {
     const sale = p[String(svc.id)];
@@ -390,12 +387,14 @@ async function snapshotCatalog(env, req, input, admin, ctx){
     }
   }
   for (const svc of services) { svc.name = brandText(svc.name); svc.category = brandText(svc.category); if(svc.network==='instagram'){svc.min=Math.max(Number(svc.min||1),IG_MINIMUMS[svc.type]||500);svc.minChargeCoins=null;svc.defaultQuantity=defaultQuantityFor(svc);svc.enabled=svc.enabled&&svc.min<=svc.max;} }
-  return json(env, req, 200, { total: body.total, totalCatalog: body.totalCatalog, pricing: body.pricing, categories: [...new Set((body.categories||[]).map(brandText))].sort(), syncedAt: body.syncedAt, services });
+  return json(env, req, 200, { total: body.total, totalCatalog: body.totalCatalog, ...(offset===0?{pricing:body.pricing,categories:[...new Set((body.categories||meta.categories||[]).map(brandText))].sort()}:{}), syncedAt: body.syncedAt, services:services.map(sv=>slimService(sv,admin)) });
 }
 
+function slimStats(x){if(!x)return null;const o={};for(const k of ['speedMax','speedLabel','startHours','startLabel','score','groupTotal','rank','convenience','badges','avgMins'])if(x[k]!=null&&!(Array.isArray(x[k])&&!x[k].length))o[k]=x[k];for(const k of ['lifetime','nonDrop','real'])if(x[k])o[k]=true;return o;}
+function slimService(svc,admin=false){const o={id:svc.id,name:svc.name,category:svc.category,network:svc.network,type:svc.type,min:svc.min,max:svc.max,salePricePer1000:svc.salePricePer1000??null,enabled:svc.enabled!==false,stats:slimStats(svc.stats)};if(svc.customComments)o.customComments=true;if(svc.refill)o.refill=true;if(svc.cancel)o.cancel=true;if(svc.minChargeCoins)o.minChargeCoins=svc.minChargeCoins;if(svc.defaultQuantity&&svc.defaultQuantity!==svc.min)o.defaultQuantity=svc.defaultQuantity;if(admin||svc.priceSource==='manual')o.priceSource=svc.priceSource;if(admin)for(const k of ['salePriceMXNPer1000','providerCostPer1000USD','autoPricePer1000','autoPriceCoinsPer1000','minSafePricePer1000','minSafeCoinsPer1000','profitPer1000MXN','profitCoinsPer1000','marginRatio'])if(svc[k]!=null)o[k]=svc[k];return o;}
 function publicService(s, p, admin) {
   const eff = effectivePrice(s, p);
-  const out = { id:s.id, name:brandText(s.name), category:brandText(s.category), network:s.network, type:s.type, customComments:isCustomComments(s), min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price==null?null:mxnToCoins(eff.price), currency:'COINS', coinsPerMXN:COINS_PER_MXN, enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, minChargeCoins:minChargeFor(s)||null, defaultQuantity:defaultQuantityFor(s), stats:s._stats||null };
+  let out = { id:s.id, name:brandText(s.name), category:brandText(s.category), network:s.network, type:s.type, customComments:isCustomComments(s), min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price==null?null:mxnToCoins(eff.price), currency:'COINS', coinsPerMXN:COINS_PER_MXN, enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, minChargeCoins:minChargeFor(s)||null, defaultQuantity:defaultQuantityFor(s), stats:s._stats||null }; out=slimService(out,admin);
   if (admin) { out.salePriceMXNPer1000 = eff.price; out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.autoPriceCoinsPer1000 = mxnToCoins(s._autoPrice); out.minSafePricePer1000 = s._minSafePrice; out.minSafeCoinsPer1000 = mxnToCoins(s._minSafePrice); out.profitPer1000MXN = s._profitPer1000MXN ?? null; out.profitCoinsPer1000 = s._profitPer1000MXN==null?null:mxnToCoins(s._profitPer1000MXN); out.marginRatio = s._marginRatio ?? null; }
   return out;
 }
@@ -3677,6 +3676,7 @@ export default {
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
           const username=admin&&input.username?normUsername(input.username):account.username;
           if(username==='Admin')return json(env,req,200,{ok:true,wallet:{username:'Admin',coins:null,coinsPerMXN:COINS_PER_MXN,transactions:[]},bank:await paymentConfig(env),recharges:[]});
+          if(input.lite){const ew=await ensureWalletLevel(env,username);return json(env,req,200,{ok:true,wallet:{username,coins:centsCoins(ew.wallet.balanceCents),level:ew.level},level:ew.level});}
           const [ew,rs,bank]=await Promise.all([ensureWalletLevel(env,username),listRecharges(env,username),paymentConfig(env)]);const w=ew.wallet;await cleanupRecharges(env,rs,bank);
           return json(env,req,200,{ok:true,wallet:publicWallet(w,admin),level:ew.level,bank,bankConfigured:Object.keys(RECHARGE_METHODS).some(m=>methodConfigured(bank,m)),methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),recharges:(admin?rs.filter(r=>r.status!=='cancelled').slice(0,30):visibleClientRecharges(rs,bank)).map(r=>{const out=publicRecharge(r,admin);if(admin&&r.username===username){out.accountCoins=centsCoins(w.balanceCents);out.balanceAfterCoins=out.accountCoins+out.coinsToCredit;}return out;})});
         }
@@ -3779,10 +3779,10 @@ export default {
           const q = input.q ? norm(input.q) : '';
           list = list.filter(sv => (!input.network || sv.network === input.network) && (!input.type || sv.type === input.type) && (!input.category || brandText(sv.category) === brandText(input.category)) && (!q || (sv._search || norm(`${sv.id} ${sv.category} ${sv.name}`)).includes(q)));
         }
-        const total = list.length, offset = Math.max(0, Number(input.offset || 0)), limit = Math.min(500, Math.max(1, Number(input.limit || 100)));
+        const total = list.length, offset = Math.max(0, Number(input.offset || 0)), limit = Math.min(1000, Math.max(1, Number(input.limit || 100)));
         const pageKey = (!input.network && !input.type && !input.category && !input.q) ? `${admin?1:0}|${sort}|${offset}|${limit}` : null;
         if (pageKey && prep.pageCache.has(pageKey)) return jsonRaw(env, req, 200, prep.pageCache.get(pageKey));
-        const body = { total, totalCatalog:prep.services.length, pricing:{coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(prep.cfg.anchorMXN),anchor:'Instagram Seguidores 100,000 = '+(mxnToCoins(prep.cfg.anchorMXN)*100).toLocaleString('es-MX')+' coins'}, categories:prep.categories, syncedAt:new Date(prep.at).toISOString(), services:list.slice(offset, offset+limit).map(sv=>publicService(sv,prep.prices,admin)) };
+        const body = { total, totalCatalog:prep.services.length, ...(offset===0?{pricing:{coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(prep.cfg.anchorMXN),anchor:'Instagram Seguidores 100,000 = '+(mxnToCoins(prep.cfg.anchorMXN)*100).toLocaleString('es-MX')+' coins'},categories:prep.categories}:{}), syncedAt:new Date(prep.at).toISOString(), services:list.slice(offset, offset+limit).map(sv=>publicService(sv,prep.prices,admin)) };
         const text = JSON.stringify(body);
         if (pageKey) prep.pageCache.set(pageKey, text);
         return jsonRaw(env, req, 200, text);
@@ -3967,7 +3967,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         }
         if(admin&&ctx?.waitUntil)ctx.waitUntil(processOwnIgQueue(env).catch(()=>null));
         if(input.refresh!==false){
-          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>15000)).slice(0,30);
+          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>25000)).slice(0,30);
           for(let i=0;i<active.length;i+=5)await Promise.all(active.slice(i,i+5).map(o=>refreshOrder(env,o)));
           list=await listOrders(env);if(!admin)list=list.filter(o=>o.username===account.username);
         }

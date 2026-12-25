@@ -208,3 +208,4 @@ body.krave-vip .smm-incident-tabs button.active{background:linear-gradient(90deg
 body.krave-vip .smm-incident-note{background:rgba(7,20,46,.78);color:#e8eef7;border:1px solid rgba(169,200,245,.35)}
 
 .smm-ticket-reply{display:block;margin:8px 0;padding:10px 12px;border-radius:14px;background:rgba(124,92,255,.14);border:1px solid rgba(167,139,250,.45);line-height:1.45}
+.smm-recent-links{display:flex;flex-wrap:wrap;gap:.35rem;align-items:center;margin-top:.35rem}.smm-recent-links small{opacity:.75}.smm-recent-links .btn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:.3rem .6rem;font-size:.78em}
