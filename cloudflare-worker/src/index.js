@@ -1908,7 +1908,7 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
   return x.replace(/\s+/g,' ').trim();
  };
  let first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
- if(first&&(first===handleRaw||/\d/.test(String(name||''))))first=''; /* si el "nombre" es el usuario, solo va con @ */
+ if(first&&(first===handleRaw||/\d/.test(String(name||''))||/esquire|revista|magazine|official|noticias|news/.test(first)))first=''; /* si el "nombre" es el usuario, solo va con @ */
  const dim=first&&first.length>2&&G!=='n'?(first.replace(/[ao]$/,'')+(G==='m'?'ito':'ita')):'';
  let det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
  /* Solo se comenta lo que la visión vio en la URL: sonrisa, pelo,
