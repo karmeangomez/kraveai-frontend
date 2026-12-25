@@ -108,10 +108,17 @@ function openSheet(id){$('#'+id).classList.add('open');document.body.style.overf
 function closeSheets(){$$('.sheet-backdrop').forEach(s=>s.classList.remove('open'));document.body.style.overflow='';}
 window.kraveOpenAdmin=()=>{if(!sessionStorage.getItem('krave_admin')){if(typeof showToast==='function')showToast('Solo Admin');return;}refreshAdminUI();openSheet('adminSheet');};
 function currentIdentity(){
-  const admin=!!sessionStorage.getItem('krave_admin');
-  let user=null;try{user=JSON.parse(localStorage.getItem('krave_user_profile')||'null');}catch(e){}
-  return{admin,user,name:admin?'Admin':(user?.name||user?.username||'Mi cuenta'),username:user?.username||''};
+  const mode=sessionStorage.getItem('krave_identity_mode');
+  const adminToken=sessionStorage.getItem('krave_admin')||'';
+  const userToken=localStorage.getItem('krave_user_session')||'';
+  const admin=!!adminToken&&mode!=='user';
+  if(admin&&userToken){try{localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');localStorage.removeItem('krave_level');sessionStorage.setItem('krave_identity_mode','admin');}catch(e){}}
+  if(!admin&&mode==='user'&&adminToken){try{sessionStorage.removeItem('krave_admin');}catch(e){}}
+  let user=null;
+  if(!admin&&userToken){try{user=JSON.parse(localStorage.getItem('krave_user_profile')||'null');}catch(e){}}
+  return{admin,user,name:admin?'Admin':(user?.name||user?.username||'Mi cuenta'),username:admin?'':(user?.username||''),mode:admin?'admin':(userToken?'user':'')};
 }
+window.kraveCurrentIdentity=currentIdentity;
 function refreshAccessUI(){
   const id=currentIdentity();
   const vip=sessionStorage.getItem('krave_vip')==='1';
@@ -122,6 +129,12 @@ function refreshAccessUI(){
   $$('[data-admin-only]').forEach(el=>{el.hidden=!id.admin;});
   $$('[data-client-only]').forEach(el=>{el.hidden=id.admin;});
   $$('[data-vip-clients]').forEach(el=>{el.hidden=!(id.admin||vip);});
+  const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;
+  const title=$('#profileTitle'),pname=$('#profileName'),sub=$('#profileSubtitle');
+  if(title)title.textContent=id.name;
+  if(pname)pname.textContent=id.name;
+  if(sub)sub.textContent=id.admin?'Tu perfil y ajustes de KraveAI.':('Cuenta @'+id.username+' creada por Admin.');
+  if(id.admin){const meter=$('#kraveCoinMeter');if(meter)meter.hidden=true;const amount=$('#kraveCoinAmount');if(amount)amount.textContent='—';const badge=$('#kraveLevelBadgeTop');if(badge)badge.hidden=true;const card=$('#kraveLevelCard');if(card)card.hidden=true;}
   if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter();
   if(!id.admin&&typeof showView==='function'){
     const forbidden=document.getElementById('view-accounts')?.classList.contains('active')||(!vip&&document.getElementById('view-clients')?.classList.contains('active'));
@@ -153,7 +166,7 @@ async function kraveLogout(nextMode){
   const userSession=localStorage.getItem('krave_user_session')||'';
   if(userSession)fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'user-logout'})}).catch(()=>{});
   localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');
-  sessionStorage.removeItem('krave_admin');sessionStorage.removeItem('krave_vip');sessionStorage.removeItem('krave_vip_pending');document.body.classList.remove('krave-vip');
+  sessionStorage.removeItem('krave_admin');sessionStorage.removeItem('krave_identity_mode');localStorage.removeItem('krave_level');sessionStorage.removeItem('krave_vip');sessionStorage.removeItem('krave_vip_pending');document.body.classList.remove('krave-vip');
   sessionStorage.setItem('krave_logged_out','1');
   if(window.kraveClearDirectSession)window.kraveClearDirectSession();
   closeSheets();
@@ -243,11 +256,14 @@ window.kraveCelebrarKravion=function(kind,title,text){
   kraveCelebrationQueue.push({kind:kind||'order',title:title||'Pedido enviado',text:text||''});
   kraveShowNextCelebration();
 };
-function kraveApplyLevel(level){
+function kraveApplyLevel(level,username){
   if(!level||typeof level!=='object')return;
-  kraveLevel=level;
-  try{localStorage.setItem('krave_level',JSON.stringify(level));}catch(e){}
   const id=currentIdentity();
+  if(id.admin||!id.username)return;
+  if(username&&String(username).toLowerCase()!==String(id.username).toLowerCase())return;
+  if(level.username&&String(level.username).toLowerCase()!==String(id.username).toLowerCase())return;
+  kraveLevel={...level,username:id.username};
+  try{localStorage.setItem('krave_level',JSON.stringify(kraveLevel));}catch(e){}
   if(!id.admin&&id.username){
     const seenKey='krave_level_seen_rank_'+id.username;
     const seenRaw=localStorage.getItem(seenKey);
@@ -285,12 +301,13 @@ function kraveApplyLevel(level){
   }
 }
 window.kraveApplyLevel=kraveApplyLevel;
-try{const savedLevel=JSON.parse(localStorage.getItem('krave_level')||'null');if(savedLevel)setTimeout(()=>kraveApplyLevel(savedLevel),50);}catch(e){}
+try{const savedLevel=JSON.parse(localStorage.getItem('krave_level')||'null');if(savedLevel?.username)setTimeout(()=>kraveApplyLevel(savedLevel,savedLevel.username),50);else if(savedLevel)localStorage.removeItem('krave_level');}catch(e){}
 function kraveCoinFmt(v){return Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});}
 function kraveUpdateCoinMeter(walletOrCoins){
   const meter=$('#kraveCoinMeter'),amount=$('#kraveCoinAmount'),fill=$('#kraveCoinFill');
   if(!meter||!amount)return;
-  if(walletOrCoins&&typeof walletOrCoins==='object'&&walletOrCoins.level)kraveApplyLevel(walletOrCoins.level);
+  if(currentIdentity().admin)return;
+  if(walletOrCoins&&typeof walletOrCoins==='object'&&walletOrCoins.level)kraveApplyLevel(walletOrCoins.level,walletOrCoins.username);
   const raw=(walletOrCoins&&typeof walletOrCoins==='object')?walletOrCoins.coins:walletOrCoins;
   if(raw==null||!isFinite(Number(raw)))return;
   const coins=Math.max(0,Number(raw)),previous=kraveCoinBalance;
@@ -318,10 +335,12 @@ async function kraveRefreshCoinMeter(force=false){
   const now=Date.now();
   if(kraveCoinFetching||(!force&&now-kraveCoinLastFetch<6000))return;
   kraveCoinFetching=true;kraveCoinLastFetch=now;
+  const expectedUsername=id.username;
   try{
     const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'wallet',lite:true})});
     const d=await r.json().catch(()=>({}));
-    if(r.ok&&d.wallet){kraveUpdateCoinMeter(d.wallet);if(d.level)kraveApplyLevel(d.level);}
+    const still=currentIdentity();
+    if(r.ok&&d.wallet&&!still.admin&&still.username===expectedUsername&&localStorage.getItem('krave_user_session')===userSession){kraveUpdateCoinMeter(d.wallet);if(d.level)kraveApplyLevel(d.level,d.wallet.username);}
   }catch(e){/* conserva el último saldo visible */}
   finally{kraveCoinFetching=false;}
 }
@@ -936,7 +955,7 @@ refreshAdminUI();refreshAccessUI();
  document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Todo lo que llega o se hace en KraveAI, automático.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
  const sheet=document.getElementById('kraveNotifSheet'),list=document.getElementById('kraveNotifList');
  sheet.querySelector('[data-notif-close]').onclick=()=>{sheet.classList.remove('open');document.body.style.overflow='';};
- function auth(){const a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';return a?{h:{'x-krave-admin':a},admin:true,token:a}:u?{h:{'x-krave-user':u},admin:false,token:u}:null;}
+ function auth(){const mode=sessionStorage.getItem('krave_identity_mode'),a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';if(a&&mode!=='user')return{h:{'x-krave-admin':a},admin:true,token:a};if(u&&mode!=='admin')return{h:{'x-krave-user':u},admin:false,token:u};return null;}
  function registerNative(){const a=auth();try{if(window.KraveAIApp&&KraveAIApp.registrarNotificaciones){if(a)KraveAIApp.registrarNotificaciones(a.token,a.admin);else if(KraveAIApp.borrarNotificaciones)KraveAIApp.borrarNotificaciones();}}catch(e){}}
  function bell(){let b=document.querySelector('.krave-bell');if(!b)return null;if(b.tagName!=='BUTTON'){const n=document.createElement('button');n.className=b.className;n.type='button';n.innerHTML='🔔<i></i><b class="krave-notif-count" hidden></b>';b.replaceWith(n);b=n;b.onclick=openNotifs;}b.style.display='grid';return b;}
  function paint(){const b=bell();const unread=items.filter(n=>!seen.has(n.id)).length;if(b){const c=b.querySelector('.krave-notif-count');if(c){c.hidden=!unread;c.textContent=unread>99?'99+':unread;c.style.cssText='position:absolute;top:-.35rem;right:-.35rem;min-width:1.15rem;height:1.15rem;padding:0 .25rem;border-radius:999px;background:#e11d48;color:#fff;font-size:.68rem;display:grid;place-items:center';}const dot=b.querySelector('i');if(dot)dot.style.display=unread?'block':'none';}
@@ -945,13 +964,15 @@ refreshAdminUI();refreshAccessUI();
   try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission();}catch(e){}
   try{if(window.KraveAIApp&&KraveAIApp.pedirPermisoNotificaciones)KraveAIApp.pedirPermisoNotificaciones();}catch(e){}registerNative();}
  async function fetchNotifs(h){try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));return r.ok&&Array.isArray(d.notifications)?d.notifications:null;}catch(e){return null;}}
- async function poll(){if(busy||document.hidden)return;const a=auth();const userToken=localStorage.getItem('krave_user_session')||'';if(!a&&!userToken)return;busy=true;registerNative();
+ async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();
   try{
-   /* Regalo pantalla grande: se revisa SIEMPRE con la sesión del cliente,
-      aunque en ese teléfono también haya sesión Admin guardada (antes el
-      Admin ganaba y el aviso del cliente nunca aparecía). */
-   if(userToken){const mine=await fetchNotifs({'x-krave-user':userToken});if(mine){const big=mine.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);if(!a||!a.admin){const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));items=mine;if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();busy=false;return;}}}
-   if(a&&a.admin){const mine=await fetchNotifs(a.h);if(mine){const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));items=mine;if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}first=false;paint();}}
+   const mine=await fetchNotifs(a.h);
+   const still=auth();
+   if(!mine||!still||still.token!==a.token||still.admin!==a.admin)return;
+   if(!a.admin){const big=mine.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);}
+   const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));items=mine;
+   if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}
+   first=false;paint();
   }catch(e){}finally{busy=false;}}
  window.kraveRefreshNotifications=poll;
  bell();paint();setTimeout(poll,400);setInterval(poll,20000);

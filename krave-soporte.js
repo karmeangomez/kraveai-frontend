@@ -5,8 +5,10 @@
 const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const $=s=>document.querySelector(s);
 function authHeaders(){
- const a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';
- return a?{'x-krave-admin':a}:u?{'x-krave-user':u}:null;
+ const mode=sessionStorage.getItem('krave_identity_mode'),a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';
+ if(a&&mode!=='user')return{'x-krave-admin':a};
+ if(u&&mode!=='admin')return{'x-krave-user':u};
+ return null;
 }
 async function api(action,body={}){
  const h=authHeaders();if(!h)throw new Error('Inicia sesión primero');

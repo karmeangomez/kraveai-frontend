@@ -378,7 +378,9 @@
   /* La mascota sabe quién entró: Admin por su sesión y cada cliente por
      el perfil guardado de su cuenta (nombre, o usuario si no hay nombre). */
   function nombreUsuario() {
-    if (sessionStorage.getItem("krave_admin")) return "Admin";
+    const mode=sessionStorage.getItem("krave_identity_mode");
+    if (sessionStorage.getItem("krave_admin") && mode!=="user") return "Admin";
+    if (mode==="admin" || !localStorage.getItem("krave_user_session")) return "";
     try {
       const u = JSON.parse(localStorage.getItem("krave_user_profile") || "null") || {};
       const bruto = String(u.name || u.username || "").trim().replace(/^@+/, "");
@@ -462,6 +464,8 @@
     if (flotante) flotante.setAttribute("aria-label", enVIP()
       ? "Kravion, el Supremo: toca para que hable"
       : "Tu mascota animada: toca para que hable");
+    const perfilTxt = document.querySelector(".krave-masc-perfil-txt");
+    if (perfilTxt) perfilTxt.textContent = nombreUsuario() || "Mi cuenta";
     const perfilBtn = document.getElementById("kraveMascotaPerfilBtn");
     if (perfilBtn) {
       perfilBtn.title = enVIP() ? "Kravion, el Supremo" : "Tu mascota";

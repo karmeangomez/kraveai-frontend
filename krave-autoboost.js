@@ -10,7 +10,7 @@ const SIZE_NAMES={5000:'Pequeño',10000:'Mediano',25000:'Grande',50000:'Artista'
 const MODE_NAMES={natural:'Natural · ritmo humano',rapido:'Rápido · en minutos',vip:'VIP · prioridad máxima'};
 const TYPE_NAMES={likes:'❤️ Me gusta',views:'▶️ Vistas',comments:'💬 Comentarios',saves:'🔖 Guardados',shares:'↗️ Compartidos'};
 let data=null,busy=false,validation=null,validationFor='',validationTimer=null,validationSeq=0;
-function tokens(){return{admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};}
+function tokens(){const mode=sessionStorage.getItem('krave_identity_mode'),admin=sessionStorage.getItem('krave_admin')||'',user=localStorage.getItem('krave_user_session')||'';if(admin&&mode!=='user')return{admin,user:''};if(user&&mode!=='admin')return{admin:'',user};return{admin:'',user:''};}
 async function api(action,body={},silent=false){
  const t=tokens();
  const loadToken=!silent&&window.kraveKravionLoadingStart?window.kraveKravionLoadingStart('user'):null;
@@ -122,7 +122,7 @@ function monitorLabel(c){
  if(st==='pending')return'⏳ Pendiente de verificación';
  return'🟢 Monitoreando ✓';
 }
-function accountKey(){try{return JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'cliente';}catch(e){return 'cliente';}}
+function accountKey(){const t=tokens();if(t.admin)return 'admin';try{return JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'cliente';}catch(e){return 'cliente';}}
 function savedIg(){try{const v=localStorage.getItem('krave_autoboost_ig_'+accountKey())||'';return igProfileUrl(v)||v;}catch(e){return '';}}
 function rememberIg(v){const url=igProfileUrl(v);if(!url)return;try{localStorage.setItem('krave_autoboost_ig_'+accountKey(),url);}catch(e){}}
 function reportHtml(r){

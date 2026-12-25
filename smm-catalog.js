@@ -2,11 +2,19 @@
 (function(){
 const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
 const TYPE={'Me gusta':'likes',Likes:'likes',Reacciones:'likes',Comentarios:'comments',Respuestas:'comments',Seguidores:'followers','Seguidores/Página':'followers',Suscriptores:'followers',Miembros:'followers','Vistas Reels':'views',Views:'views',Vistas:'views','Vistas Shorts':'views','Shorts Views':'views','Vistas post':'views',Streams:'views',Compartidos:'shares',Shares:'shares',Reposts:'shares',Republicaciones:'shares','Forwards/Repost':'shares',Guardados:'saves',Saves:'saves','Playlist adds':'saves',Historias:'views','Vistas en vivo':'live','Live Views':'live','Chat en vivo':'live',Chatters:'live','Oyentes mensuales':'views'};
-let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,comboBudget:10000,comboLink:'',comboInclude:{likes:true,views:true,comments:true,saves:true,shares:true},comboComments:'',comboAnalysis:null,comboSending:false,wallet:null,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
+function kraveSyncIdentityState(){
+ const mode=sessionStorage.getItem('krave_identity_mode');
+ const admin=sessionStorage.getItem('krave_admin')||'';
+ const user=localStorage.getItem('krave_user_session')||'';
+ if(admin&&mode!=='user')return{admin,user:''};
+ if(user&&mode!=='admin')return{admin:'',user};
+ return{admin:'',user:''};
+}
+let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,comboBudget:10000,comboLink:'',comboInclude:{likes:true,views:true,comments:true,saves:true,shares:true},comboComments:'',comboAnalysis:null,comboSending:false,wallet:null,...kraveSyncIdentityState()};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brandText=s=>String(s??'').normalize('NFKC').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');
 const KRAVE_USER_LOAD_ACTIONS=new Set(['add','analyze-link','analyze-photo','create-recharge','upload-recharge-receipt','approve-recharge','reject-recharge','confirm-payment','reject-payment','set-price','set-payment-config','order-status']);
-async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);/* v213: Kravion cargando solo en acción larga del usuario o carga de página recién abierta (navegación armada). Polling wallet/pedidos/incidencias/recargas/actualizaciones = silencioso. */const loadReason=(KRAVE_USER_LOAD_ACTIONS.has(action)||(action==='catalog'&&body&&body.refresh))?'user':(window.kraveKravionLoadingArmed&&window.kraveKravionLoadingArmed()?'navigation':null);const loadToken=loadReason&&window.kraveKravionLoadingStart?window.kraveKravionLoadingStart(loadReason):null;try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(state.admin?{'x-krave-admin':state.admin}:{}),...(state.user?{'x-krave-user':state.user}:{})},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){let msg=d.error||'Error '+r.status;msg=brandText(msg);if(/api key|invalid key|unauthorized/i.test(msg))msg='KraveAI no pudo completar la acción. Inténtalo de nuevo.';const e=new Error(msg);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken);}}
+async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);/* v213: Kravion cargando solo en acción larga del usuario o carga de página recién abierta (navegación armada). Polling wallet/pedidos/incidencias/recargas/actualizaciones = silencioso. */const loadReason=(KRAVE_USER_LOAD_ACTIONS.has(action)||(action==='catalog'&&body&&body.refresh))?'user':(window.kraveKravionLoadingArmed&&window.kraveKravionLoadingArmed()?'navigation':null);const loadToken=loadReason&&window.kraveKravionLoadingStart?window.kraveKravionLoadingStart(loadReason):null;try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(()=>{const id=kraveSyncIdentityState();state.admin=id.admin;state.user=id.user;return id.admin?{'x-krave-admin':id.admin}:id.user?{'x-krave-user':id.user}:{};})()},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){let msg=d.error||'Error '+r.status;msg=brandText(msg);if(/api key|invalid key|unauthorized/i.test(msg))msg='KraveAI no pudo completar la acción. Inténtalo de nuevo.';const e=new Error(msg);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken);}}
 function money(v){return v==null?'Precio a consultar':'🪙 '+Number(v).toLocaleString('es-MX',{maximumFractionDigits:2})+' coins / 1,000';}
 const coinsFmt=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
 const mxnFmt=v=>'$'+Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:2})+' MXN';
@@ -225,7 +233,7 @@ const kraveRecentLinks=()=>{try{return JSON.parse(localStorage.getItem('krave_re
 const kraveSaveLink=l=>{l=String(l||'').trim();if(!l)return;try{localStorage.setItem('krave_recent_links',JSON.stringify([l,...kraveRecentLinks().filter(x=>x!==l)].slice(0,5)))}catch(e){}};
 const kraveRecentLinksHtml=id=>{const ls=kraveRecentLinks();return ls.length?`<div class="smm-recent-links"><small>Links guardados:</small>${ls.map(l=>`<button type="button" class="btn" data-recent-link="${esc(l)}" data-recent-target="${id}">${esc(l.replace(/^https?:\/\/(www\.)?/,'').slice(0,42))}</button>`).join('')}</div>`:''};
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-recent-link]');if(!b)return;const el=document.getElementById(b.dataset.recentTarget);if(el){el.value=b.dataset.recentLink;el.dispatchEvent(new Event('input',{bubbles:true}));el.focus();}});
-async function loadWallet(){if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}try{const d=await api('wallet',{lite:true},15000);state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
+async function loadWallet(){Object.assign(state,kraveSyncIdentityState());if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}const expectedUser=state.user;try{const d=await api('wallet',{lite:true},15000);Object.assign(state,kraveSyncIdentityState());if(state.admin||state.user!==expectedUser)return null;state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
 
 /* Todo se muestra en español y resumido como KraveAI: nunca el nombre largo original. */
 const NET_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',twitch:'Twitch',snapchat:'Snapchat',reddit:'Reddit',discord:'Discord',whatsapp:'WhatsApp',kwai:'Kwai',soundcloud:'SoundCloud',bluesky:'Bluesky',deezer:'Deezer',audiomack:'Audiomack',dribbble:'Dribbble',vk:'VK',shopee:'Shopee',google:'Google',other:'Otros'};
@@ -1017,7 +1025,7 @@ function paintOrders(box,d,cached=false){
   box.querySelectorAll('.smm-order-repeat').forEach(b=>b.onclick=async()=>{const o=(ordersCacheData?.orders||[]).find(x=>String(x.id)===b.dataset.repeat);if(!o)return;kraveSaveLink(o.link);if(!state.services.length)await load();const svc=state.services.find(x=>x.id===Number(o.service));state.network=o.network||svc?.network||'instagram';state.group=o.combo?'instagram|combo':(svc?svc.network+'|'+svc.type:state.group);state.selected=svc?.id??null;state.link=o.link||'';state.comboLink=o.link||'';state.quantity=Number(o.quantity)||null;state.expanded=false;const nt=document.getElementById('networkTitle');if(nt)nt.textContent='Nuevo pedido · '+(NET_ES[state.network]||state.network);showView('network');render();showToast('Pedido listo para revisar y enviar ↻');});
 }
 async function openOrders(refresh=true){
- state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
+ Object.assign(state,kraveSyncIdentityState());
  if(typeof showView==='function')showView('orders');
  const box=document.getElementById('ordersResults');if(!box)return;
  let cached=null;try{cached=JSON.parse(localStorage.getItem(ordersCacheKey())||'null');}catch(e){}
@@ -1034,13 +1042,13 @@ async function openOrders(refresh=true){
  const hasActive=(ordersCacheData?.orders||[]).some(o=>!/completed|cancel|refund/i.test(o.providerStatus||o.status||''));
  if(hasActive)ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden)openOrders(true);else clearInterval(ordersTimer);},30000);
 }
-window.kravePrefetchOrders=async()=>{state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';if(!state.admin&&!state.user)return;try{const d=await api('orders',{refresh:false},20000);localStorage.setItem(ordersCacheKey(),JSON.stringify({orders:(d.orders||[]).slice(0,30),openIncidents:d.openIncidents||0,checkedAt:d.checkedAt}));}catch(e){}};
+window.kravePrefetchOrders=async()=>{Object.assign(state,kraveSyncIdentityState());if(!state.admin&&!state.user)return;try{const d=await api('orders',{refresh:false},20000);localStorage.setItem(ordersCacheKey(),JSON.stringify({orders:(d.orders||[]).slice(0,30),openIncidents:d.openIncidents||0,checkedAt:d.checkedAt}));}catch(e){}};
 document.addEventListener('pointerover',e=>{if(e.target.closest?.('[data-go="orders"]'))window.kravePrefetchOrders();},{passive:true});
 document.addEventListener('touchstart',e=>{if(e.target.closest?.('[data-go="orders"]'))window.kravePrefetchOrders();},{passive:true});
 window.openOrders=openOrders;
 let incidentsTimer=null;
 async function openIncidents(refresh=true){
- state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
+ Object.assign(state,kraveSyncIdentityState());
  if(typeof showView==='function')showView('orders');
  const box=document.getElementById('ordersResults');if(!box)return;
  if(!box.querySelector('.smm-incident-card'))box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">Revisando incidencias automáticas KraveAI…</div></section>`;
@@ -1086,7 +1094,7 @@ document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[da
 const RECHARGE_METHODS=[['bank','🏦 Banco / transferencia'],['card','💳 Tarjeta'],['binance','🟡 Binance Pay'],['usdt','💵 USDT']];
 const methodLabel=m=>(RECHARGE_METHODS.find(x=>x[0]===m)||RECHARGE_METHODS[0])[1];
 const bankCfg=b=>({...b,cardLink:b?.cardLink||b?.card||'',binancePayId:b?.binancePayId||b?.binanceId||'',usdtRateMXN:Number(b?.usdtRateMXN||b?.usdtRate)||19});
-const methodConfigured=(raw,m)=>{const b=bankCfg(raw||{});return m==='bank'?((()=>{try{return String(JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'').toLowerCase()==='pasu'||String(JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'').toLowerCase()==='alejandro'}catch(e){return false}})()?false:!!(b.clabe||b.account)):m==='card'?!!b.cardLink:m==='binance'?!!b.binancePayId:!!b.usdtAddress;};
+const methodConfigured=(raw,m)=>{const b=bankCfg(raw||{});return m==='bank'?((()=>{try{if(sessionStorage.getItem('krave_admin')&&sessionStorage.getItem('krave_identity_mode')!=='user')return false;return String(JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'').toLowerCase()==='pasu'||String(JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'').toLowerCase()==='alejandro'}catch(e){return false}})()?false:!!(b.clabe||b.account)):m==='card'?!!b.cardLink:m==='binance'?!!b.binancePayId:!!b.usdtAddress;};
 const dueOf=(raw,m,coins)=>{const b=bankCfg(raw||{}),mxn=coins/COINS_PER_MXN;return(m==='binance'||m==='usdt')?{amount:Math.round(mxn/(Number(b.usdtRateMXN)||19)*10000)/10000,text:(Math.round(mxn/(Number(b.usdtRateMXN)||19)*10000)/10000).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:4})+' USDT'}:{amount:mxn,text:mxnFmt(mxn)};};
 function methodDest(raw,m){
  const b=bankCfg(raw||{});
@@ -1108,7 +1116,7 @@ function ensureResultsView(title,sub,navKey){
  return box;
 }
 async function openWallet(prefill=''){
- state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';
+ Object.assign(state,kraveSyncIdentityState());
  const box=ensureResultsView('Mis coins','Saldo y recarga en coins','coins');
  if(!box)return;
  if(state.admin){box.innerHTML='<section class="smm-easy smm-one"><b>🪙 Coins de clientes</b><p>Admin controla clientes, coins, pagos por código y pedidos en Cuentas.</p><button class="btn" id="walletBack">← Volver</button></section>';document.getElementById('walletBack').onclick=()=>showView('home');return;}
@@ -1187,7 +1195,7 @@ setInterval(async()=>{
 },30000);
 
 async function openPayments(){
- state.admin=sessionStorage.getItem('krave_admin')||state.admin;
+ Object.assign(state,kraveSyncIdentityState());
  if(!state.admin){showToast('Entra como Admin');return;}
  const box=ensureResultsView('Pagos','Métodos de recarga y comprobantes','accounts');
  if(!box)return;
@@ -1218,7 +1226,7 @@ async function openPayments(){
 }
 window.openPayments=openPayments;
 async function checkAdminRechargeAlerts(){
- state.admin=sessionStorage.getItem('krave_admin')||'';
+ Object.assign(state,kraveSyncIdentityState());
  const bell=document.querySelector('.krave-bell');
  if(!state.admin){if(bell)bell.title='';return;}
  try{
@@ -1239,26 +1247,26 @@ setInterval(()=>{
  if(document.getElementById('decisionSheet')?.classList.contains('open'))return;
  openPayments();
 },30000);
-window.kraveAdminChanged=function(){state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);if(document.getElementById('smmResults'))load();checkAdminRechargeAlerts();};
+window.kraveAdminChanged=function(){Object.assign(state,kraveSyncIdentityState());state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);if(document.getElementById('smmResults'))load();checkAdminRechargeAlerts();};
 window.kraveGroups=async function(){
- state.admin=sessionStorage.getItem('krave_admin')||'';
+ Object.assign(state,kraveSyncIdentityState());
  if(!state.services.length||state.cachedAdmin!==state.admin)await load();
  return serviceGroups();
 };
 window.openSmmCatalog=function(network,q,group){
- state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:state.ownAccounts||null,ownSelected:state.ownSelected||[],ownAccountsError:'',group:group||(network==='instagram'?'instagram|combo':''),expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
+ state={...state,network:network||null,offset:0,q:q||'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:state.ownAccounts||null,ownSelected:state.ownSelected||[],ownAccountsError:'',group:group||(network==='instagram'?'instagram|combo':''),expanded:false,...kraveSyncIdentityState()};
  netTitle.textContent='Nuevo pedido'+(network?' · '+(NET_ES[network]||network):'');netTitle.dataset.network=network||'';
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
 window.openNetwork=function(key){
  const net=networks.find(x=>x.key===key);if(!net)return;
- state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:state.ownAccounts||null,ownSelected:state.ownSelected||[],ownAccountsError:'',group:key==='instagram'?'instagram|combo':'',expanded:false,admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};
+ state={...state,network:key,offset:0,q:'',type:'',category:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:state.ownAccounts||null,ownSelected:state.ownSelected||[],ownAccountsError:'',group:key==='instagram'?'instagram|combo':'',expanded:false,...kraveSyncIdentityState()};
  netTitle.textContent='Nuevo pedido · '+net.name;netTitle.dataset.network=key;
  netServices.innerHTML='<div id="smmResults" class="smm-results"></div>';showView('network');load();
 };
 
 /* Rapidez v155: precarga el catálogo en reposo tras entrar, para que
    tocar una red abra al instante (la sesión ya existe). */
-window.kravePreloadCatalog=function(){try{state.admin=sessionStorage.getItem('krave_admin')||'';state.user=localStorage.getItem('krave_user_session')||'';if((state.admin||state.user)&&!state.services.length)load().catch(()=>{});}catch(e){}};
+window.kravePreloadCatalog=function(){try{Object.assign(state,kraveSyncIdentityState());if((state.admin||state.user)&&!state.services.length)load().catch(()=>{});}catch(e){}};
 if('requestIdleCallback' in window)requestIdleCallback(()=>window.kravePreloadCatalog(),{timeout:4000});else setTimeout(()=>window.kravePreloadCatalog(),2500);
 })();

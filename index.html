@@ -218,7 +218,7 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261225-veloz-v225">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261225-identidad-v226">
 <link rel="stylesheet" href="/krave-dashboard.css?v=20261225-comentarios-vision-v211">
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
@@ -1263,6 +1263,30 @@ async function kraveValidateAdmin(token){
   return d;
 }
 let kraveLoginMode='admin';
+/* v226 identidad única: Admin y cliente nunca conviven en este teléfono.
+   Si la sesión Admin guardada falla, NO se cae solo a Jimena/cliente. */
+function kraveSetIdentity(mode){
+  try{
+    sessionStorage.setItem('krave_identity_mode',mode);
+    sessionStorage.setItem('krave_login_mode',mode);
+    localStorage.setItem('krave_login_mode',mode);
+    if(mode==='admin'){localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');localStorage.removeItem('krave_level');}
+    else{sessionStorage.removeItem('krave_admin');}
+  }catch(e){}
+}
+window.kraveSetIdentity=kraveSetIdentity;
+function kraveNormalizeIdentity(){
+  try{
+    const mode=sessionStorage.getItem('krave_identity_mode');
+    const admin=sessionStorage.getItem('krave_admin'),user=localStorage.getItem('krave_user_session');
+    if(mode==='user'&&user){sessionStorage.removeItem('krave_admin');return 'user';}
+    if(admin){kraveSetIdentity('admin');return 'admin';}
+    if(mode==='admin')return 'admin';
+    if(user)return 'user';
+  }catch(e){}
+  return '';
+}
+window.kraveNormalizeIdentity=kraveNormalizeIdentity;
 let kraveLoginTyped=false,kraveLoginClearTimers=[];
 /* Campos siempre limpios al abrir/cambiar de cuenta: el teléfono no debe
    autocompletar el usuario/clave de Admin dentro de "Mi cuenta" (Jimena).
@@ -1315,9 +1339,10 @@ window.kraveOpenLogin=function(mode){
 };
 function kraveUnlockUser(sessionToken,user){
   sessionStorage.removeItem('krave_logged_out');
+  kraveSetIdentity('user');
+  localStorage.removeItem('krave_level');
   localStorage.setItem('krave_user_session',sessionToken);
   localStorage.setItem('krave_user_profile',JSON.stringify(user||{}));
-  sessionStorage.removeItem('krave_admin');
   document.getElementById('passwordModal').classList.remove('show');
   document.body.classList.remove('locked');
   kraveClearLoginFields();
@@ -1340,7 +1365,7 @@ async function kraveUserSession(){
 }
 function kraveUnlock(token,fromFace){
   sessionStorage.removeItem('krave_logged_out');
-  localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');
+  kraveSetIdentity('admin');
   sessionStorage.setItem('krave_admin',token);
   document.getElementById('passwordModal').classList.remove('show');
   document.body.classList.remove('locked');
@@ -1480,19 +1505,27 @@ async function kraveDirectSession(){
   document.getElementById('usernameInput').addEventListener('keypress',e=>{if(e.key==='Enter')checkPassword();});
   usePass.addEventListener('click',()=>{passWrap.hidden=false;usePass.hidden=true;});
   document.getElementById('passwordInput').addEventListener('keypress',e=>{if(e.key==='Enter')checkPassword();});
-  kraveSetLoginMode(sessionStorage.getItem('krave_login_mode')||localStorage.getItem('krave_login_mode')||'admin');
-  (sessionStorage.getItem('krave_logged_out')?Promise.resolve(false):kraveDirectSession()).then(async direct=>{
-    if(direct)return; /* entró directo con la sesión guardada */
-    if(!sessionStorage.getItem('krave_logged_out')&&await kraveUserSession())return; /* cuenta creada por Admin */
-    if(faceRecord()&&faceSupported()){
-      btn.hidden=false;passWrap.hidden=true;usePass.hidden=false;
-      note.textContent='Toca para entrar con tu rostro o huella.';
-      if(!sessionStorage.getItem('krave_logged_out')&&kraveLoginMode==='admin')kraveFaceLogin(); /* intento automático; si el navegador exige toque, queda el botón */
-    }else if(faceSupported()){
-      note.textContent='Primera vez: entra con tu contraseña Admin y el rostro/huella quedará activado en este teléfono.';
+  const identityAtOpen=kraveNormalizeIdentity();
+  const preferredMode=identityAtOpen||sessionStorage.getItem('krave_login_mode')||localStorage.getItem('krave_login_mode')||'admin';
+  kraveSetLoginMode(preferredMode);
+  (async()=>{
+    if(sessionStorage.getItem('krave_logged_out')){document.getElementById('passwordModal').classList.add('show');return;}
+    if(preferredMode==='admin'){
+      if(await kraveDirectSession())return;
+      /* Admin esperado: jamás abrir solo la cuenta cliente guardada. */
+      if(faceRecord()&&faceSupported()){
+        btn.hidden=false;passWrap.hidden=true;usePass.hidden=false;
+        note.textContent='Toca para entrar con tu rostro o huella.';
+        kraveFaceLogin();
+      }else if(faceSupported()){
+        note.textContent='Primera vez: entra con tu contraseña Admin y el rostro/huella quedará activado en este teléfono.';
+      }
+      document.getElementById('passwordModal').classList.add('show');
+      return;
     }
+    if(await kraveUserSession())return;
     document.getElementById('passwordModal').classList.add('show');
-  });
+  })();
 })();
 
 /* BOTÓN F1 */
@@ -1614,10 +1647,10 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261225-veloz-v225" defer></script>
-<script src="/krave-dashboard.js?v=20261225-veloz-v225" defer></script>
-<script>/* v225 carga diferida: soporte/actualizaciones/AutoBoost/mascota tras primer pintado */
-(function(){var files=['/krave-autoboost.js?v=20261225-autoboost-ya-publique-v224','/krave-soporte.js?v=20261225-cargando-solo-navegacion-v213','/krave-actualizaciones.js?v=20261225-cargando-solo-navegacion-v213','/krave-mascota.js?v=20261222-kravion-ojos-internos-v173'];function load(){files.reduce(function(p,f){return p.then(function(){return new Promise(function(r){var sc=document.createElement('script');sc.src=f;sc.onload=sc.onerror=r;document.body.appendChild(sc);});});},Promise.resolve());}if('requestIdleCallback' in window)requestIdleCallback(load,{timeout:2500});else setTimeout(load,1200);})();
+<script src="/smm-catalog.js?v=20261225-identidad-v226" defer></script>
+<script src="/krave-dashboard.js?v=20261225-identidad-v226" defer></script>
+<script>/* v226 identidad única + carga diferida: soporte/actualizaciones/AutoBoost/mascota tras primer pintado */
+(function(){var files=['/krave-autoboost.js?v=20261225-identidad-v226','/krave-soporte.js?v=20261225-identidad-v226','/krave-actualizaciones.js?v=20261225-identidad-v226','/krave-mascota.js?v=20261225-identidad-v226'];function load(){files.reduce(function(p,f){return p.then(function(){return new Promise(function(r){var sc=document.createElement('script');sc.src=f;sc.onload=sc.onerror=r;document.body.appendChild(sc);});});},Promise.resolve());}if('requestIdleCallback' in window)requestIdleCallback(load,{timeout:2500});else setTimeout(load,1200);})();
 </script>
 
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>
