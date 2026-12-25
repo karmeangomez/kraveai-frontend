@@ -238,6 +238,9 @@ async function loadWallet(){Object.assign(state,kraveSyncIdentityState());if(sta
 /* Todo se muestra en español y resumido como KraveAI: nunca el nombre largo original. */
 const NET_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',twitch:'Twitch',snapchat:'Snapchat',reddit:'Reddit',discord:'Discord',whatsapp:'WhatsApp',kwai:'Kwai',soundcloud:'SoundCloud',bluesky:'Bluesky',deezer:'Deezer',audiomack:'Audiomack',dribbble:'Dribbble',vk:'VK',shopee:'Shopee',google:'Google',other:'Otros'};
 const NET_ICON={instagram:'#ig',tiktok:'#tiktok',youtube:'#yt',facebook:'#fb',x:'#x',threads:'#threads',telegram:'#tg',spotify:'#sp',linkedin:'#li',kick:'#kick',twitch:'#twitch',snapchat:'#snap',reddit:'#reddit',discord:'#discord',whatsapp:'#wa',kwai:'#kwai',soundcloud:'#sc',bluesky:'#bsky',deezer:'#deezer',audiomack:'#am',dribbble:'#drib',vk:'#vk',shopee:'#shopee',google:'#google',other:'#otros'};
+const NET_DOMAINS={instagram:['instagram.com'],tiktok:['tiktok.com'],youtube:['youtube.com','youtu.be','music.youtube.com'],facebook:['facebook.com','fb.watch'],x:['x.com','twitter.com'],threads:['threads.net','threads.com'],telegram:['t.me','telegram.me','telegram.org'],spotify:['open.spotify.com','spotify.com','spotify.link'],linkedin:['linkedin.com'],kick:['kick.com'],twitch:['twitch.tv'],snapchat:['snapchat.com'],reddit:['reddit.com','redd.it'],discord:['discord.gg','discord.com'],whatsapp:['whatsapp.com','wa.me'],kwai:['kwai.com','kw.ai'],soundcloud:['soundcloud.com'],bluesky:['bsky.app'],deezer:['deezer.com'],audiomack:['audiomack.com'],dribbble:['dribbble.com'],vk:['vk.com'],shopee:['shopee.'],google:['google.','maps.app.goo.gl','goo.gl']};
+function linkHint(s){const n=NET_ES[s.network]||'la red elegida';if(s.type==='followers')return `Link del perfil/canal de ${n} o @usuario`;if(s.network==='spotify')return 'Link de la canción, álbum, artista o playlist de Spotify';if(s.network==='youtube')return 'Link del video, Short o canal de YouTube';if(s.network==='telegram')return 'Link del canal, grupo o publicación de Telegram';if(['tiktok','instagram','facebook','x','threads'].includes(s.network))return `Link de la publicación/video de ${n}`;return `Link correcto de ${n}`;}
+function validNetworkLink(s,raw){const link=String(raw||'').trim();if(/^@[A-Za-z0-9._-]{2,50}$/.test(link)&&s.type==='followers')return true;let u;try{u=new URL(/^https?:\/\//i.test(link)?link:'https://'+link);}catch{return false;}const ds=NET_DOMAINS[s.network];if(!ds)return true;const h=u.hostname.toLowerCase();return ds.some(d=>d.endsWith('.')?h.includes('.'+d)||h.startsWith(d):h===d||h.endsWith('.'+d));}
 const TYPE_ES={followers:'Seguidores',likes:'Me gusta',views:'Vistas',comments:'Comentarios',shares:'Compartidos',saves:'Guardados',live:'En vivo',other:'Servicio'};
 const REGION_ES=[[/\bindia(n)?\b|🇮🇳/,'India'],[/turkish|türkiye|turkey|🇹🇷/,'Turquía'],[/brazil|brasil|🇧🇷/,'Brasil'],[/\busa\b|united states|🇺🇸/,'EE. UU.'],[/\buk\b|united kingdom|🇬🇧/,'Reino Unido'],[/arab|🇦🇪/,'Árabe'],[/russian|russia|🇷🇺/,'Rusia'],[/ukrain|🇺🇦/,'Ucrania'],[/european|europe|🇪🇺/,'Europa'],[/french|france|🇫🇷/,'Francia'],[/german|germany|🇩🇪/,'Alemania'],[/indonesian|indonesia|🇮🇩/,'Indonesia'],[/italian|italy|🇮🇹/,'Italia'],[/chinese|china|🇨🇳/,'China'],[/egyptian|egypt|🇪🇬/,'Egipto'],[/azeri|azerbaijan|🇦🇿/,'Azerbaiyán'],[/mexic|🇲🇽/,'México'],[/spanish|spain|🇪🇸/,'España'],[/global|worldwide|🌎|🌍/,'Global']];
 const normTxt=s=>String(s||'').normalize('NFKC').toLowerCase();
@@ -374,7 +377,7 @@ function serviceHintHtml(networkGroups,network){
  const labels=networkGroups.filter(g=>g.type!=='combo').slice(0,3).map(g=>typeLabel(g.network,g.type));
  const more=networkGroups.filter(g=>g.type!=='combo').length>3?' y más':'';
  if(network==='instagram')return `<small class="smm-service-hint">👆 Aquí eliges el servicio: empieza el ✨ VIP. Toca el menú para cambiar a ${esc(labels.join(', '))}${more}.</small>`;
- return `<small class="smm-service-hint">👆 Toca el menú para elegir otro servicio: ${esc(labels.join(', '))}${more}.</small>`;
+ return `<small class="smm-service-hint">👆 Aquí eliges el servicio de ${esc(NET_ES[network]||network)}: recomendado barato y muy rápido preseleccionado. Toca el menú para cambiar a ${esc(labels.join(', '))}${more}.</small>`;
 }
 function serviceGroups(){
  const map=new Map();
@@ -668,7 +671,7 @@ function render(){
       <span class="smm-check">${x.id===s.id?'✓':''}</span>
     </button>`).join('')}
    </div>`:''}
-   <label class="smm-field"><span>Enlace</span><input class="input" id="smmLink" placeholder="${ownService?'Pega el enlace de Compartir, foto o reel':'Pega el enlace o @usuario'}" value="${esc(state.link)}">${kraveRecentLinksHtml('smmLink')}</label>
+   <label class="smm-field"><span>Enlace · ${esc(NET_ES[s.network]||s.network)}</span><input class="input" id="smmLink" placeholder="${ownService?'Pega el enlace de Compartir, foto o reel':esc(linkHint(s))}" value="${esc(state.link)}"><small class="smm-custom-hint">${esc(linkHint(s))}. Si el link es de otra red, no se cobra.</small>${kraveRecentLinksHtml('smmLink')}</label>
    <div class="smm-row2">
    <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${effectiveMin(s)}" max="${s.max}" value="${qty}"></label>
    <label class="smm-field"><span>Cargo en coins</span><input class="input smm-charge" id="smmCharge" readonly value="${chargeText(s,qty)}"></label>
@@ -696,7 +699,7 @@ function render(){
    ${state.admin&&ownService?`<div class="smm-own-admin-note">Admin · servicio propio: 🪙 ${coinsFmt(OWN_IG_PRICE_COINS)} coins por comentario · máximo ${OWN_IG_MAX_COMMENTS} por pedido · cola exacta con ritmo humano.</div>`:state.admin?`<details class="smm-admin-details"><summary>Admin · precio y pagos</summary><div class="smm-adminline">
      ${s.providerCostPer1000USD!=null?`<small>Automático: 🪙 ${coinsFmt(s.autoPriceCoinsPer1000??Number(s.autoPricePer1000||0)*COINS_PER_MXN)} coins · Mínimo seguro: 🪙 ${coinsFmt(s.minSafeCoinsPer1000??Number(s.minSafePricePer1000||0)*COINS_PER_MXN)} coins</small>`:''}
      <div class="smm-admin"><input class="input" id="smmSale" type="number" step="0.01" min="0" placeholder="Tu precio premium en coins / 1,000" value="${s.salePricePer1000??''}"><button class="btn" id="smmSave">Guardar</button><button class="btn" id="smmAuto" type="button">Automático</button></div>
-     <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium · IG Seguidores 3,000 coins/1,000 · Me gusta 2,000 coins/1,000 · Vistas 100 coins/1,000 · demás IG proporcional premium'}</small>
+     <small class="smm-price-note">${s.priceSource==='manual'?'Precio manual tuyo':'Precio automático premium en todas las redes · Seguidores/Suscriptores 3,000 coins/1,000 · Me gusta 2,000 coins/1,000 · Vistas/Reproducciones 100 coins/1,000 · demás proporcional premium · margen mínimo 73.248%'}</small>
      <div class="smm-adminlinks"><button type="button" id="smmOrders">📦 Pedidos</button><button type="button" id="smmPayments">🧾 Pagos</button><button type="button" id="smmSync">Sincronizar</button></div>
    </div></details>`:''}
    <button type="button" class="btn primary smm-send${(!s.enabled||missingCoins>0)?' is-blocked':''}" id="smmOrder">${!s.enabled?'Precio a consultar':missingCoins>0?'Coins insuficientes · faltan '+coinsFmt(missingCoins):state.admin?'Enviar pedido ahora':'Pagar con coins y enviar'}</button>
@@ -905,7 +908,8 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
   if(!s.enabled){payError('Precio a consultar','Este servicio todavía no tiene precio, por eso no se puede pagar. Elige la opción recomendada.');return;}
   const effectiveLink=(customLinkEl?.value||link.value||state.link||'').trim();syncLinkFields(effectiveLink);
   const focusLink=()=>{const el=customLinkEl||link;el?.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>el?.focus(),350);};
-  if(!effectiveLink){payError('Falta el URL exacto','Pega el URL exacto de la foto o reel en el campo junto a los comentarios. No se descontó nada.');focusLink();return;}
+  if(!effectiveLink){payError('Falta el enlace',linkHint(s)+'. No se descontó nada.');focusLink();return;}
+  if(!validNetworkLink(s,effectiveLink)){payError('Enlace de otra red',`Ese enlace no es de ${NET_ES[s.network]||s.network}. ${linkHint(s)}. No se descontó nada.`);focusLink();return;}
   let commentLines=customComments?customCommentLines(customEl?.value??state.customComments):[];
   if(customComments&&(!commentLines.length||commentLines.length<s.min||commentLines.length>s.max)){payError('Comentarios personalizados',`Escribe un comentario por línea. Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} y máximo ${s.max.toLocaleString('es-MX')} comentarios; llevas ${commentLines.length.toLocaleString('es-MX')}. No se descontó nada.`);customEl?.focus();return;}
   if(customComments){ /* auto-únicos también aquí: nunca bloquea por repetidos */

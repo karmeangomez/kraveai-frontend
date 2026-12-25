@@ -55,7 +55,7 @@ async function provider(env, action, extra = {}) {
   if (data.error) { const msg=brandText(data.error); throw Object.assign(new Error(/api key|invalid key|unauthorized/i.test(msg)?'KraveAI no pudo completar la acción. Inténtalo de nuevo.':msg), { status: 502 }); }
   return data;
 }
-const NETWORKS = [['instagram',/\binstagram\b|\big\b/],['tiktok',/\btiktok\b|\btk\b/],['youtube',/\byoutube\b|\byt\b/],['threads',/\bthreads\b/],['x',/\btwitter\b|\(x\)|\bx -/],['facebook',/\bfacebook\b|\bfb\b/],['linkedin',/\blinkedin\b/],['spotify',/\bspotify\b/],['telegram',/\btelegram\b|\btg\b/],['kick',/\bkick\b/]];
+const NETWORKS = [['instagram',/\binstagram\b|\big\b/],['tiktok',/\btiktok\b|\btk\b/],['youtube',/\byoutube\b|\byt\b/],['threads',/\bthreads\b/],['x',/\btwitter\b|\(x\)|\bx -/],['facebook',/\bfacebook\b|\bfb\b/],['linkedin',/\blinkedin\b/],['spotify',/\bspotify\b/],['telegram',/\btelegram\b|\btg\b/],['kick',/\bkick\b/],['twitch',/\btwitch\b/],['snapchat',/snapchat/],['reddit',/reddit/],['discord',/discord/],['whatsapp',/whatsapp/],['kwai',/kwai/],['soundcloud',/soundcloud/],['bluesky',/bluesky|blue ?sky/],['deezer',/deezer/],['audiomack',/audiomack/],['dribbble',/dribbble/],['vk',/\bvk(\.com)?\b/],['shopee',/shopee/],['google',/google/]];
 const TYPES = [['live',/live|stream|concurrent|espectadores/],['followers',/follower|seguidor|subscriber|suscriptor|member|miembro/],['likes',/like|reaction|reaccion/],['comments',/comment|comentario|reply|respuesta/],['shares',/share|compart|repost|forward/],['saves',/save|guardado|playlist/],['views',/view|vista|impression|play|stream|oyente|listener/]];
 function classify(s, h) {
   h = h ?? norm(`${s.category} ${s.name}`);
@@ -63,6 +63,20 @@ function classify(s, h) {
 }
 /* Comentarios personalizados Instagram: el campo comments lleva UN
    comentario por línea y el número de líneas ES la cantidad. */
+/* Misma lógica IG adaptada por red: el link debe pertenecer a la red
+   elegida (o @usuario en seguidores/perfil). Nada se cobra si no coincide. */
+const NETWORK_DOMAINS={instagram:['instagram.com'],tiktok:['tiktok.com'],youtube:['youtube.com','youtu.be','music.youtube.com'],facebook:['facebook.com','fb.watch'],x:['x.com','twitter.com'],threads:['threads.net','threads.com'],telegram:['t.me','telegram.me','telegram.org'],spotify:['open.spotify.com','spotify.com','spotify.link'],linkedin:['linkedin.com'],kick:['kick.com'],twitch:['twitch.tv'],snapchat:['snapchat.com'],reddit:['reddit.com','redd.it'],discord:['discord.gg','discord.com'],whatsapp:['whatsapp.com','wa.me'],kwai:['kwai.com','kw.ai'],soundcloud:['soundcloud.com'],bluesky:['bsky.app'],deezer:['deezer.com'],audiomack:['audiomack.com'],dribbble:['dribbble.com'],vk:['vk.com'],shopee:['shopee.'],google:['google.','maps.app.goo.gl','goo.gl']};
+const NETWORK_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',twitch:'Twitch',snapchat:'Snapchat',reddit:'Reddit',discord:'Discord',whatsapp:'WhatsApp',kwai:'Kwai',soundcloud:'SoundCloud',bluesky:'Bluesky',deezer:'Deezer',audiomack:'Audiomack',dribbble:'Dribbble',vk:'VK',shopee:'Shopee',google:'Google',other:'la red elegida'};
+function validateNetworkLink(svc,raw){
+ const link=String(raw||'').trim();
+ if(/^@[A-Za-z0-9._-]{2,50}$/.test(link)&&svc.type==='followers')return{url:link};
+ let u;try{u=new URL(/^https?:\/\//i.test(link)?link:'https://'+link);}catch{throw Object.assign(new Error('Enlace inválido. Pega el link completo de '+ (NETWORK_ES[svc.network]||'la red elegida')+'. No se descontó nada.'),{status:400});}
+ if(!['http:','https:'].includes(u.protocol))throw Object.assign(new Error('Enlace inválido. No se descontó nada.'),{status:400});
+ const domains=NETWORK_DOMAINS[svc.network];
+ if(domains){const host=u.hostname.toLowerCase();const ok=domains.some(d=>d.endsWith('.')?host.includes('.'+d)||host.startsWith(d):host===d||host.endsWith('.'+d));
+  if(!ok)throw Object.assign(new Error('Ese enlace no es de '+(NETWORK_ES[svc.network]||svc.network)+'. Pega el link correcto de esa red. No se descontó nada.'),{status:400});}
+ return{url:u.toString()};
+}
 function isCustomComments(s){return !!s&&s.network==='instagram'&&s.type==='comments'&&/custom|personaliz/i.test(String(s.providerType||s.rawType||'')+' '+String(s.name||'')+' '+String(s.category||''));}
 function parseCustomComments(s,input){
   if(!isCustomComments(s))return null;
@@ -103,22 +117,22 @@ function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-
    venta $300 MXN/1,000 contra costo aprox. $80.256 MXN/1,000
    (US$4.224 x $19 seguro) = 73.248% de ganancia bruta. Cada servicio
    se adapta proporcional a su costo: costo mayor = más coins. Es un
-   MÍNIMO de 73.248% en todo; Instagram conserva los precios fijos de
+   MÍNIMO de 73.248% en todo; Todas las redes usan los precios fijos de
    Karmean (seguidores 3,000, likes 2,000 y vistas 100 coins/1,000),
    que ganan más, y solo suben si un servicio caro rompería el mínimo. */
 const COINS_PER_MXN=10;
 const COIN_SCALE_VERSION=2; /* v1: 1 coin=$1 MXN · v2: $1 MXN=10 coins */
 const mxnToCoins=v=>Math.round(Number(v||0)*COINS_PER_MXN*100)/100;
 const coinsToMXN=v=>Math.round(Number(v||0)/COINS_PER_MXN*100)/100;
-const IG_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500};
+const NETWORK_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500};
 const IG_ANCHOR_RATE_USD=4.224;
 const IG_TARGET_MULTIPLIER=300/(IG_ANCHOR_RATE_USD*19); /* 3.738038... = 73.248% ganancia */
-const IG_FIXED_PRICE_MXN={followers:300,likes:200,views:10}; /* 3,000 / 2,000 / 100 coins por 1,000 */
+const NETWORK_FIXED_PRICE_MXN={followers:300,likes:200,views:10}; /* 3,000 / 2,000 / 100 coins por 1,000 */
 const IG_LIKES_MIN_CHARGE_COINS=10000;
 function enrichStats(services){
  const groups=new Map();
  for(const s of services){
-  if(s.network==='instagram')s.min=Math.max(Number(s.min||1),IG_MINIMUMS[s.type]||500);
+  {const nm=NETWORK_MINIMUMS[s.type]||500;if(s.network==='instagram'||Number(s.max||0)>=nm)s.min=Math.max(Number(s.min||1),nm);}
   const h=statText(s),sp=parseSpeed(s,h),st=parseStart(s,h);
   s._search=norm(`${s.id} ${s.category} ${s.name}`);
   s._stats={speedMin:sp?.min||null,speedMax:sp?.max||null,speedLabel:sp?`${fmtSpeed(sp.min)}${sp.max!==sp.min?'–'+fmtSpeed(sp.max):''}/día`:'Velocidad no indicada',startHours:st?.hours??null,startLabel:st?.label||'Inicio según panel',lifetime:/lifetime|de por vida|life time/.test(h),nonDrop:/non ?drop|no drop|0% drop|%0 drop|sin caida/.test(h),real:/100% real|real users|usuarios reales/.test(h),bestClaim:/\bbest\b|top pick|recomendado/.test(h)};
@@ -153,12 +167,12 @@ function enrichStats(services){
 /* Precios KraveAI: mínimo 73.248% de ganancia en TODO el sistema.
    Precio seguro de cada servicio = costo USD x dólar seguro x
    multiplicador IG (3.738038...), redondeado HACIA ARRIBA al coin
-   entero. Instagram seguidores/likes/vistas usan además el precio
+   entero. Seguidores/suscriptores, likes y vistas/reproducciones de cada red usan además el precio
    fijo de Karmean ($300/$200/$10 MXN por 1,000 = 3,000/2,000/100
    coins); el precio final es el MAYOR entre fijo y seguro, así un
    servicio caro nunca baja del 73.248% ni se vende a pérdida.
-   Likes IG: cargo mínimo 10,000 coins por post. Admin puede editar,
-   pero el precio efectivo nunca baja del seguro ni del fijo IG. */
+   Likes: mínimo 5,000 por publicación, cargo proporcional. Admin puede editar,
+   pero el precio efectivo nunca baja del seguro ni del fijo por tipo. */
 const PRICING_DEFAULT={anchorMXN:300,catalogBaseMXN:300,pricingVersion:4,fxMXN:19,minMargin:IG_TARGET_MULTIPLIER,floors:{followers:0,likes:0,views:0,comments:0,shares:0,saves:0,live:0,other:0}};
 function mergePricing(saved){const c={...PRICING_DEFAULT,...(saved||{}),floors:{...PRICING_DEFAULT.floors}};
  /* Migración 2026-12-20 a ganancia IG en todo el sistema: la config
@@ -176,8 +190,8 @@ function autoPriceFor(s,cfg,anchorRate,anchorScore){
  const targetMultiplier=Math.max(cfg.minMargin,cfg.anchorMXN/anchorCostMXN,IG_TARGET_MULTIPLIER);
  const safe=rate*cfg.fxMXN*targetMultiplier; /* piso 73.248%: costo mayor = más coins */
  const safePrice=rate>0?Math.ceil(safe*COINS_PER_MXN-1e-9)/COINS_PER_MXN:0;
- const fixedMXN=s.network==='instagram'?(IG_FIXED_PRICE_MXN[s.type]||0):0;
- const price=rate>0?Math.max(safePrice,fixedMXN):0; /* fijo IG, salvo que el piso 73% exija más */
+ const fixedMXN=NETWORK_FIXED_PRICE_MXN[s.type]||0;
+ const price=rate>0?Math.max(safePrice,fixedMXN):0; /* fijo por tipo, salvo que el piso 73% exija más */
  return{price,minSafe:Math.ceil(safe*100)/100,targetMultiplier};
 }
 function applyPricing(services,cfg){
@@ -196,10 +210,10 @@ function applyPricing(services,cfg){
 }
 function minChargeFor(s){return 0;}
 function orderAmountMXN(s,pricePer1000,quantity){return Math.round(Math.max(coinsToMXN(minChargeFor(s)),Number(pricePer1000||0)*Number(quantity||0)/1000)*100)/100;}
-function defaultQuantityFor(s){if(s.network==='instagram'&&s.type==='likes')return Math.min(Math.max(Number(s.min||1),5000),Number(s.max)||Math.max(Number(s.min||1),5000));return s.min;}
+function defaultQuantityFor(s){if(s.type==='likes')return Math.min(Math.max(Number(s.min||1),5000),Number(s.max)||Math.max(Number(s.min||1),5000));return s.min;}
 function effectivePrice(s,p){
  const sale=p[String(s.id)];
- if(sale&&Number(sale.price)>0){const fixedFloor=s.network==='instagram'&&IG_FIXED_PRICE_MXN[s.type]?s._autoPrice||0:0;return{price:Math.max(Number(sale.price),s._minSafePrice||0,fixedFloor),enabled:!!sale.enabled,source:'manual'};}
+ if(sale&&Number(sale.price)>0){const fixedFloor=NETWORK_FIXED_PRICE_MXN[s.type]?s._autoPrice||0:0;return{price:Math.max(Number(sale.price),s._minSafePrice||0,fixedFloor),enabled:!!sale.enabled,source:'manual'};}
  return{price:s._autoPrice||null,enabled:!!s._autoPrice,source:'auto'};
 }
 function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
@@ -368,7 +382,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
   services = services.slice(startInPage, startInPage + limit);
   if (hasManual) for (const svc of services) {
     const sale = p[String(svc.id)];
-    if (sale && Number(sale.price) > 0) { const fixedFloor=svc.network==='instagram'&&IG_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0; svc.salePricePer1000 = Math.max(mxnToCoins(sale.price),fixedFloor); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; }
+    if (sale && Number(sale.price) > 0) { const fixedFloor=NETWORK_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0; svc.salePricePer1000 = Math.max(mxnToCoins(sale.price),fixedFloor); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; }
   }
   if (admin) {
     let chunk = env.KRAVE_SMM ? await env.KRAVE_SMM.get('catalog-private:' + pageIndex, 'json').catch(()=>null) : null;
@@ -386,7 +400,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
       svc.marginRatio = costMXN > 0 ? Math.round((sale / costMXN) * 100) / 100 : 0;
     }
   }
-  for (const svc of services) { svc.name = brandText(svc.name); svc.category = brandText(svc.category); if(svc.network==='instagram'){svc.min=Math.max(Number(svc.min||1),IG_MINIMUMS[svc.type]||500);svc.minChargeCoins=null;svc.defaultQuantity=defaultQuantityFor(svc);svc.enabled=svc.enabled&&svc.min<=svc.max;} }
+  for (const svc of services) { svc.name = brandText(svc.name); svc.category = brandText(svc.category); {const nm=NETWORK_MINIMUMS[svc.type]||500;if(svc.network==='instagram'||Number(svc.max||0)>=nm)svc.min=Math.max(Number(svc.min||1),nm);} svc.minChargeCoins=null; svc.defaultQuantity=defaultQuantityFor(svc); svc.enabled=svc.enabled&&svc.min<=svc.max; const fixedCoins=(NETWORK_FIXED_PRICE_MXN[svc.type]||0)*COINS_PER_MXN; if(fixedCoins&&svc.salePricePer1000!=null)svc.salePricePer1000=Math.max(Number(svc.salePricePer1000)||0,fixedCoins); }
   return json(env, req, 200, { total: body.total, totalCatalog: body.totalCatalog, ...(offset===0?{pricing:body.pricing,categories:[...new Set((body.categories||meta.categories||[]).map(brandText))].sort()}:{}), syncedAt: body.syncedAt, services:services.map(sv=>slimService(sv,admin)) });
 }
 
@@ -420,7 +434,7 @@ async function updatesSeedFromSnapshot(env){
    if(!r||!r.ok)return null;
    const body=await r.json().catch(()=>null);
    if(!body||!Array.isArray(body.services))return null;
-   for(const svc of body.services){let coins=svc.enabled?svc.salePricePer1000:null;const sale=manual&&manual[String(svc.id)];if(sale&&Number(sale.price)>0){const floor=svc.network==='instagram'&&IG_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0;coins=sale.enabled?Math.max(mxnToCoins(sale.price),floor):null;}services[String(svc.id)]=updateRow(svc,coins);}
+   for(const svc of body.services){let coins=svc.enabled?svc.salePricePer1000:null;const sale=manual&&manual[String(svc.id)];if(sale&&Number(sale.price)>0){const floor=NETWORK_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0;coins=sale.enabled?Math.max(mxnToCoins(sale.price),floor):null;}services[String(svc.id)]=updateRow(svc,coins);}
   }
   if(Object.keys(services).length<100)return null;
   return{checkedAt:null,baselineAt:meta.generatedAt||meta.version||null,total:Object.keys(services).length,services,events:[]};
@@ -1298,7 +1312,7 @@ async function rescueCandidates(env,o){
  for(const s of prep.services){
   if(s.network!==o.network||s.type!==o.type||s.id===Number(o.service))continue;
   if(s.min>qty||(s.max&&qty>s.max)||!(s._rate>0))continue;
-  if(o.type==='comments'&&!isCustomComments(s))continue;
+  if(o.type==='comments'&&o.network==='instagram'&&o.commentsText&&!isCustomComments(s))continue;
   const speed=Number(s._stats?.speedMax||0);
   const startHours=s._stats?.startHours==null?null:Number(s._stats.startHours);
   const panelMins=Number(avgMins[s.id]||avgMins[String(s.id)]||0)||null;
@@ -1323,7 +1337,7 @@ async function rescueCandidates(env,o){
 }
 async function rescueComments(env,o){
  if(o.commentsText)return String(o.commentsText);
- if(o.type!=='comments')return null;
+ if(o.type!=='comments'||o.network!=='instagram')return null; /* comentarios genéricos de otra red no necesitan texto inventado */
  const analyzed=await analyzeIgLink(env,o.link);
  if(!analyzed.read)return null;
  const comments=naturalComments(analyzed.name||'',analyzed.context||'',Number(o.quantity),analyzed.details||[],Date.now(),analyzed.username||'',analyzed.gender||'',[],analyzed.caption||'');
@@ -1372,7 +1386,7 @@ async function maybeRescueOrder(env,o,now,ageMs,delivered,status){
    o.rescueCheckedAt=new Date(now).toISOString();
    const fresh=await rescueCandidates(env,o).catch(()=>[]);
    const freshComments=o.type==='comments'?await rescueComments(env,o).catch(()=>null):null;
-   if(fresh.length&&(o.type!=='comments'||freshComments))o.rescuePlan={v:2,candidates:fresh,comments:freshComments,preparedAt:new Date(now).toISOString()};
+   if(fresh.length&&(o.type!=='comments'||o.network!=='instagram'||freshComments))o.rescuePlan={v:2,candidates:fresh,comments:freshComments,preparedAt:new Date(now).toISOString()};
   }
   const rescue=upsertIncident(o,'rescue',`Speed no funcionó y el pedido lleva ${Math.round(ageMs/60000)} minutos sin entregar nada. KraveAI está cancelando el servicio lento para reenviar la misma cantidad al mismo link desde el servicio de menos minutos, sin cobrar coins otra vez.`,'Cancelando el servicio lento para reenviar rápido automáticamente');
   if(now-(Date.parse(o.rescueRequestedAt||0)||0)>10*60000&&!rescue.ticketId)rescue.actionLabel='Ticket de cancelación en cola automática · al cancelarse se reenvía rápido solo';
@@ -1407,7 +1421,7 @@ async function maybeRescueOrder(env,o,now,ageMs,delivered,status){
  o.rescueCheckedAt=new Date(now).toISOString();
  const candidates=await rescueCandidates(env,o).catch(()=>[]);
  const comments=await rescueComments(env,o).catch(()=>null);
- if(!candidates.length||(o.type==='comments'&&!comments)){
+ if(!candidates.length||(o.type==='comments'&&o.network==='instagram'&&o.commentsText&&!comments)){
   await notifyKrave(env,['admin'],'rescue_blocked','⚠️ Pedido tardado sin reemplazo seguro',`Pedido ${o.providerOrder} de @${o.username||''} sigue sin llegar y no hay servicio rápido seguro para reenviar sin perder dinero${o.type==='comments'?' o no se pudo regenerar comentarios desde el link':''}. Sigue en Speed automático.`,'rescue-blocked:'+o.id+':'+new Date(now).toISOString().slice(0,10));
   return;
  }
@@ -4001,7 +4015,7 @@ export default {
         const prep=await preparedCatalog(env),svc=prep.byId.get(Number(input.service));if(!svc)return json(env,req,400,{error:'Servicio no existe'});
         const sale=effectivePrice(svc,prep.prices);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});if(sale.price<svc._minSafePrice)return json(env,req,409,{error:'Precio bajo costo seguro: no se cobra para no perder'}); // cargo = precio premium, jamás costo API
         let customLines;try{customLines=parseCustomComments(svc,input);}catch(e){return json(env,req,e.status||400,{error:e.message});}const quantity=customLines?customLines.length:Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
-        let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
+        let u;try{u=new URL(validateNetworkLink(svc,link).url);}catch(e){return json(env,req,e.status||400,{error:e.message});}
         const cfg=await paymentConfig(env);const bankConfigured=!!(cfg.clabe||cfg.account);
         let code=payCode();while(await getPayment(env,code))code=payCode();
         const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{comments:customLines.join('\n'),customComments:customLines.length}:{}) ,amountMXN:orderAmountMXN(svc,sale.price,quantity),amountCoins:mxnToCoins(orderAmountMXN(svc,sale.price,quantity)),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
@@ -4260,8 +4274,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         let customLines; try { customLines = parseCustomComments(svc, input); } catch(e) { return json(env, req, e.status || 400, { error:e.message }); }
         const quantity = customLines ? customLines.length : Number(input.quantity), link = String(input.link||'').trim();
         if (!Number.isInteger(quantity) || quantity < svc.min || (svc.max && quantity > svc.max)) return json(env, req, 400, { error:`Cantidad debe estar entre ${svc.min} y ${svc.max}` });
-        let u; try { u = new URL(link.startsWith('http') ? link : `https://${link}`); } catch { return json(env, req, 400, { error:'Enlace inválido' }); }
-        if (!['http:','https:'].includes(u.protocol)) return json(env, req, 400, { error:'Enlace inválido' });
+        let u; try { u = new URL(validateNetworkLink(svc,link).url); } catch(e) { return json(env, req, e.status||400, { error:e.message }); }
         const extra = { service:String(svc.id), link:u.toString(), quantity:String(quantity) };
         if (customLines) extra.comments = customLines.join('\n');
         if (input.runs && svc.dripfeed) { extra.runs=String(Math.max(1,Number(input.runs))); extra.interval=String(Math.max(1,Number(input.interval||60))); }
