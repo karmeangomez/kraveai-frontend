@@ -1741,6 +1741,26 @@ async function verifyVisibleObjects(env,bytes,found){
  }
  return found;
 }
+
+/* Consenso de visión: una sola mirada a veces cambia la ropa/color.
+   Se miran 2 veces; si no coinciden en género o detalles, una tercera.
+   Solo sobreviven género y detalles repetidos por mayoría. */
+async function consensusVision(env,bytes){
+ const first=await Promise.all([visionDescribe(env,bytes),visionDescribe(env,bytes)]);
+ let texts=first.filter(Boolean);
+ if(!texts.length)return{vision:'',found:{details:[],labels:[],gender:''},verified:false,looks:0};
+ let parsed=texts.map(x=>commentDetailsFrom(x));
+ const common=(a,b)=>a.filter(x=>b.includes(x));
+ const agree=parsed.length>1&&parsed[0].gender&&parsed[0].gender===parsed[1].gender&&common(parsed[0].details,parsed[1].details).length>0;
+ if(!agree){const third=await visionDescribe(env,bytes);if(third){texts.push(third);parsed.push(commentDetailsFrom(third));}}
+ const need=texts.length>1?2:1;
+ const countBy=key=>{const m=new Map();for(const x of parsed)for(const v of new Set(x[key]))m.set(v,(m.get(v)||0)+1);return[...m].filter(([,n])=>n>=need).map(([v])=>v);};
+ const genders=parsed.map(x=>x.gender).filter(Boolean);
+ const gender=genders.find(g=>genders.filter(x=>x===g).length>=need)||'';
+ let found={details:countBy('details').slice(0,8),labels:countBy('labels').slice(0,6),gender};
+ found=await verifyVisibleObjects(env,bytes,found);
+ return{vision:texts.join(' | '),found,verified:!!gender||found.details.length>0,looks:texts.length};
+}
 async function analyzeIgLink(env,link){
  let name='',username='',context='',caption='',image='',alt='',location='';
  const raw=String(link||'').trim();const empty={read:false,name,username,context,details:[],caption,image,alt,location,detected:'',source:'',reason:'link',gender:''};
@@ -1781,8 +1801,9 @@ async function analyzeIgLink(env,link){
   try{const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),9000);
    const ir=await fetch(image,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'image/avif,image/webp,image/jpeg,image/png,*/*','referer':'https://www.instagram.com/'}});clearTimeout(t);
    const bytes=new Uint8Array(await ir.arrayBuffer());imageBytes=bytes.length;
-   const vision=ir.ok&&bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
-   if(vision){visionText=vision;let vf=commentDetailsFrom(vision);vf=await verifyVisibleObjects(env,bytes,vf);visionVerified=!!vf.gender||vf.details.length>0;
+   const consensus=ir.ok&&bytes.length&&bytes.length<4000000?await consensusVision(env,bytes):null;
+   const vision=consensus?.vision||'';
+   if(vision){visionText=vision;let vf=consensus.found;visionVerified=consensus.verified;
     if(vf.gender)gender=vf.gender;
     /* La visión de la foto manda: reemplaza cualquier detalle previo. */
     found=vf;context=vf.labels.join(' · ');alt=vision;source='visión de la imagen';}
@@ -1798,9 +1819,9 @@ async function analyzeUploadedPhoto(env,dataUrl){
  if(!m||m[2].length>2400000)return{read:false,reason:'foto_invalida',details:[],context:'',detected:'',source:'',ai:!!(env&&env.AI)};
  if(!env||!env.AI)return{read:false,reason:'sin_vision',details:[],context:'',detected:'',source:'',ai:false};
  const bin=atob(m[2]);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
- const vision=await visionDescribe(env,bytes);
+ const consensus=await consensusVision(env,bytes);const vision=consensus.vision;
  if(!vision)return{read:false,reason:'vision_fallo',details:[],context:'',detected:'',source:'',ai:true};
- let found=commentDetailsFrom(vision);found=await verifyVisibleObjects(env,bytes,found);
+ let found=consensus.found;
  if(!found.gender&&!found.details.length)return{read:false,visionVerified:false,visionText:vision.slice(0,280),reason:'vision_no_confirmada',details:[],context:'',detected:'',source:'',ai:true};
  return{read:true,visionVerified:true,visionText:vision.slice(0,280),imageBytes:bytes.length,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',gender:found.gender||'',detected:[found.gender==='hombre'?'👨 hombre':found.gender==='mujer'?'👩 mujer':'',found.labels.join(' · ')].filter(Boolean).join(' · '),source:'visión de la foto subida',reason:'',ai:true};
 }
