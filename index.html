@@ -142,6 +142,17 @@
   .view{display:none;opacity:0;transform:scale(.98);transition:opacity .4s ease,transform .4s ease}
   .view.active{display:block;opacity:1;transform:scale(1);animation:holographic-enter .4s ease-out}
   @keyframes holographic-enter{0%{filter:blur(2px);opacity:0}100%{filter:blur(0);opacity:1}}
+  /* v236: deslizar izquierda/derecha cambia de página (Inicio/Pedidos/Mis coins/Clientes/Perfil) */
+  main.wrap{overflow-x:clip}
+  .view.krave-swipe-drag{transition:none!important;animation:none!important;will-change:transform,opacity}
+  .view.krave-slide-from-right{animation:krave-slide-from-right .30s cubic-bezier(.22,.8,.28,1) both!important}
+  .view.krave-slide-from-left{animation:krave-slide-from-left .30s cubic-bezier(.22,.8,.28,1) both!important}
+  @keyframes krave-slide-from-right{from{transform:translateX(46px);opacity:.25}to{transform:translateX(0);opacity:1}}
+  @keyframes krave-slide-from-left{from{transform:translateX(-46px);opacity:.25}to{transform:translateX(0);opacity:1}}
+  #profileSheet .krave-profile-sheet{transition:transform .28s cubic-bezier(.22,.8,.28,1),opacity .28s ease;will-change:transform,opacity}
+  #profileSheet .krave-profile-sheet.krave-swipe-drag{transition:none!important}
+  #profileSheet .krave-profile-sheet.krave-slide-from-right{animation:krave-slide-from-right .30s cubic-bezier(.22,.8,.28,1) both}
+  @media (prefers-reduced-motion:reduce){.view.krave-slide-from-right,.view.krave-slide-from-left,#profileSheet .krave-profile-sheet.krave-slide-from-right{animation:none!important}}
 
   .back{margin:6px 0 16px;display:inline-flex;gap:8px;align-items:center;color:var(--muted);cursor:pointer}
   .svc-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
@@ -218,8 +229,8 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261225-rentable-v235">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261225-rentable-v235">
+<link rel="stylesheet" href="/smm-catalog.css?v=20261225-deslizar-v236">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261225-deslizar-v236">
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
@@ -584,6 +595,7 @@ const views={home:document.getElementById('view-home'),orders:document.getElemen
 let kraveViewStack=['home'],kraveGoingBack=false;
 let navLiquidTimer=0;
 let kraveNavKey='home';
+let kraveSwipeDirection=0;
 function kraveSetNav(key){
   kraveNavKey=key;
   document.querySelectorAll('.nav .item').forEach(i=>i.classList.toggle('active',i.getAttribute('data-go')===key));
@@ -611,7 +623,7 @@ function showView(key){
   if(!kraveGoingBack&&kraveViewStack[kraveViewStack.length-1]!==key)kraveViewStack.push(key);
   if(key==='accounts'&&!sessionStorage.getItem('krave_admin'))key='home';
   if(key==='clients'&&!sessionStorage.getItem('krave_admin')&&sessionStorage.getItem('krave_vip')!=='1')key='home';
-  Object.entries(views).forEach(([k,v])=>{if(k===key){v.style.display='block';v.offsetHeight;v.classList.add('active')}else{v.classList.remove('active');v.style.display='none'}});
+  Object.entries(views).forEach(([k,v])=>{if(k===key){v.style.display='block';v.offsetHeight;v.classList.add('active');if(kraveSwipeDirection){const cls=kraveSwipeDirection>0?'krave-slide-from-right':'krave-slide-from-left';v.classList.remove('krave-slide-from-right','krave-slide-from-left');void v.offsetWidth;v.classList.add(cls);setTimeout(()=>v.classList.remove(cls),340);kraveSwipeDirection=0;}}else{v.classList.remove('active','krave-slide-from-right','krave-slide-from-left');v.style.display='none'}});
   /* network (servicio/coins) conserva la selección que la abrió;
      las demás vistas seleccionan su propio botón (Clientes incluido). */
   if(key!=='network')kraveSetNav(key);else moveNavLiquid();
@@ -620,9 +632,12 @@ function showView(key){
 }
 document.querySelectorAll('.nav .item').forEach(el=>el.addEventListener('click',()=>{
   const key=el.getAttribute('data-go');
+  const pages=[...document.querySelectorAll('.nav .item:not([hidden])')].map(i=>i.getAttribute('data-go'));
+  const from=pages.indexOf(kraveNavKey),to=pages.indexOf(key);
+  kraveSwipeDirection=(from>=0&&to>=0&&to!==from)?(to>from?1:-1):0;
   kraveSetNav(key);
   if(key==='coins'){if(window.kraveKravionLoadingNavigation)window.kraveKravionLoadingNavigation();if(window.openWallet)window.openWallet();return;}
-  if(key==='profile'){if(window.kraveKravionLoadingNavigation)window.kraveKravionLoadingNavigation();if(window.kraveOpenProfile)window.kraveOpenProfile();return;}
+  if(key==='profile'){if(window.kraveKravionLoadingNavigation)window.kraveKravionLoadingNavigation();if(window.kraveOpenProfile)window.kraveOpenProfile();const ps=document.querySelector('#profileSheet .krave-profile-sheet');if(ps&&kraveSwipeDirection>0){ps.classList.remove('krave-slide-from-right');void ps.offsetWidth;ps.classList.add('krave-slide-from-right');setTimeout(()=>ps.classList.remove('krave-slide-from-right'),340);}kraveSwipeDirection=0;return;}
   showView(key);
 }));
 showView('home');
@@ -630,14 +645,144 @@ showView('home');
  if(window.ResizeObserver){const ro=new ResizeObserver(fix);ro.observe(nav);nav.querySelectorAll('.item').forEach(i=>ro.observe(i));}
  new MutationObserver(fix).observe(nav,{attributes:true,attributeFilter:['hidden','class'],subtree:true});
  addEventListener('resize',fix);addEventListener('orientationchange',()=>setTimeout(fix,120));setTimeout(fix,350);})();
-/* Deslizar desde borde izquierdo hacia derecha = volver */
-(()=>{let sx=0,sy=0,tracking=false;
- addEventListener('touchstart',e=>{const t=e.touches[0];tracking=t.clientX<28||scrollY<=0;sx=t.clientX;sy=t.clientY},{passive:true});
- addEventListener('touchend',e=>{if(!tracking)return;tracking=false;const t=e.changedTouches[0],dx=t.clientX-sx,dy=Math.abs(t.clientY-sy);
-  const dy2=t.clientY-sy; if(sy<120&&scrollY<=0&&dy2>90&&Math.abs(dx)<60){location.reload();return;} if(dx>70&&dy<60&&kraveViewStack.length>1){kraveViewStack.pop();kraveGoingBack=true;showView(kraveViewStack[kraveViewStack.length-1]||'home');kraveGoingBack=false;}
- },{passive:true});
+/* v236: deslizar atrás/adelante cambia de página en el orden visible del menú
+   (Inicio · Pedidos · Mis coins · Clientes · Perfil / Cuentas Admin).
+   Izquierda = siguiente, derecha = anterior. No roba scroll vertical ni gestos
+   de sliders, inputs, chat/soporte, modales u hojas (excepto Perfil). */
+(()=>{
+  const BLOCK='input,textarea,select,[contenteditable="true"],[contenteditable=""],.nav,header,.topbar,#kravionSheet,#kravionBtn,.ab-sheet,.modal,.sheet-backdrop:not(#profileSheet),[data-no-swipe]';
+  let st=null,suppressClickUntil=0;
+  const pages=()=>[...document.querySelectorAll('.nav .item:not([hidden])')].map(i=>i.getAttribute('data-go'));
+  const profileOpen=()=>{const p=document.getElementById('profileSheet');return !!(p&&p.classList.contains('open'));};
+  const anyOverlay=()=>!!document.querySelector('.modal.show,#kravionSheet.open,.ab-sheet.open,.sheet-backdrop.open:not(#profileSheet)');
+  const currentKey=()=>{
+    if(profileOpen())return 'profile';
+    if(kraveNavKey==='profile'){
+      const a=activeViewEl();
+      const derived=a?a.id.replace('view-',''):'home';
+      return derived==='network'?'coins':derived;
+    }
+    return kraveNavKey;
+  };
+  function activeViewEl(){return document.querySelector('.view.active');}
+  function dragEl(){
+    if(profileOpen())return document.querySelector('#profileSheet .krave-profile-sheet');
+    return activeViewEl();
+  }
+  function canSwipe(target){
+    if(document.body.classList.contains('locked')||anyOverlay())return false;
+    if(!target||!target.closest)return false;
+    if(target.closest(BLOCK))return false;
+    /* sliders / carruseles / cualquier contenedor que ya se desplaza en horizontal */
+    for(let el=target;el&&el!==document.body;el=el.parentElement){
+      if(el.scrollWidth>el.clientWidth+8){
+        const ox=getComputedStyle(el).overflowX;
+        if(ox==='auto'||ox==='scroll')return false;
+      }
+    }
+    const list=pages(),cur=currentKey();
+    if(profileOpen())return list.includes('profile');
+    const active=activeViewEl();if(!active)return false;
+    const expected=cur==='coins'?'network':cur;
+    if(list.includes(cur)&&active.id==='view-'+expected)return true;
+    /* subvista (servicio de una red, pagos): deslizar a la derecha vuelve atrás */
+    return active.id==='view-network'&&kraveViewStack.length>1;
+  }
+  function clearDrag(el){
+    if(!el)return;
+    el.classList.remove('krave-swipe-drag');
+    el.style.transform='';el.style.opacity='';
+  }
+  function goTo(key,dir){
+    kraveSwipeDirection=dir;
+    if(profileOpen()&&key!=='profile'){
+      const sheet=document.getElementById('profileSheet');
+      if(sheet)sheet.classList.remove('open');
+      document.body.style.overflow='';
+    }
+    kraveSetNav(key);
+    if(key==='coins'){if(window.openWallet)window.openWallet();return;}
+    if(key==='orders'){if(window.openOrders)window.openOrders(true);else showView('orders');return;}
+    if(key==='profile'){
+      if(window.kraveOpenProfile)window.kraveOpenProfile();
+      const ps=document.querySelector('#profileSheet .krave-profile-sheet');
+      if(ps&&dir>0){ps.classList.remove('krave-slide-from-right');void ps.offsetWidth;ps.classList.add('krave-slide-from-right');setTimeout(()=>ps.classList.remove('krave-slide-from-right'),340);}
+      kraveSwipeDirection=0;return;
+    }
+    showView(key);
+  }
+  addEventListener('touchstart',e=>{
+    if(e.touches.length!==1){st=null;return;}
+    const t=e.touches[0];
+    if(!canSwipe(e.target)){st=null;return;}
+    const list=pages(),cur=currentKey(),active=activeViewEl();
+    const isPage=profileOpen()||(list.includes(cur)&&active&&active.id==='view-'+(cur==='coins'?'network':cur));
+    st={x:t.clientX,y:t.clientY,dx:0,dy:0,locked:false,dead:false,el:dragEl(),t:Date.now(),mode:isPage?'page':'back'};
+  },{passive:true});
+  addEventListener('touchmove',e=>{
+    if(!st||e.touches.length!==1)return;
+    const t=e.touches[0];
+    st.dx=t.clientX-st.x;st.dy=t.clientY-st.y;
+    if(st.dead)return;
+    if(!st.locked){
+      if(Math.abs(st.dx)<12&&Math.abs(st.dy)<12)return;
+      /* vertical manda: es scroll, no cambiar de página */
+      if(Math.abs(st.dy)>=Math.abs(st.dx)*0.9){st.dead=true;clearDrag(st.el);return;}
+      st.locked=true;
+      if(st.el)st.el.classList.add('krave-swipe-drag');
+    }
+    if(e.cancelable)e.preventDefault();
+    const list=pages(),cur=currentKey(),i=list.indexOf(cur);
+    let dx=st.dx;
+    /* resistencia en la primera/última página; en subvista solo hacia atrás */
+    if(st.mode==='back')dx=dx>0?dx:dx*0.15;
+    else if((dx>0&&i<=0)||(dx<0&&i>=list.length-1))dx*=0.28;
+    if(st.el){
+      st.el.style.transform='translateX('+dx+'px)';
+      st.el.style.opacity=String(Math.max(.55,1-Math.abs(dx)/420));
+    }
+  },{passive:false});
+  function finish(cancelled){
+    if(!st)return;
+    const s=st;st=null;
+    const el=s.el;
+    if(!cancelled&&!s.locked&&s.y<120&&scrollY<=0&&s.dy>90&&Math.abs(s.dx)<60){location.reload();return;}
+    if(cancelled||!s.locked||s.dead){clearDrag(el);return;}
+    if(s.mode==='back'){
+      suppressClickUntil=Date.now()+450;
+      if(s.dx>64&&kraveViewStack.length>1){
+        kraveSwipeDirection=-1;
+        kraveViewStack.pop();kraveGoingBack=true;
+        showView(kraveViewStack[kraveViewStack.length-1]||'home');
+        kraveGoingBack=false;clearDrag(el);
+      }else if(el){el.classList.remove('krave-swipe-drag');el.style.transition='transform .22s ease,opacity .22s ease';el.style.transform='';el.style.opacity='';setTimeout(()=>{el.style.transition='';},240);}
+      return;
+    }
+    const list=pages(),cur=currentKey(),i=list.indexOf(cur);
+    const fast=Math.abs(s.dx)>34&&Date.now()-s.t<320;
+    const enough=Math.abs(s.dx)>64||fast;
+    const dir=s.dx<0?1:-1; /* izquierda=siguiente, derecha=anterior */
+    const next=list[i+dir];
+    suppressClickUntil=Date.now()+450;
+    if(!enough||!next){
+      if(el){el.classList.remove('krave-swipe-drag');el.style.transition='transform .22s ease,opacity .22s ease';el.style.transform='';el.style.opacity='';setTimeout(()=>{el.style.transition='';},240);}
+      return;
+    }
+    if(el){
+      el.classList.remove('krave-swipe-drag');
+      el.style.transition='transform .16s ease,opacity .16s ease';
+      el.style.transform='translateX('+(dir>0?-56:56)+'px)';el.style.opacity='.25';
+    }
+    setTimeout(()=>{clearDrag(el);if(el)el.style.transition='';goTo(next,dir);},120);
+  }
+  addEventListener('touchend',()=>finish(false),{passive:true});
+  addEventListener('touchcancel',()=>finish(true),{passive:true});
+  /* que el deslizamiento no dispare el botón/tarjeta donde empezó el dedo */
+  addEventListener('click',e=>{
+    if(Date.now()<suppressClickUntil){e.preventDefault();e.stopPropagation();}
+  },true);
+  window.kraveSwipePages={pages,current:currentKey,goTo};
 })();
-
 /* Menú inferior se desliza al bajar, vuelve al subir */
 (()=>{let lastY=scrollY,tick=false;addEventListener('scroll',()=>{if(tick)return;tick=true;requestAnimationFrame(()=>{const nav=document.querySelector('.nav'),y=scrollY;if(nav){if(y>lastY+8&&y>140)nav.classList.add('nav-hidden');else if(y<lastY-8||y<80)nav.classList.remove('nav-hidden');}lastY=y;tick=false;});},{passive:true});})();
 
@@ -1647,10 +1792,10 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261225-rentable-v235" defer></script>
-<script src="/krave-dashboard.js?v=20261225-rentable-v235" defer></script>
+<script src="/smm-catalog.js?v=20261225-deslizar-v236" defer></script>
+<script src="/krave-dashboard.js?v=20261225-deslizar-v236" defer></script>
 <script>/* v230 Web Push fuera de la app + sonido VIP sin reproductor + carga diferida: soporte/actualizaciones/AutoBoost/mascota tras primer pintado */
-(function(){var files=['/krave-autoboost.js?v=20261225-rentable-v235','/krave-soporte.js?v=20261225-rentable-v235','/krave-actualizaciones.js?v=20261225-rentable-v235','/krave-mascota.js?v=20261225-rentable-v235'];function load(){files.reduce(function(p,f){return p.then(function(){return new Promise(function(r){var sc=document.createElement('script');sc.src=f;sc.onload=sc.onerror=r;document.body.appendChild(sc);});});},Promise.resolve());}if('requestIdleCallback' in window)requestIdleCallback(load,{timeout:2500});else setTimeout(load,1200);})();
+(function(){var files=['/krave-autoboost.js?v=20261225-deslizar-v236','/krave-soporte.js?v=20261225-deslizar-v236','/krave-actualizaciones.js?v=20261225-deslizar-v236','/krave-mascota.js?v=20261225-deslizar-v236'];function load(){files.reduce(function(p,f){return p.then(function(){return new Promise(function(r){var sc=document.createElement('script');sc.src=f;sc.onload=sc.onerror=r;document.body.appendChild(sc);});});},Promise.resolve());}if('requestIdleCallback' in window)requestIdleCallback(load,{timeout:2500});else setTimeout(load,1200);})();
 </script>
 
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>
