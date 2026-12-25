@@ -11,9 +11,9 @@ const MODE_NAMES={natural:'Natural · ritmo humano',rapido:'Rápido · en minuto
 const TYPE_NAMES={likes:'❤️ Me gusta',views:'▶️ Vistas',comments:'💬 Comentarios',saves:'🔖 Guardados',shares:'↗️ Compartidos'};
 let data=null,busy=false;
 function tokens(){return{admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};}
-async function api(action,body={}){
+async function api(action,body={},silent=false){
  const t=tokens();
- const loadToken=window.kraveKravionLoadingStart?window.kraveKravionLoadingStart('user'):null;
+ const loadToken=!silent&&window.kraveKravionLoadingStart?window.kraveKravionLoadingStart('user'):null;
  try{
   const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',
    ...(t.admin?{'x-krave-admin':t.admin}:{}),...(t.user?{'x-krave-user':t.user}:{})},
@@ -25,6 +25,8 @@ async function api(action,body={}){
 }
 const css=document.createElement('style');
 css.textContent=`
+.ab-bar{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;margin:10px 0 14px;padding:12px 14px;border-radius:18px;background:linear-gradient(145deg,rgba(124,58,237,.34),rgba(16,16,24,.96));border:1px solid rgba(167,139,250,.5);color:#fff;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ab-bar:active{transform:scale(.99)}.ab-bar-main{flex:1;min-width:0}.ab-bar-title{display:block;font-weight:900;line-height:1.25}.ab-bar-sub{display:block;opacity:.86;font-size:.85rem;line-height:1.35;margin-top:2px}.ab-bar-go{font-size:1.3rem;opacity:.85}
 .ab-card{position:relative;z-index:1;clear:both;box-sizing:border-box;margin:14px 0 18px;padding:16px;border-radius:22px;background:linear-gradient(145deg,rgba(124,58,237,.34),rgba(16,16,24,.96));border:1px solid rgba(167,139,250,.5);box-shadow:0 18px 44px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);color:#fff;cursor:pointer;overflow:hidden;-webkit-tap-highlight-color:transparent}
 .ab-card:active{transform:scale(.99)}
 .ab-card-title{display:block;font-size:1.08rem;font-weight:900;line-height:1.2;margin-top:9px}
@@ -164,6 +166,7 @@ function render(){
  bind('#abPause',async()=>{busy=true;render();try{const d=await api('autoboost-pause',{});data.config=d.config;}catch(e){}busy=false;render();});
  bind('#abOff',async()=>{busy=true;render();try{const d=await api('autoboost-pause',{off:true});data.config=d.config;}catch(e){}busy=false;render();});
  bind('#abCheck',async()=>{busy=true;render();try{const d=await api('autoboost-check',{});data.config=d.config;data.recommendation=d.recommendation;}catch(e){}busy=false;render();});
+ paintBar();
 }
 async function openSheet(){
  sheet.classList.add('open');document.body.style.overflow='hidden';
@@ -172,31 +175,49 @@ async function openSheet(){
  catch(e){$('#abBody').innerHTML=`<div class="ab-status">⚠️ ${esc(e.message)}<br><small>Inicia sesión con tu cuenta para activar AutoBoost.</small></div>`;}
 }
 window.kraveOpenAutoBoost=openSheet;
+function paintBar(){
+ const bar=$('#autoboostBar');if(!bar)return;
+ const c=data?.config;
+ let title='🛡️ Activar Community Manager 24/7';
+ let sub='Kravion comenta y mide por ti · Solo cuando publicas';
+ if(data?.admin){title='🛡️ Community Manager 24/7';sub=`${data.configs?.length||0} cliente(s) con AutoBoost · Toca para ver`;}
+ else if(c?.active&&!c.paused){title='🛡️ Community Manager 24/7 activo';sub=`@${c.igUsername} · ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]} · Toca para ajustar`;}
+ else if(c?.active&&c.paused){title='⏸ Community Manager 24/7 pausado';sub=`@${c.igUsername} · Toca para reanudar`;}
+ else if(c){title='🛡️ Activar Community Manager 24/7';sub=`@${c.igUsername} está apagado · Toca para activar`;}
+ bar.innerHTML=`<span class="ab-bar-main"><span class="ab-bar-title">${esc(title)}</span><span class="ab-bar-sub">${esc(sub)}</span></span><span class="ab-bar-go">›</span>`;
+ bar.setAttribute('aria-label',title);
+}
+let barStatusTried=false;
+async function loadBarStatus(){
+ if(barStatusTried)return;barStatusTried=true;
+ const t=tokens();if(!t.admin&&!t.user)return;
+ try{data=await api('autoboost-get',{},true);paintBar();}catch(e){}
+}
 function mountCard(){
  const home=$('#view-home');if(!home)return;
- const cards=[...document.querySelectorAll('#autoboostCard,.ab-card')];
- cards.slice(1).forEach(el=>el.remove());
- let card=cards[0];
- if(!card){
-  card=document.createElement('div');
-  card.className='ab-card';card.id='autoboostCard';card.setAttribute('role','button');card.tabIndex=0;
-  card.setAttribute('aria-label','Configurar Kravion AutoBoost');
-  card.innerHTML=`<span class="ab-pill">COMMUNITY MANAGER 24/7</span>
-   <span class="ab-card-title">🛡️ Kravion AutoBoost</span>
-   <small>Tú publicas. Kravion detecta la foto o video nuevo y envía el combo que elegiste, solo si tú lo activas.</small>
-   <span class="ab-card-cta">Configurar AutoBoost ›</span>`;
-  card.onclick=openSheet;
-  card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openSheet();}};
+ document.querySelectorAll('#autoboostCard,.ab-card').forEach(el=>el.remove());
+ const bars=[...document.querySelectorAll('#autoboostBar,.ab-bar')];
+ bars.slice(1).forEach(el=>el.remove());
+ let bar=bars[0];
+ if(!bar){
+  bar=document.createElement('button');
+  bar.type='button';bar.className='ab-bar';bar.id='autoboostBar';
+  bar.onclick=openSheet;
+  paintBarSoon(bar);
  }
- const secure=home.querySelector('.krave-secure');
- const grid=$('#socialGrid');
- if(secure&&secure.parentNode){
-  if(card.previousElementSibling!==secure)secure.insertAdjacentElement('afterend',card);
- }else if(grid&&grid.parentNode){
-  if(card.previousElementSibling!==grid)grid.insertAdjacentElement('afterend',card);
- }else if(card.parentNode!==home){
-  home.appendChild(card);
+ const updates=$('#kraveUpdatesBar');
+ const head=document.querySelector('.krave-network-head');
+ if(updates&&updates.parentNode){
+  if(bar.previousElementSibling!==updates)updates.insertAdjacentElement('afterend',bar);
+ }else if(head&&head.parentNode){
+  if(bar.nextElementSibling!==head)head.insertAdjacentElement('beforebegin',bar);
+ }else if(bar.parentNode!==home){
+  home.appendChild(bar);
  }
+ paintBar();loadBarStatus();
+}
+function paintBarSoon(bar){
+ bar.innerHTML=`<span class="ab-bar-main"><span class="ab-bar-title">🛡️ Activar Community Manager 24/7</span><span class="ab-bar-sub">Kravion comenta y mide por ti · Solo cuando publicas</span></span><span class="ab-bar-go">›</span>`;
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mountCard);
 else mountCard();

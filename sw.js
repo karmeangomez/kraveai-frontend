@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v215 AutoBoost simple — actualización automática.
+/* KraveAI Service Worker v216 AutoBoost barra — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v215";
+const CACHE_NAME = "kraveai-v216";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
