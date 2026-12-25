@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v234 combos en todas las redes — actualización automática.
+/* KraveAI Service Worker v235 rentabilidad fuera de IG — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v234";
+const CACHE_NAME = "kraveai-v235";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

@@ -129,8 +129,10 @@ const NETWORK_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shar
 /* Combos por red (lógica IG adaptada): solo redes donde un mismo link
    recibe varias partes reales. ratios sobre la base (me gusta, salvo
    Spotify = reproducciones). El servicio de cada parte se elige como el
-   más rápido cuya mitad de precio sigue >=1.85x costo (badge combo-fast);
-   si ninguno cumple, esa parte no se ofrece en combo. */
+   más rápido rentable (badge combo-fast). Instagram conserva mitad de
+   precio >=1.85x costo; fuera de IG el precio combo se ajusta al mayor
+   entre mitad y piso 73.248%, con tope por parte: si no cabe, se elige
+   otro servicio o esa parte se apaga. */
 const COMBO_DEFS={
  instagram:{sizes:[5000,10000,25000,50000],ratios:{likes:1,views:20,comments:.01,saves:.15,shares:.10}},
  tiktok:{sizes:[5000,10000,25000,50000],ratios:{views:20,likes:1,comments:.01,saves:.15,shares:.10}},
@@ -201,6 +203,11 @@ function comboLinkOk(network,type,link){
   default:return false;
  }
 }
+function comboChargeMXNPer1000(s){
+ if(!s||!(s._effPrice>0))return 0;
+ if(s.network==='instagram')return s._effPrice/2;
+ return Math.ceil(Math.max(s._effPrice/2,s._minSafePrice||0)*100-1e-9)/100;
+}
 const IG_ANCHOR_RATE_USD=4.224;
 const IG_TARGET_MULTIPLIER=300/(IG_ANCHOR_RATE_USD*19); /* 3.738038... = 73.248% ganancia */
 const NETWORK_FIXED_PRICE_MXN={followers:300,likes:200,views:10}; /* 3,000 / 2,000 / 100 coins por 1,000 */
@@ -265,10 +272,11 @@ function autoPriceFor(s,cfg,anchorRate,anchorScore){
  const anchorCostMXN=Math.max(Number(anchorRate)||IG_ANCHOR_RATE_USD,0.000001)*cfg.fxMXN;
  const targetMultiplier=Math.max(cfg.minMargin,cfg.anchorMXN/anchorCostMXN,IG_TARGET_MULTIPLIER);
  const safe=rate*cfg.fxMXN*targetMultiplier; /* piso 73.248%: costo mayor = más coins */
- const safePrice=rate>0?Math.ceil(safe*COINS_PER_MXN-1e-9)/COINS_PER_MXN:0;
+ let safePrice=rate>0?Math.ceil(safe*COINS_PER_MXN-1e-9)/COINS_PER_MXN:0;
+ if(rate>0&&s.network!=='instagram')safePrice=Math.max(safePrice,Math.ceil(safe*100-1e-9)/100); /* fuera de IG ni el redondeo baja del piso */
  const fixedMXN=NETWORK_FIXED_PRICE_MXN[s.type]||0;
  const price=rate>0?Math.max(safePrice,fixedMXN):0; /* fijo por tipo, salvo que el piso 73% exija más */
- return{price,minSafe:Math.ceil(safe*100)/100,targetMultiplier};
+ return{price,minSafe:s.network==='instagram'?Math.ceil(safe*100)/100:Math.ceil(safe*100-1e-9)/100,targetMultiplier};
 }
 function applyPricing(services,cfg){
  cfg=mergePricing(cfg);
@@ -321,25 +329,25 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
   }
   /* Instagram Comentarios: el predeterminado sigue siendo personalizado
      (nunca emoji/aleatorio), elegido entre esos por barato + muy rápido. */
-  /* Combo Premium Artista: el MÁS RÁPIDO que deja buena ganancia.
-     Mitad de precio debe cobrar >=1.85x el costo (margen >=46%); en el
-     Pequeño fijo la parte asignada debe cobrar >=2x el costo (margen
-     >=50%). Por eso el likes 1.2M/día entra en foto/mitad, pero en
-     Pequeño video (parte menor) gana el siguiente más rápido rentable.
-     Comentarios solo personalizados; cantidades de todos los tamaños. */
+  /* Combo: el MÁS RÁPIDO rentable. Instagram intacto: mitad >=1.85x
+     costo y Pequeño fijo >=2x. Fuera de IG el cargo combo es el mayor
+     entre mitad y piso 73.248% (3.738x costo), nunca a pérdida; el tope
+     por parte evita un combo carísimo y apaga lo que no quepa. */
   let comboFast=null,comboFastFull=null,comboFastSmallPhoto=null,comboFastSmallVideo=null;
   const first=list[0];
   const faster=(a,b)=>!b||(a._stats?.speedMax||0)>(b._stats?.speedMax||0)||((a._stats?.speedMax||0)===(b._stats?.speedMax||0)&&((a._stats?.startHours??99)<(b._stats?.startHours??99)||((a._stats?.startHours??99)===(b._stats?.startHours??99)&&(a._effPrice<b._effPrice||(a._effPrice===b._effPrice&&(a._stats?.score||0)>(b._stats?.score||0))))));
   if(first&&COMBO_DEFS[first.network]&&COMBO_DEFS[first.network].ratios[first.type]!=null){
    const range=comboQtyRange(first.network,first.type);
    const allocPhoto={likes:96,comments:100,saves:7,shares:3},allocVideo={likes:48,views:2.4,comments:100,saves:7,shares:3};
-   const comboEligibleList=priced.filter(s=>s._rate>0&&s._effPrice>=s._minSafePrice&&comboServiceOk(s)&&s.min<=range.min&&s.max>=(first.type==='comments'?300:range.min)&&!(first.network==='instagram'&&s.type==='comments'&&!isCustomComments(s))&&s._effPrice/2>=s._rate*fx*1.85);
+   const comboEligibleList=priced.filter(s=>s._rate>0&&s._effPrice+1e-9>=s._minSafePrice&&comboServiceOk(s)&&s.min<=range.min&&s.max>=(first.type==='comments'?300:range.min)&&!(first.network==='instagram'&&s.type==='comments'&&!isCustomComments(s))&&(first.network!=='instagram'||s._effPrice/2>=s._rate*fx*1.85));
    const comboMinEff=comboEligibleList.length?Math.min(...comboEligibleList.map(s=>s._effPrice)):0;
    const comboPriceCap={likes:600,views:70,followers:900,comments:1200,saves:200,shares:200}[first.type]||0;
    for(const s of comboEligibleList){const costMXN=s._rate*fx;
-    if(comboPriceCap>0&&s._effPrice>comboPriceCap)continue;
-    /* Mitad de precio con ganancia protegida: cobra >=1.85x costo. */
-    if(s._effPrice/2>=costMXN*1.85){if(faster(s,comboFast))comboFast=s;if(s.max>=range.max&&faster(s,comboFastFull))comboFastFull=s;}
+    const chargeCap=first.network==='instagram'?comboPriceCap:(first.network==='spotify'&&first.type==='views'?600:comboPriceCap/2);
+    const charge=comboChargeMXNPer1000(s);
+    if(first.network==='spotify'&&first.type==='views'&&s._effPrice>70)continue;
+    if(chargeCap>0&&(first.network==='instagram'?s._effPrice:charge)>chargeCap)continue;
+    if(first.network!=='instagram'||s._effPrice/2>=costMXN*1.85){if(faster(s,comboFast))comboFast=s;if(s.max>=range.max&&faster(s,comboFastFull))comboFastFull=s;}
     if(first.network==='instagram'){
      if(allocPhoto[s.type]&&allocPhoto[s.type]>=costMXN*2&&faster(s,comboFastSmallPhoto))comboFastSmallPhoto=s;
      if(allocVideo[s.type]&&allocVideo[s.type]>=costMXN*2&&faster(s,comboFastSmallVideo))comboFastSmallVideo=s;}}}
@@ -464,7 +472,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
   services = services.slice(startInPage, startInPage + limit);
   if (hasManual) for (const svc of services) {
     const sale = p[String(svc.id)];
-    if (sale && Number(sale.price) > 0) { const fixedFloor=NETWORK_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0; svc.salePricePer1000 = Math.max(mxnToCoins(sale.price),fixedFloor); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; }
+    if (sale && Number(sale.price) > 0) { const fixedFloor=NETWORK_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0; svc.salePricePer1000 = Math.max(mxnToCoins(sale.price),fixedFloor); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; if(svc.network!=='instagram'&&svc.comboPricePer1000!=null)svc.comboPricePer1000=svc.salePricePer1000; }
   }
   if (admin) {
     let chunk = env.KRAVE_SMM ? await env.KRAVE_SMM.get('catalog-private:' + pageIndex, 'json').catch(()=>null) : null;
@@ -487,10 +495,11 @@ async function snapshotCatalog(env, req, input, admin, ctx){
 }
 
 function slimStats(x){if(!x)return null;const o={};for(const k of ['speedMax','speedLabel','startHours','startLabel','score','groupTotal','rank','convenience','badges','avgMins'])if(x[k]!=null&&!(Array.isArray(x[k])&&!x[k].length))o[k]=x[k];for(const k of ['lifetime','nonDrop','real'])if(x[k])o[k]=true;return o;}
-function slimService(svc,admin=false){const o={id:svc.id,name:svc.name,category:svc.category,network:svc.network,type:svc.type,min:svc.min,max:svc.max,salePricePer1000:svc.salePricePer1000??null,enabled:svc.enabled!==false,stats:slimStats(svc.stats)};if(svc.customComments)o.customComments=true;if(svc.refill)o.refill=true;if(svc.cancel)o.cancel=true;if(svc.minChargeCoins)o.minChargeCoins=svc.minChargeCoins;if(svc.defaultQuantity&&svc.defaultQuantity!==svc.min)o.defaultQuantity=svc.defaultQuantity;if(admin||svc.priceSource==='manual')o.priceSource=svc.priceSource;if(admin)for(const k of ['salePriceMXNPer1000','providerCostPer1000USD','autoPricePer1000','autoPriceCoinsPer1000','minSafePricePer1000','minSafeCoinsPer1000','profitPer1000MXN','profitCoinsPer1000','marginRatio'])if(svc[k]!=null)o[k]=svc[k];return o;}
+function slimService(svc,admin=false){const o={id:svc.id,name:svc.name,category:svc.category,network:svc.network,type:svc.type,min:svc.min,max:svc.max,salePricePer1000:svc.salePricePer1000??null,enabled:svc.enabled!==false,stats:slimStats(svc.stats)};if(svc.comboPricePer1000!=null)o.comboPricePer1000=svc.comboPricePer1000;if(svc.customComments)o.customComments=true;if(svc.refill)o.refill=true;if(svc.cancel)o.cancel=true;if(svc.minChargeCoins)o.minChargeCoins=svc.minChargeCoins;if(svc.defaultQuantity&&svc.defaultQuantity!==svc.min)o.defaultQuantity=svc.defaultQuantity;if(admin||svc.priceSource==='manual')o.priceSource=svc.priceSource;if(admin)for(const k of ['salePriceMXNPer1000','providerCostPer1000USD','autoPricePer1000','autoPriceCoinsPer1000','minSafePricePer1000','minSafeCoinsPer1000','profitPer1000MXN','profitCoinsPer1000','marginRatio'])if(svc[k]!=null)o[k]=svc[k];return o;}
 function publicService(s, p, admin) {
   const eff = effectivePrice(s, p);
-  let out = { id:s.id, name:brandText(s.name), category:brandText(s.category), network:s.network, type:s.type, customComments:isCustomComments(s), min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price==null?null:mxnToCoins(eff.price), currency:'COINS', coinsPerMXN:COINS_PER_MXN, enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, minChargeCoins:minChargeFor(s)||null, defaultQuantity:defaultQuantityFor(s), stats:s._stats||null }; out=slimService(out,admin);
+  const comboPrice=(s.network!=='instagram'&&s._stats?.badges?.includes('combo-fast'))?mxnToCoins(comboChargeMXNPer1000({...s,_effPrice:eff.price})):null;
+  let out = { id:s.id, name:brandText(s.name), category:brandText(s.category), network:s.network, type:s.type, customComments:isCustomComments(s), min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price==null?null:mxnToCoins(eff.price), currency:'COINS', coinsPerMXN:COINS_PER_MXN, enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, minChargeCoins:minChargeFor(s)||null, defaultQuantity:defaultQuantityFor(s), comboPricePer1000:comboPrice, stats:s._stats||null }; out=slimService(out,admin);
   if (admin) { out.salePriceMXNPer1000 = eff.price; out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.autoPriceCoinsPer1000 = mxnToCoins(s._autoPrice); out.minSafePricePer1000 = s._minSafePrice; out.minSafeCoinsPer1000 = mxnToCoins(s._minSafePrice); out.profitPer1000MXN = s._profitPer1000MXN ?? null; out.profitCoinsPer1000 = s._profitPer1000MXN==null?null:mxnToCoins(s._profitPer1000MXN); out.marginRatio = s._marginRatio ?? null; }
   return out;
 }
@@ -1402,7 +1411,8 @@ async function rescueCandidates(env,o){
   const estMins=speed?Math.round((startHours||0)*60+qty/speed*1440):null;
   const mins=panelMins||estMins||99999;
   const costMXN=s._rate*fx*qty/1000;
-  if(saleMXN>0&&costMXN>saleMXN*0.5)continue; /* nunca perder: margen >=50% */
+  const rescueCostCap=o.network==='instagram'?0.5:1/IG_TARGET_MULTIPLIER;
+  if(saleMXN>0&&costMXN>saleMXN*rescueCostCap)continue; /* IG intacto; fuera de IG reemplazo también respeta piso 73.248% */
   out.push({id:s.id,preferred:(o.network==='instagram'&&o.type==='likes'&&s.id===12460),name:brandText(s.name),avgMins:panelMins,estMins,mins,minsSource:panelMins?'tiempo medio del panel':'estimado por velocidad',speedPerDay:speed||null,startHours,refill:!!s.refill,cancel:!!s.cancel,costMXN:Math.round(costMXN*100)/100});
  }
  /* Menos minutos, pero igual de beneficioso y barato (Karmean): primero
@@ -1412,7 +1422,7 @@ async function rescueCandidates(env,o){
     minutos parecidos gana el más barato. Así 12460 (12 min reales, barato)
     gana a un estimado de 6 min que cuesta ~10 veces más. */
  let pool=out;
- for(const cap of [0.10,0.25,0.50]){const t=out.filter(c=>saleMXN<=0||c.costMXN<=saleMXN*cap);if(t.length){pool=t;break;}}
+ for(const cap of (o.network==='instagram'?[0.10,0.25,0.50]:[0.10,0.25,1/IG_TARGET_MULTIPLIER])){const t=out.filter(c=>saleMXN<=0||c.costMXN<=saleMXN*cap);if(t.length){pool=t;break;}}
  const rankMins=c=>c.avgMins||(c.estMins?c.estMins*2:99999);
  pool.sort((a,b)=>rankMins(a)-rankMins(b)||a.costMXN-b.costMXN||Number(b.cancel)-Number(a.cancel)||Number(b.refill)-Number(a.refill));
  return pool.slice(0,5);
@@ -4381,10 +4391,13 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         if(comboEligible&&svc.network==='instagram'&&Number(input.comboSize)===5000&&!comboFixedSmall)return json(env,req,400,{error:'El Servicio Premium Artista Pequeño tiene cantidades fijas. Recarga la app e inténtalo otra vez. No se descontó nada.'});
         const comboHalf=comboEligible&&!comboFixedSmall;
         const fullMXN=orderAmountMXN(svc,sale.price,quantity);
-        const amountMXN=comboFixedSmall?coinsToMXN(comboSmallCoins[svc.type]):comboHalf?Math.round(fullMXN/2*100)/100:fullMXN,amountCoins=comboFixedSmall?comboSmallCoins[svc.type]:mxnToCoins(amountMXN);
-        if(comboHalf&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*1.85)return json(env,req,409,{error:'Ese servicio ya no deja ganancia a mitad de precio en el combo: no se ordenó para no perder. No se descontó nada.'});
+        const comboChargeMXN=comboHalf?(svc.network==='instagram'?Math.round(fullMXN/2*100)/100:Math.ceil(comboChargeMXNPer1000({...svc,_effPrice:sale.price})*quantity/1000*100-1e-9)/100):fullMXN;
+        const amountMXN=comboFixedSmall?coinsToMXN(comboSmallCoins[svc.type]):comboChargeMXN,amountCoins=comboFixedSmall?comboSmallCoins[svc.type]:mxnToCoins(amountMXN);
+        const comboDiscountLabel=comboFixedSmall?'precio fijo 5,000 coins':comboHalf?(svc.network==='instagram'?'-50%':(amountCoins<mxnToCoins(fullMXN)?'-'+Math.max(1,Math.round((1-amountMXN/fullMXN)*100))+'%':'precio combo rentable')):null;
+        if(comboHalf&&svc.network==='instagram'&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*1.85)return json(env,req,409,{error:'Ese servicio ya no deja ganancia a mitad de precio en el combo: no se ordenó para no perder. No se descontó nada.'});
+        if(comboHalf&&svc.network!=='instagram'&&amountMXN+1e-9<svc._minSafePrice*quantity/1000)return json(env,req,409,{error:'Ese combo ya no deja la ganancia mínima: no se ordenó para no perder. No se descontó nada.'});
         if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*2)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
-        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length,commentsText:customLines.join('\n')}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length,commentsText:customLines.join('\n')}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboDiscountLabel,fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
         let debit=null;
         if(!admin){
           /* ESTRICTO: saldo menor que el cargo = no se guarda pedido, no se
