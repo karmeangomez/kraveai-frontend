@@ -1,0 +1,79 @@
+// Validación EN VIVO de cualquier usuario de Instagram (sin listas ni
+// snapshot): lee el perfil público real desde Netlify, una salida a
+// internet distinta a Cloudflare, donde Instagram bloquea al Worker.
+// Devuelve public | private | not_found | pending con evidencia.
+const json = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': 'https://kraveai.netlify.app' }, body: JSON.stringify(body) });
+const cache = new Map();
+function ogMeta(html, prop) {
+  const esc = prop.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = html.match(new RegExp('property="' + esc + '" content="([^"]*)"')) || html.match(new RegExp('content="([^"]*)" property="' + esc + '"'));
+  return m ? m[1].replace(/&amp;/g, '&').replace(/&#0?64;/g, '@').replace(/&#x2022;/g, '•').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))) : '';
+}
+const num = (h, k) => { const m = h.match(new RegExp('"' + k + '":(\\d+)')); return m ? Number(m[1]) : null; };
+function compact(v) { if (!v) return null; const m = String(v).replace(/,/g, '').match(/^([\d.]+)([KM])?$/i); return m ? Math.round(parseFloat(m[1]) * (m[2] ? (m[2].toUpperCase() === 'M' ? 1e6 : 1e3) : 1)) : null; }
+function parseProfile(u, html) {
+  const ogTitle = ogMeta(html, 'og:title'), ogDesc = ogMeta(html, 'og:description');
+  const exact = new RegExp('\\(@' + u.replace(/\./g, '\\.') + '\\)', 'i').test(ogTitle);
+  const meta = ogDesc.match(/([\d.,]+[KM]?)\s+(?:Followers|seguidores),\s+([\d.,]+[KM]?)\s+(?:Following|seguidos),\s+([\d.,]+[KM]?)\s+(?:Posts|publicaciones)/i);
+  const isPrivate = /"is_private":true/.test(html);
+  if (!exact && !meta) return null;
+  const posts = []; const seen = new Set();
+  const tlAt = html.indexOf('polaris_ordered_timeline_connection');
+  const scope = tlAt >= 0 ? html.slice(tlAt, tlAt + 400000) : html;
+  const re = /"(?:shortcode|code)":"([A-Za-z0-9_-]{5,20})"/g; let m;
+  while ((m = re.exec(scope)) && posts.length < 12) {
+    const code = m[1]; if (seen.has(code)) continue;
+    if (tlAt < 0 && !/"shortcode"/.test(scope.slice(m.index, m.index + 15))) continue;
+    seen.add(code);
+    const around = scope.slice(Math.max(0, m.index - 500), m.index + 1500);
+    const isVideo = /"is_video":true/.test(around) || /XIGPolarisVideoMedia|GraphVideo/.test(around);
+    const isCarousel = /XIGPolarisCarouselMedia|GraphSidecar/.test(around);
+    const pk = around.match(/"pk":"(\d{6,})"/);
+    const likes = around.match(/"like_count":(\d+)/);
+    const com = around.match(/"comment_count":(\d+)/);
+    const views = around.match(/"video_view_count":(\d+)/) || around.match(/"play_count":(\d+)/);
+    const taken = around.match(/"taken_at":(\d{9,})/) || around.match(/"taken_at_timestamp":(\d+)/);
+    const thumb = around.match(/"display_uri":"([^"]+)"/) || around.match(/"display_url":"([^"]+)"/);
+    posts.push({ id: pk ? pk[1] : code, shortcode: code, kind: isVideo ? 'video' : (isCarousel ? 'carrusel' : 'foto'),
+      link: 'https://www.instagram.com/' + (isVideo ? 'reel' : 'p') + '/' + code + '/',
+      takenAt: taken ? new Date(Number(taken[1]) * 1000).toISOString() : null,
+      likes: likes ? Number(likes[1]) : null, comments: com ? Number(com[1]) : null,
+      views: views ? Number(views[1]) : null, thumb: thumb ? thumb[1].replace(/\\\//g, '/') : '' });
+  }
+  const mediaCount = num(html, 'media_count') ?? (meta ? compact(meta[3]) : null);
+  return { username: u, status: isPrivate ? 'private' : 'public', exists: true, private: isPrivate,
+    followers: num(html, 'follower_count') ?? (meta ? compact(meta[1]) : null),
+    following: num(html, 'following_count') ?? (meta ? compact(meta[2]) : null), mediaCount,
+    fullName: ogTitle.replace(/\s*\(@[^)]+\).*$/, '').trim(),
+    pic: ogMeta(html, 'og:image'), posts, postsRead: posts.length > 0 || mediaCount === 0,
+    source: 'instagram-en-vivo-netlify' };
+}
+exports.handler = async (event) => {
+  const u = String((event.queryStringParameters || {}).u || '').trim().replace(/^@/, '').toLowerCase();
+  if (!/^[a-z0-9._]{1,30}$/.test(u) || u.startsWith('.') || u.endsWith('.') || u.includes('..'))
+    return json(200, { ok: true, validation: { username: u, status: 'not_found', exists: false, private: false, source: 'validacion' } });
+  const hit = cache.get(u);
+  if (hit && Date.now() - hit.at < 60000) return json(200, { ok: true, validation: hit.v, cached: true });
+  const variants = [
+    { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.9' },
+    { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1', 'Accept': 'text/html', 'Accept-Language': 'en-US,en;q=0.9' }
+  ];
+  let errorPages = 0, blocked = 0, lastStatus = null;
+  for (const headers of variants) {
+    try {
+      const r = await fetch('https://www.instagram.com/' + encodeURIComponent(u) + '/', { headers, redirect: 'follow' });
+      lastStatus = r.status;
+      const body = await r.text().catch(() => '');
+      if (r.ok) {
+        const parsed = parseProfile(u, body);
+        if (parsed) { cache.set(u, { at: Date.now(), v: parsed }); return json(200, { ok: true, validation: parsed }); }
+        if (/<title>Instagram<\/title>/.test(body) && /PolarisError/.test(body)) errorPages++; else blocked++;
+      } else if (r.status === 404) { if (/sorry, this page isn'?t available|page not found/i.test(body)) errorPages++; else blocked++; }
+      else blocked++;
+    } catch { blocked++; }
+  }
+  const v = (errorPages >= 2 && !blocked)
+    ? { username: u, status: 'not_found', exists: false, private: false, posts: [], postsRead: false, source: 'instagram-en-vivo-netlify', httpStatus: lastStatus }
+    : { username: u, status: 'pending', exists: null, private: null, posts: [], postsRead: false, source: 'instagram-bloqueo-netlify', httpStatus: lastStatus };
+  return json(200, { ok: true, validation: v });
+};
