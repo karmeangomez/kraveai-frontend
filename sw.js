@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v201 VIP 12 ajustes píxel — actualización automática.
+/* KraveAI Service Worker v204 páginas públicas SEO — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v203";
+const CACHE_NAME = "kraveai-v204";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
