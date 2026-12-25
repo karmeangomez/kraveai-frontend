@@ -73,9 +73,9 @@ sheet.className='ab-sheet';sheet.id='autoboostSheet';
 sheet.innerHTML=`<section class="ab-panel" role="dialog" aria-modal="true" aria-label="Kravion AutoBoost">
 <button class="ab-close" id="abClose" aria-label="Cerrar">×</button>
 <h2>🛡️ Kravion AutoBoost</h2>
-<div class="sub"><b>Tu manager automático 24/7.</b> Tú publicas y Kravion trabaja por ti.</div>
+<div class="sub"><b>Tu manager automático 24/7.</b> Tú publicas y Kravion trabaja por ti. La detección automática puede tardar si Instagram bloquea la lectura; con <b>Ya publiqué</b> pides verificación en un toque.</div>
 <div id="abBody"><div class="ab-status">Cargando…</div></div>
-<p class="ab-note">Solo métricas públicas de Instagram. Sin promesas falsas.</p>
+<p class="ab-note">Solo métricas públicas de Instagram. Sin promesas falsas: si Instagram no deja leer tu perfil, Kravion lo dice y no inventa datos.</p>
 </section>`;
 document.body.appendChild(sheet);
 sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet();});
@@ -145,7 +145,7 @@ function render(){
  const t=tokens();
  if(t.admin&&data?.admin){
   body.innerHTML=`<div class="ab-status"><b>Admin:</b> ${data.configs.length} cliente(s) con AutoBoost.</div>`+
-   data.configs.map(c=>`<div class="ab-report"><b>@${esc(c.username)}</b> → IG <a href="${esc(c.igProfileUrl||('https://www.instagram.com/'+c.igUsername+'/'))}" target="_blank" rel="noopener" style="color:#67e8f9">@${esc(c.igUsername)}</a> · ${c.active?(c.paused?'pausado':'activo'):'apagado'} · combo ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]}<br><small>${monitorLabel(c)} · Última revisión: ${ago(c.lastCheckAt)} · Última publicación detectada: ${c.lastDetectedAt?ago(c.lastDetectedAt):'ninguna todavía'}${c.lastError?'<br>'+esc(c.lastError):''}</small></div>`).join('');
+   data.configs.map(c=>`<div class="ab-report"><b>@${esc(c.username)}</b> → IG <a href="${esc(c.igProfileUrl||('https://www.instagram.com/'+c.igUsername+'/'))}" target="_blank" rel="noopener" style="color:#67e8f9">@${esc(c.igUsername)}</a> · ${c.active?(c.paused?'pausado':'activo'):'apagado'} · combo ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]}<br><small>${monitorLabel(c)}${c.manualPending?' · 📣 Ya publiqué pendiente':''} · Última revisión: ${ago(c.lastCheckAt)} · Última publicación detectada: ${c.lastDetectedAt?ago(c.lastDetectedAt):'ninguna todavía'}${c.lastError?'<br>'+esc(c.lastError):''}</small></div>`).join('');
   return;
  }
  const c=data?.config;
@@ -159,9 +159,12 @@ function render(){
   Última publicación detectada: ${c.lastDetectedAt?ago(c.lastDetectedAt)+(c.lastDetectedKind?' · '+esc(c.lastDetectedKind):''):'ninguna todavía'}<br>
   ${c.lastSeenShortcode?`Última publicación vista: <a href="https://www.instagram.com/p/${esc(c.lastSeenShortcode)}/" target="_blank" rel="noopener" style="color:#67e8f9">${esc(c.lastSeenShortcode)}</a> · ` :''}${c.followers!=null?'seguidores '+fmt(c.followers)+' · ':''}${c.mediaCount!=null?'publicaciones '+fmt(c.mediaCount):''}
   ${c.baselineDone?'':'<br>Esperando primera lectura (línea base, sin cobrar publicaciones viejas).'}
-  ${c.active&&!c.paused?'<br><small>Kravion revisa tu perfil cada ~10 minutos.</small>':''}
+  ${c.manualPending?'<br><b>📣 Ya publiqué:</b> verificación pendiente. Kravion reintenta solo; no se cobra nada hasta verificar tu publicación y que alcance saldo/reglas.':''}
+  ${c.active&&!c.paused?'<br><small>Automático: revisión aprox. cada 10 minutos. Instagram a veces bloquea lectores y puede tardar más; para no esperar, toca Ya publiqué.</small>':''}
   ${c.lastError?'<br>'+esc(c.lastError):''}</div>
-  <button class="ab-btn ab-ghost" id="abCheck" ${busy?'disabled':''}>↻ Revisar ahora</button>
+  ${c.active&&!c.paused?`<button class="ab-btn ab-primary ab-ready" id="abPublished" ${busy?'disabled':''}>📣 Ya publiqué</button>
+  <small style="display:block;margin-top:6px;opacity:.82;line-height:1.4">Un toque: Kravion verifica tu publicación más reciente y, si no fue atendida y alcanza tu saldo/reglas, envía el combo. Si Instagram bloquea la lectura, queda pendiente y reintenta solo.</small>`:''}
+  <button class="ab-btn ab-ghost" id="abCheck" ${busy?'disabled':''}>↻ Revisar estado</button>
   <button class="ab-btn ab-ghost" id="abPause" ${busy?'disabled':''}>${c.paused?'▶ Reanudar':'⏸ Pausar en un toque'}</button>
   <button class="ab-btn ab-danger" id="abOff" ${busy?'disabled':''}>Apagar AutoBoost</button></div>`:'';
  body.innerHTML=status+`
@@ -192,7 +195,7 @@ function render(){
    <label class="ab-check"><input type="checkbox" id="abPartial" ${c?.partial?'checked':''}><span>Si no alcanza el saldo, envía lo que sí se pueda.</span></label>
   </details>
   <div class="ab-contract">Solo gastas cuando publicas. Sin sorpresas.
-   <details><summary>Ver detalles</summary><p class="ab-note">Kravion solo gasta si alcanza tu saldo, respeta tus límites, nunca endeuda y reembolsa si un envío falla. Nada corre antes de activar. Puedes pausar en un toque.</p></details>
+   <details><summary>Ver detalles</summary><p class="ab-note">Automático: Kravion revisa aprox. cada 10 minutos, pero Instagram a veces bloquea la lectura y la detección puede tardar. Manual: al publicar, toca <b>Ya publiqué</b> y Kravion verifica en ese momento; si Instagram bloquea, queda pendiente y reintenta solo. Solo gasta si alcanza tu saldo y respeta tus límites, nunca endeuda y reembolsa si un envío falla. Nada corre antes de activar. Puedes pausar en un toque.</p></details>
   </div>
   <div class="ab-missing" id="abMissing"></div>
   <button class="ab-btn ab-primary" id="abSave" ${busy?'disabled':''}>${busy?'Activando…':c?'Guardar y seguir':'🚀 ACTIVAR AHORA'}</button>
@@ -237,7 +240,7 @@ function render(){
     det.textContent=c.validationStatus==='public'?`✓ @${ig} detectado · cuenta pública`
      :c.validationStatus==='private'?'⚠️ Esta cuenta es privada, no se puede monitorear'
      :c.validationStatus==='not_found'?'❌ Usuario no encontrado'
-     :'⏳ Pendiente de verificación: Instagram no dejó leer el perfil; Kravion reintenta solo.';
+     :'⏳ Pendiente: Instagram bloqueó la lectura ahora. Puedes activar; al publicar toca Ya publiqué y Kravion reintenta.';
    }else{
     det.style.display='block';det.className='ab-detected checking';
     det.textContent=`Verificando @${ig} en Instagram… · ${parsed.url}`;
@@ -267,24 +270,23 @@ function render(){
   if(!ig){validation=null;validationFor='';syncState();return;}
   const seq=++validationSeq;
   try{
-   const [d,live]=await Promise.all([
-    api('autoboost-validate',{igUsername:ig,igProfileUrl:parsed.url},true).catch(()=>null),
-    fetch('/.netlify/functions/ig-live-validate?u='+encodeURIComponent(ig)).then(r=>r.json()).catch(()=>null)
-   ]);
+   const d=await api('autoboost-validate',{igUsername:ig,igProfileUrl:parsed.url},true).catch(()=>null);
+   const needLive=!d?.validation||(d.validation.status==='pending'&&!d.validation.exists);
+   const live=needLive?await fetch('/.netlify/functions/ig-live-validate?u='+encodeURIComponent(ig)).then(r=>r.json()).catch(()=>null):null;
    if(seq!==validationSeq)return;
    const lv=live&&live.validation;
    if(lv&&(lv.status==='public'||lv.status==='private'||lv.exists===true)){
     validation={...lv,message:lv.status==='public'?`✓ @${ig} detectado · cuenta pública`
      :lv.status==='private'?'⚠️ Esta cuenta es privada, no se puede monitorear'
-     :`✓ @${ig} detectado en vivo · ⏳ verificando sus publicaciones, Kravion reintenta solo`};
-   }else validation=(d&&d.validation)||{status:'pending',message:'⏳ Pendiente de verificación: Instagram no dejó leer el perfil ahora; Kravion reintenta solo.'};
+     :`✓ @${ig} detectado en vivo · ⏳ Instagram aún no deja leer sus publicaciones; al publicar toca Ya publiqué`};
+   }else validation=(d&&d.validation)||{status:'pending',message:'⏳ Pendiente: Instagram bloqueó la lectura ahora. Puedes activar; al publicar toca Ya publiqué y Kravion reintenta.'};
    validationFor=ig;
-  }catch(e){if(seq!==validationSeq)return;validation={status:'pending',message:'⏳ Pendiente de verificación: Instagram no dejó leer el perfil ahora; Kravion reintenta solo.'};validationFor=ig;}
+  }catch(e){if(seq!==validationSeq)return;validation={status:'pending',message:'⏳ Pendiente: Instagram bloqueó la lectura ahora. Puedes activar; al publicar toca Ya publiqué y Kravion reintenta.'};validationFor=ig;}
   syncState();
  };
  $('#abIg').addEventListener('input',()=>{rememberIg($('#abIg').value);
   validation=null;validationFor='';syncState();
-  clearTimeout(validationTimer);validationTimer=setTimeout(runValidate,700);});
+  clearTimeout(validationTimer);validationTimer=setTimeout(runValidate,900);});
  $('#abIg').addEventListener('blur',()=>{const url=igProfileUrl($('#abIg').value);if(url)$('#abIg').value=url;syncState();});
  if(cleanIg(prefillIg))runValidate();
  $('#abSize').addEventListener('change',syncState);
@@ -303,14 +305,24 @@ function render(){
   try{
    const d=await api('autoboost-save',payload);
    data={...data,config:d.config};busy=false;render();
-   msg(d.read===false?'Activado. Instagram no dejó leer el perfil en la primera revisión; Kravion reintenta solo y no cobrará publicaciones viejas.'
+   msg(d.read===false?'Activado. Instagram bloqueó la primera lectura; no cobrará publicaciones viejas. Cuando publiques, toca Ya publiqué para verificar en un toque.'
     :'✅ AutoBoost activo. Línea base tomada: solo actuará con publicaciones nuevas.');
   }catch(err){busy=false;render();msg(err.message&&/^[⚠️❌⏳]/.test(err.message)?err.message:'⚠️ '+err.message);}
  };
  const bind=(id,fn)=>{const el=$(id);if(el)el.onclick=fn;};
  bind('#abPause',async()=>{busy=true;render();try{const d=await api('autoboost-pause',{});data.config=d.config;}catch(e){}busy=false;render();});
  bind('#abOff',async()=>{busy=true;render();try{const d=await api('autoboost-pause',{off:true});data.config=d.config;}catch(e){}busy=false;render();});
- bind('#abCheck',async()=>{busy=true;render();try{const d=await api('autoboost-check',{});data.config=d.config;data.recommendation=d.recommendation;}catch(e){}busy=false;render();});
+ bind('#abPublished',async()=>{
+  if(busy)return;
+  if(!confirm('¿Ya publicaste? Kravion verificará tu publicación más reciente y, si no fue atendida y alcanza tu saldo/reglas, enviará el combo.'))return;
+  busy=true;render();
+  try{
+   const d=await api('autoboost-manual',{});
+   data.config=d.config;data.recommendation=d.recommendation;busy=false;render();
+   msg(d.message||'📣 Verificación registrada. Kravion sigue revisando.');
+  }catch(e){busy=false;render();msg('⚠️ '+(e.message||'No se pudo verificar ahora. Intenta en un minuto.'));}
+ });
+ bind('#abCheck',async()=>{busy=true;render();try{const d=await api('autoboost-check',{});data.config=d.config;data.recommendation=d.recommendation;busy=false;render();if(d.message)msg(d.message);}catch(e){busy=false;render();msg('⚠️ '+(e.message||'No se pudo revisar ahora.'));}});
  paintBar();
 }
 async function openSheet(){
@@ -328,7 +340,8 @@ function paintBar(){
  let sub='Kravion comenta y mide por ti · Solo cuando publicas';
  if(data?.admin){title='🛡️ Community Manager 24/7';sub=`${data.configs?.length||0} cliente(s) con AutoBoost · Toca para ver`;}
  else if(c?.active&&!c.paused){title='🛡️ Community Manager 24/7 activo';
-  sub=`${monitorLabel(c)} · @${c.igUsername} · última revisión ${ago(c.lastCheckAt)} · Toca para ajustar`;}
+  sub=c.manualPending?`📣 Ya publiqué pendiente · @${c.igUsername} · Instagram bloqueó la lectura, Kravion reintenta`
+   :`${monitorLabel(c)} · @${c.igUsername} · última revisión ${ago(c.lastCheckAt)} · ¿Publicaste? Toca Ya publiqué`;}
  else if(c?.active&&c.paused){title='⏸ Community Manager 24/7 pausado';sub=`@${c.igUsername} · Toca para reanudar`;}
  else if(c){title='🛡️ Activar Community Manager 24/7';sub=`@${c.igUsername} está apagado · Toca para activar`;}
  bar.innerHTML=`<span class="ab-bar-main"><span class="ab-bar-title">${esc(title)}</span><span class="ab-bar-sub">${esc(sub)}</span></span><span class="ab-bar-go">›</span>`;
