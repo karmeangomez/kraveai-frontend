@@ -25,13 +25,16 @@ async function api(action,body={}){
 }
 const css=document.createElement('style');
 css.textContent=`
-.ab-card{margin:14px 0;padding:16px;border-radius:22px;background:linear-gradient(145deg,rgba(124,58,237,.28),rgba(20,20,25,.72));border:1px solid rgba(167,139,250,.45);box-shadow:0 18px 44px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);color:#fff;cursor:pointer}
-.ab-card b{font-size:1.05rem}.ab-card small{display:block;opacity:.82;margin-top:4px;line-height:1.35}
+.ab-card{position:relative;z-index:1;clear:both;box-sizing:border-box;margin:14px 0 18px;padding:16px;border-radius:22px;background:linear-gradient(145deg,rgba(124,58,237,.34),rgba(16,16,24,.96));border:1px solid rgba(167,139,250,.5);box-shadow:0 18px 44px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);color:#fff;cursor:pointer;overflow:hidden;-webkit-tap-highlight-color:transparent}
+.ab-card:active{transform:scale(.99)}
+.ab-card-title{display:block;font-size:1.08rem;font-weight:900;line-height:1.2;margin-top:9px}
+.ab-card small{display:block;opacity:.86;margin-top:5px;line-height:1.4;font-size:.9rem}
+.ab-card-cta{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:9px 14px;border-radius:999px;background:linear-gradient(90deg,#7c3aed,#06b6d4);color:#fff;font-weight:900;font-size:.9rem}
 .ab-pill{display:inline-block;padding:3px 10px;border-radius:999px;background:rgba(52,211,153,.18);border:1px solid rgba(52,211,153,.55);color:#6ee7b7;font-size:.72rem;font-weight:800;letter-spacing:.04em}
-.ab-sheet{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.72);display:none;align-items:flex-end;justify-content:center}
+.ab-sheet{position:fixed;inset:0;z-index:9999!important;background:rgba(0,0,0,.86)!important;display:none;align-items:flex-end;justify-content:center}
 .ab-sheet.open{display:flex}
-.ab-panel{width:min(640px,100%);max-height:92dvh;overflow:auto;background:#07070c;color:#fff;border:1px solid rgba(167,139,250,.4);border-radius:26px 26px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
-.ab-panel h2{margin:0 0 4px}.ab-panel .sub{opacity:.8;font-size:.9rem;line-height:1.4}
+.ab-panel{position:relative;z-index:1;box-sizing:border-box;width:min(640px,100%);max-height:92dvh;overflow:auto;background:#07070c!important;opacity:1;color:#fff;border:1px solid rgba(167,139,250,.45);border-bottom:0;border-radius:26px 26px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -18px 60px rgba(0,0,0,.75)}
+.ab-panel h2{margin:0 48px 6px 0;line-height:1.2}.ab-panel .sub{opacity:.86;font-size:.92rem;line-height:1.45}
 .ab-field{display:block;margin:12px 0}.ab-field span{display:block;font-size:.82rem;font-weight:700;margin-bottom:6px;opacity:.9}
 .ab-field input,.ab-field select{width:100%;box-sizing:border-box;padding:12px;border-radius:14px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.07);color:#fff;font-size:1rem}
 .ab-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -44,9 +47,10 @@ css.textContent=`
 .ab-report{margin:10px 0;padding:12px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.13);font-size:.9rem;line-height:1.45}
 .ab-report img{width:54px;height:54px;object-fit:cover;border-radius:12px;float:left;margin-right:10px}
 .ab-note{font-size:.8rem;opacity:.75;line-height:1.4;margin-top:12px}
-.ab-close{float:right;background:rgba(255,255,255,.1);color:#fff;border:0;border-radius:999px;width:36px;height:36px;font-size:1.1rem;cursor:pointer}
+.ab-close{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:999px;width:38px;height:38px;font-size:1.15rem;cursor:pointer;display:grid;place-items:center}
 @media(min-width:700px){.ab-sheet{align-items:center}.ab-panel{border-radius:26px}}`;
 document.head.appendChild(css);
+document.querySelectorAll('#autoboostSheet,.ab-sheet').forEach(el=>el.remove());
 const sheet=document.createElement('div');
 sheet.className='ab-sheet';sheet.id='autoboostSheet';
 sheet.innerHTML=`<section class="ab-panel" role="dialog" aria-modal="true" aria-label="Kravion AutoBoost">
@@ -59,7 +63,7 @@ sheet.innerHTML=`<section class="ab-panel" role="dialog" aria-modal="true" aria-
 document.body.appendChild(sheet);
 sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet();});
 $('#abClose').onclick=closeSheet;
-function closeSheet(){sheet.classList.remove('open');}
+function closeSheet(){sheet.classList.remove('open');document.body.style.overflow='';}
 function planTotal(size,kind){const p=data?.plans?.[size]?.[kind];return p?fmt(p.total):'—';}
 function reportHtml(r){
  const sent=(r.parts||[]).filter(p=>p.status==='sent');
@@ -141,24 +145,37 @@ function render(){
  bind('#abCheck',async()=>{busy=true;render();try{const d=await api('autoboost-check',{});data.config=d.config;data.recommendation=d.recommendation;}catch(e){}busy=false;render();});
 }
 async function openSheet(){
- sheet.classList.add('open');
+ sheet.classList.add('open');document.body.style.overflow='hidden';
  $('#abBody').innerHTML='<div class="ab-status">Cargando tu Community Manager…</div>';
  try{data=await api('autoboost-get',{});render();}
  catch(e){$('#abBody').innerHTML=`<div class="ab-status">⚠️ ${esc(e.message)}<br><small>Inicia sesión con tu cuenta para activar AutoBoost.</small></div>`;}
 }
 window.kraveOpenAutoBoost=openSheet;
 function mountCard(){
- const home=$('#view-home');if(!home||$('#autoboostCard'))return;
- const card=document.createElement('div');
- card.className='ab-card';card.id='autoboostCard';card.setAttribute('role','button');card.tabIndex=0;
- card.innerHTML=`<span class="ab-pill">COMMUNITY MANAGER 24/7</span>
-  <div style="margin-top:8px"><b>🛡️ Kravion AutoBoost</b></div>
-  <small>Tú publicas. Kravion detecta, analiza, decide dentro de tus reglas, ejecuta el combo, mide lo verificable y te reporta. Solo si tú lo activas.</small>`;
- card.onclick=openSheet;
- card.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')openSheet();};
+ const home=$('#view-home');if(!home)return;
+ const cards=[...document.querySelectorAll('#autoboostCard,.ab-card')];
+ cards.slice(1).forEach(el=>el.remove());
+ let card=cards[0];
+ if(!card){
+  card=document.createElement('div');
+  card.className='ab-card';card.id='autoboostCard';card.setAttribute('role','button');card.tabIndex=0;
+  card.setAttribute('aria-label','Configurar Kravion AutoBoost');
+  card.innerHTML=`<span class="ab-pill">COMMUNITY MANAGER 24/7</span>
+   <span class="ab-card-title">🛡️ Kravion AutoBoost</span>
+   <small>Tú publicas. Kravion detecta la foto o video nuevo y envía el combo que elegiste, solo si tú lo activas.</small>
+   <span class="ab-card-cta">Configurar AutoBoost ›</span>`;
+  card.onclick=openSheet;
+  card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openSheet();}};
+ }
+ const secure=home.querySelector('.krave-secure');
  const grid=$('#socialGrid');
- if(grid&&grid.parentNode)grid.parentNode.insertBefore(card,grid.nextSibling);
- else home.appendChild(card);
+ if(secure&&secure.parentNode){
+  if(card.previousElementSibling!==secure)secure.insertAdjacentElement('afterend',card);
+ }else if(grid&&grid.parentNode){
+  if(card.previousElementSibling!==grid)grid.insertAdjacentElement('afterend',card);
+ }else if(card.parentNode!==home){
+  home.appendChild(card);
+ }
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mountCard);
 else mountCard();
