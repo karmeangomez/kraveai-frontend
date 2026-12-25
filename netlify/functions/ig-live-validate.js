@@ -49,9 +49,20 @@ function parseProfile(u, html) {
     source: 'instagram-en-vivo-netlify' };
 }
 exports.handler = async (event) => {
-  const u = String((event.queryStringParameters || {}).u || '').trim().replace(/^@/, '').toLowerCase();
+  const rawInput = String((event.queryStringParameters || {}).u || '').trim();
+  const reserved = new Set(['p','reel','reels','tv','stories','story','explore','accounts','account','direct','share','about','developer','legal','privacy','terms','challenge','emails','web','api','graphql','static','favicon.ico','robots.txt']);
+  let u = rawInput.replace(/\s+/g, '');
+  if (/instagram\.com|threads\.(?:com|net)/i.test(u)) {
+    try {
+      const url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : 'https://' + u.replace(/^\/+/, ''));
+      const host = url.hostname.toLowerCase();
+      const seg = url.pathname.split('/').filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch { return x; } });
+      u = /(^|\.)instagram\.com$/.test(host) || /(^|\.)threads\.(com|net)$/.test(host) ? String(seg[0] || '').replace(/^@/, '').toLowerCase() : '';
+      if (reserved.has(u)) u = '';
+    } catch { u = ''; }
+  } else u = u.includes('/') ? '' : u.replace(/^@/, '').toLowerCase();
   if (!/^[a-z0-9._]{1,30}$/.test(u) || u.startsWith('.') || u.endsWith('.') || u.includes('..'))
-    return json(200, { ok: true, validation: { username: u, status: 'not_found', exists: false, private: false, source: 'validacion' } });
+    return json(200, { ok: true, validation: { username: u, igProfileUrl: u ? 'https://www.instagram.com/' + u + '/' : '', status: 'invalid', exists: false, private: false, source: 'validacion' } });
   const hit = cache.get(u);
   if (hit && Date.now() - hit.at < 60000) return json(200, { ok: true, validation: hit.v, cached: true });
   const variants = [

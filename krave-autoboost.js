@@ -82,7 +82,32 @@ sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet();});
 $('#abClose').onclick=closeSheet;
 function closeSheet(){sheet.classList.remove('open');document.body.style.overflow='';}
 function planTotal(size,kind){const p=data?.plans?.[size]?.[kind];return p?fmt(p.total):'—';}
-function cleanIg(v){return String(v||'').trim().replace(/^@/,'').toLowerCase();}
+function parseIgInput(v){
+ const raw=String(v||'').trim();
+ if(!raw)return{username:'',url:'',invalid:false};
+ const reserved=new Set(['p','reel','reels','tv','stories','story','explore','accounts','account','direct','share','about','developer','legal','privacy','terms','challenge','emails','web','api','graphql','static','favicon.ico','robots.txt']);
+ let candidate='';
+ const compact=raw.replace(/\s+/g,'');
+ if(/instagram\.com|threads\.(?:com|net)/i.test(compact)){
+  try{
+   const withScheme=/^[a-z][a-z0-9+.-]*:\/\//i.test(compact)?compact:'https://'+compact.replace(/^\/+/, '');
+   const u=new URL(withScheme);
+   const host=u.hostname.toLowerCase();
+   if(!/(^|\.)instagram\.com$/.test(host)&&!/(^|\.)threads\.(com|net)$/.test(host))return{username:'',url:'',invalid:true};
+   const seg=u.pathname.split('/').filter(Boolean).map(x=>{try{return decodeURIComponent(x);}catch(e){return x;}});
+   candidate=String(seg[0]||'').replace(/^@/,'').toLowerCase();
+   if(!candidate||reserved.has(candidate))return{username:'',url:'',invalid:true};
+  }catch(e){return{username:'',url:'',invalid:true};}
+ }else{
+  if(compact.includes('/'))return{username:'',url:'',invalid:true};
+  candidate=compact.replace(/^@/,'').toLowerCase();
+ }
+ if(!/^[a-z0-9._]{1,30}$/.test(candidate)||candidate.startsWith('.')||candidate.endsWith('.')||candidate.includes('..'))
+  return{username:'',url:'',invalid:true};
+ return{username:candidate,url:'https://www.instagram.com/'+candidate+'/',invalid:false};
+}
+function cleanIg(v){return parseIgInput(v).username;}
+function igProfileUrl(v){return parseIgInput(v).url;}
 function ago(iso){if(!iso)return'—';const ms=Date.now()-Date.parse(iso);if(!Number.isFinite(ms))return'—';
  if(ms<60000)return'hace menos de 1 min';const m=Math.round(ms/60000);
  if(m<60)return`hace ${m} min`;const h=Math.round(m/60);if(h<24)return`hace ${h} h`;
@@ -98,8 +123,8 @@ function monitorLabel(c){
  return'🟢 Monitoreando ✓';
 }
 function accountKey(){try{return JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'cliente';}catch(e){return 'cliente';}}
-function savedIg(){try{return cleanIg(localStorage.getItem('krave_autoboost_ig_'+accountKey())||'');}catch(e){return '';}}
-function rememberIg(v){const ig=cleanIg(v);if(!/^[a-z0-9._]{1,30}$/.test(ig))return;try{localStorage.setItem('krave_autoboost_ig_'+accountKey(),ig);}catch(e){}}
+function savedIg(){try{const v=localStorage.getItem('krave_autoboost_ig_'+accountKey())||'';return igProfileUrl(v)||v;}catch(e){return '';}}
+function rememberIg(v){const url=igProfileUrl(v);if(!url)return;try{localStorage.setItem('krave_autoboost_ig_'+accountKey(),url);}catch(e){}}
 function reportHtml(r){
  const sent=(r.parts||[]).filter(p=>p.status==='sent');
  const coins=sent.reduce((a,p)=>a+Number(p.coins||0),0);
@@ -120,13 +145,13 @@ function render(){
  const t=tokens();
  if(t.admin&&data?.admin){
   body.innerHTML=`<div class="ab-status"><b>Admin:</b> ${data.configs.length} cliente(s) con AutoBoost.</div>`+
-   data.configs.map(c=>`<div class="ab-report"><b>@${esc(c.username)}</b> → IG @${esc(c.igUsername)} · ${c.active?(c.paused?'pausado':'activo'):'apagado'} · combo ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]}<br><small>${monitorLabel(c)} · Última revisión: ${ago(c.lastCheckAt)} · Última publicación detectada: ${c.lastDetectedAt?ago(c.lastDetectedAt):'ninguna todavía'}${c.lastError?'<br>'+esc(c.lastError):''}</small></div>`).join('');
+   data.configs.map(c=>`<div class="ab-report"><b>@${esc(c.username)}</b> → IG <a href="${esc(c.igProfileUrl||('https://www.instagram.com/'+c.igUsername+'/'))}" target="_blank" rel="noopener" style="color:#67e8f9">@${esc(c.igUsername)}</a> · ${c.active?(c.paused?'pausado':'activo'):'apagado'} · combo ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]}<br><small>${monitorLabel(c)} · Última revisión: ${ago(c.lastCheckAt)} · Última publicación detectada: ${c.lastDetectedAt?ago(c.lastDetectedAt):'ninguna todavía'}${c.lastError?'<br>'+esc(c.lastError):''}</small></div>`).join('');
   return;
  }
  const c=data?.config;
- const prefillIg=c?.igUsername||savedIg();
+ const prefillIg=c?.igProfileUrl||c?.igUsername||savedIg();
  const status=c?`<div class="ab-status"><span class="ab-pill">${c.active?(c.paused?'⏸ PAUSADO':'● ACTIVO'):'APAGADO'}</span>
-  <div style="margin-top:8px"><b>@${esc(c.igUsername)}</b> · combo ${SIZE_NAMES[c.comboSize]} · modo ${MODE_NAMES[c.mode].split(' ·')[0]}<br>
+  <div style="margin-top:8px"><b><a href="${esc(c.igProfileUrl||('https://www.instagram.com/'+c.igUsername+'/'))}" target="_blank" rel="noopener" style="color:#67e8f9">@${esc(c.igUsername)}</a></b> · combo ${SIZE_NAMES[c.comboSize]} · modo ${MODE_NAMES[c.mode].split(' ·')[0]}<br>
   Saldo: 🪙 ${fmt(data.walletCoins)} coins · Comprometido hoy 🪙 ${fmt(c.committed?.day)} · este mes 🪙 ${fmt(c.committed?.month)}<br>
   </div>
   <div class="ab-monitor"><b>Estado: ${monitorLabel(c)}</b><br>
@@ -142,7 +167,9 @@ function render(){
  body.innerHTML=status+`
  <form id="abForm" novalidate>
   <label class="ab-field"><span>¿En qué cuenta?</span>
-   <input id="abIg" placeholder="@tuusuario" value="${esc(prefillIg)}" autocomplete="off" autocapitalize="none" spellcheck="false"><small class="ab-detected" id="abDetected"></small></label>
+   <input id="abIg" placeholder="https://instagram.com/tuusuario" value="${esc(prefillIg)}" autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url">
+   <small style="display:block;margin-top:6px;opacity:.78;line-height:1.35">Pega el link de tu perfil de Instagram, o escribe @tuusuario.</small>
+   <small class="ab-detected" id="abDetected"></small></label>
   <label class="ab-field"><span>¿Qué plan quieres?</span><select id="abSize">
     ${[5000,10000,25000,50000].map(s=>`<option value="${s}" ${(c?.comboSize||5000)===s?'selected':''}>${SIZE_NAMES[s]} · foto 🪙 ${planTotal(s,'foto')} · video 🪙 ${planTotal(s,'video')}</option>`).join('')}
    </select></label>
@@ -176,28 +203,30 @@ function render(){
  ${c?.reports?.length?`<h3>Reportes por publicación</h3>${c.reports.map(reportHtml).join('')}`:''}`;
  const msg=t2=>{const m=$('#abMsg');if(m)m.textContent=t2;};
  const syncState=()=>{
-  const ig=cleanIg($('#abIg').value),list=[];
-  if(!ig)list.push('Escribe tu usuario de Instagram');
+  const parsed=parseIgInput($('#abIg').value),ig=parsed.username,list=[];
+  if(parsed.invalid)list.push('Pega el link de tu perfil de Instagram (instagram.com/tuusuario) o escribe @tuusuario');
+  else if(!ig)list.push('Pega el link de tu perfil de Instagram o escribe @tuusuario');
   const vv=(validation&&validationFor===ig)?validation:null;
   if(vv&&vv.status==='private')list.push('Esta cuenta es privada: hazla pública para monitorearla');
-  if(vv&&vv.status==='not_found')list.push('Usuario no encontrado: revisa el @usuario');
+  if(vv&&vv.status==='not_found')list.push('Usuario no encontrado: revisa el link o el @usuario');
   if(!$('#abSize').value)list.push('Elige un plan');
   const box=$('#abMissing');
   if(box){box.style.display='none';box.innerHTML='';}
   const btn=$('#abSave');
   if(btn&&!busy){
    const blocked=vv&&(vv.status==='private'||vv.status==='not_found');
-   btn.textContent=!ig?'Escribe tu @usuario para activar'
+   btn.textContent=parsed.invalid?'Pega el link de tu perfil para activar':!ig?'Pega tu link de Instagram para activar'
     :blocked?(vv.status==='private'?'Cuenta privada: no se puede monitorear':'Usuario no encontrado')
     :(c?'Guardar y seguir':'🚀 ACTIVAR AHORA');
-   btn.classList.toggle('ab-waiting',!ig||!!blocked);
-   btn.classList.toggle('ab-ready',!!ig&&!blocked);
-   btn.setAttribute('aria-disabled',ig&&!blocked?'false':'true');
+   btn.classList.toggle('ab-waiting',!ig||parsed.invalid||!!blocked);
+   btn.classList.toggle('ab-ready',!!ig&&!parsed.invalid&&!blocked);
+   btn.setAttribute('aria-disabled',ig&&!parsed.invalid&&!blocked?'false':'true');
   }
   const det=$('#abDetected');
   const v=vv;
   if(det){
-   if(!ig){det.style.display='none';det.textContent='';}
+   if(parsed.invalid){det.style.display='block';det.className='ab-detected err';det.textContent='⚠️ Ese no parece link de perfil. Pega instagram.com/tuusuario o escribe @tuusuario.';}
+   else if(!ig){det.style.display='none';det.textContent='';}
    else if(v){
     det.style.display='block';
     det.className='ab-detected'+((v.status==='public'||v.exists)?'':v.status==='private'?' warn':v.status==='not_found'?' err':' pending');
@@ -211,7 +240,7 @@ function render(){
      :'⏳ Pendiente de verificación: Instagram no dejó leer el perfil; Kravion reintenta solo.';
    }else{
     det.style.display='block';det.className='ab-detected checking';
-    det.textContent=`Verificando @${ig} en Instagram…`;
+    det.textContent=`Verificando @${ig} en Instagram… · ${parsed.url}`;
    }
   }
   const warn=$('#abBalanceWarn'),wallet=Number(data?.walletCoins);
@@ -234,12 +263,12 @@ function render(){
   return list;
  };
  const runValidate=async()=>{
-  const ig=cleanIg($('#abIg').value);
-  if(!/^[a-z0-9._]{1,30}$/.test(ig)){validation=null;validationFor='';syncState();return;}
+  const parsed=parseIgInput($('#abIg').value),ig=parsed.username;
+  if(!ig){validation=null;validationFor='';syncState();return;}
   const seq=++validationSeq;
   try{
    const [d,live]=await Promise.all([
-    api('autoboost-validate',{igUsername:ig},true).catch(()=>null),
+    api('autoboost-validate',{igUsername:ig,igProfileUrl:parsed.url},true).catch(()=>null),
     fetch('/.netlify/functions/ig-live-validate?u='+encodeURIComponent(ig)).then(r=>r.json()).catch(()=>null)
    ]);
    if(seq!==validationSeq)return;
@@ -256,7 +285,8 @@ function render(){
  $('#abIg').addEventListener('input',()=>{rememberIg($('#abIg').value);
   validation=null;validationFor='';syncState();
   clearTimeout(validationTimer);validationTimer=setTimeout(runValidate,700);});
- if(/^[a-z0-9._]{1,30}$/.test(cleanIg(prefillIg)))runValidate();
+ $('#abIg').addEventListener('blur',()=>{const url=igProfileUrl($('#abIg').value);if(url)$('#abIg').value=url;syncState();});
+ if(cleanIg(prefillIg))runValidate();
  $('#abSize').addEventListener('change',syncState);
  $('#abPartial').addEventListener('change',syncState);
  syncState();
@@ -264,11 +294,12 @@ function render(){
  $('#abCancel').onclick=closeSheet;
  $('#abForm').onsubmit=async e=>{
   e.preventDefault();if(busy)return;if(missing().length){$('#abIg').focus();return;}
-  const payload={igUsername:$('#abIg').value,comboSize:Number($('#abSize').value),
+  const parsed=parseIgInput($('#abIg').value);
+  const payload={igUsername:parsed.username,igProfileUrl:parsed.url,comboSize:Number($('#abSize').value),
     mode:$('#abMode').value,capPost:Number($('#abCapPost').value),capDay:Number($('#abCapDay').value),
     capMonth:Number($('#abCapMonth').value),nightOn:$('#abNight').checked,
     nightStart:$('#abNightStart').value,nightEnd:$('#abNightEnd').value,partial:$('#abPartial').checked};
-  rememberIg(payload.igUsername);busy=true;render();
+  rememberIg(payload.igProfileUrl);busy=true;render();
   try{
    const d=await api('autoboost-save',payload);
    data={...data,config:d.config};busy=false;render();
