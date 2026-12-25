@@ -873,8 +873,8 @@ async function agentTool(env,account,admin,tool,args,run){
  }
  if(tool==='case.escalate'){
   const summary=brandText(String(args.summary||'Caso de soporte').slice(0,300));
-  await env.KRAVE_SMM.put('support-case:'+run.id,JSON.stringify({id:run.id,username:account.username,intent:run.intent,summary,status:'needs_karmean',createdAt:new Date().toISOString()}),{expirationTtl:60*60*24*90});
-  await notifyKrave(env,['admin'],'support_escalation','🛡️ Kravion dejó un caso a Karmean',`@${account.username}: ${summary}`,'support-case:'+run.id);
+  await env.KRAVE_SMM.put('support-case:'+run.id,JSON.stringify({id:run.id,username:account.username,level:run.level||null,intent:run.intent,summary,status:'needs_karmean',createdAt:new Date().toISOString()}),{expirationTtl:60*60*24*90});
+  await notifyKrave(env,['admin'],'support_escalation','🛡️ Kravion dejó un caso a Karmean',`${run.level&&run.level.rank>0?'◆ '+run.level.name+' VIP · prioridad '+run.level.priority+' · ':''}@${account.username}: ${summary}`,'support-case:'+run.id);
   return{ok:true,escalated:true,summary};
  }
  if(tool==='policy.blocked')return{ok:false,blocked:true,decision:'block',reason:args.reason||'acción fuera del agente seguro'};
@@ -927,7 +927,8 @@ async function kravionAgentData(env){
 async function supportResolve(env,account,text,admin=false){
  const name=account.name||account.username;
  const intent=kravionIntent(text);
- const run={id:'KAG-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),username:account.username,admin:!!admin,intent,request:brandText(String(text).slice(0,300)),steps:[],outcome:'answered',createdAt:new Date().toISOString()};
+ const level=admin?null:(await ensureWalletLevel(env,account.username).catch(()=>({level:null}))).level;
+ const run={id:'KAG-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),username:account.username,admin:!!admin,level,intent,request:brandText(String(text).slice(0,300)),steps:[],outcome:'answered',createdAt:new Date().toISOString()};
  const obs={};const seen={};
  const rules=await env.KRAVE_SMM.get('support-agent-rules','json').catch(()=>({}))||{};
  const learned=Object.entries(rules).filter(([k,r])=>k.startsWith(run.intent+':')&&Array.isArray(r.sequence)&&r.sequence.length&&Number(r.successes||0)>=2).sort((a,b)=>Number(b[1].successes||0)-Number(a[1].successes||0))[0]?.[1]||null;
@@ -979,7 +980,7 @@ async function supportResolve(env,account,text,admin=false){
  let reply='',signature='answered',escalate=false;
  if(intent==='blocked_free'){
   run.outcome='blocked';signature='free_request';
-  reply=`Entiendo que quieres crecer, ${name}, pero mi motor de políticas bloquea regalar coins o servicios: en KraveAI todo se paga con coins. Sí puedo buscarte el servicio más barato y rápido en coins o guiarte para recargar desde 10,000 coins.`;
+  reply=`Entiendo que quieres crecer, ${name}, pero mi motor de políticas bloquea regalar coins o servicios: en KraveAI todo se paga con coins. Sí puedo buscarte el servicio más barato y rápido en coins o guiarte para recargar desde ${agentNum(level?.minRecharge||10000)} coins.`;
  }else if(intent==='blocked_unsafe'){
   run.outcome='blocked';signature='unsafe_request';
   reply=`Eso no lo puedo ejecutar, ${name}: Kravion no tiene shell, archivos, borrado, configuración ni acceso a cuentas ajenas. Solo uso herramientas internas registradas sobre tu propia cuenta, con auditoría. Si es un problema de KraveAI, dime el pedido, la recarga o la pantalla y lo diagnostico con esas herramientas.`;
@@ -1003,7 +1004,7 @@ async function supportResolve(env,account,text,admin=false){
   if(last?.status==='receipt_uploaded'){run.outcome='needs_karmean';signature='receipt_uploaded';escalate=true;reply=`Revisé tu recarga y tu saldo, ${name}: el comprobante ya llegó ✅ y espera aprobación de Karmean. Mi política me bloquea acreditar pagos, así que dejé el caso marcado para él. Al aprobarse, tus ${agentNum(last.coins)} coins se acreditan solos.`;}
   else if(last?.status==='approved'){run.outcome='resolved';signature='approved';reply=`Verifiqué tu recarga, ${name}: ya está aprobada ✅. Tu saldo actual es ${agentNum(coins)} coins.`;}
   else if(last){run.outcome='in_progress';signature=last.status||'pending';reply=`Revisé tu recarga, ${name}: está en estado ${last.status} y tu saldo es ${agentNum(coins)} coins. Si aún no subes comprobante, entra a Mis coins → Recargar, paga exactamente el monto con tu código como concepto y sube la foto.`;}
-  else{run.outcome='answered';signature='no_recharge';reply=`No veo recargas en tu cuenta, ${name}. Tu saldo es ${agentNum(coins)} coins. Para recargar: Mis coins → Recargar, desde 10,000 coins, paga exactamente el monto con el código como concepto y sube el comprobante.`;}
+  else{run.outcome='answered';signature='no_recharge';reply=`No veo recargas en tu cuenta, ${name}. Tu saldo es ${agentNum(coins)} coins. Para recargar: Mis coins → Recargar, desde ${agentNum(level?.minRecharge||10000)} coins, paga exactamente el monto con el código como concepto y sube el comprobante.`;}
  }else if(intent==='login'){
   run.outcome='needs_karmean';signature='login_help';escalate=true;
   reply=`Revisé que tu cuenta existe y dejé el caso a Karmean, ${name}. Prueba así: cierra la app, ábrela, toca «Mi cuenta», escribe tu usuario sin @ y la contraseña sin espacios al pegar. Yo no puedo cambiar contraseñas; si sigue rechazándola, Karmean debe ponerte una nueva.`;
@@ -1039,7 +1040,7 @@ async function supportResolve(env,account,text,admin=false){
  run.signature=signature;run.finishedAt=new Date().toISOString();
  run.learnedRule=await kravionLearn(env,run,signature);
  await kravionSaveAudit(env,run);
- return{reply,action:'agente_'+intent,escalate,agent:{runId:run.id,intent,outcome:run.outcome,steps:run.steps.map(s=>({tool:s.tool,label:s.label,status:s.status})),learned:!!learned}};
+ return{reply:level&&level.rank>0?reply+`\n\n◆ ${level.name} VIP: tu caso quedó marcado con prioridad ${level.priority} para Kravion y Karmean.`:reply,action:'agente_'+intent,escalate,level,agent:{runId:run.id,intent,outcome:run.outcome,steps:run.steps.map(s=>({tool:s.tool,label:s.label,status:s.status})),learned:!!learned}};
 }
 
 /* ===== Incidencias automáticas KraveAI =====
@@ -1334,7 +1335,7 @@ async function monitorIncidents(env,scopeUsername=null,limit=30){
   if(/completed/.test(st))return o.serviceRefill!==false&&now-(Date.parse(o.lastRefillCheckAt||0)||0)>(age<7*86400000?6*3600000:age<30*86400000?12*3600000:24*3600000);
   if(/cancel|refund/.test(st))return ['cancel_requested','cancel_unconfirmed','ready'].includes(o.rescueState||'')&&now-last>2*60000;
   return now-last>2*60000;
- }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
+ }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||Number(b.levelRank||0)-Number(a.levelRank||0)||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
  if(!scopeUsername){try{const bal=await provider(env,'balance',{});const amount=Number(bal?.balance);if(Number.isFinite(amount)&&amount<25)await notifyKrave(env,['admin'],'balance_low',amount<10?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<10?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
  await backfillServiceMeta(env,due);
  for(let i=0;i<due.length;i+=5)await Promise.all(due.slice(i,i+5).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
@@ -1406,10 +1407,38 @@ async function recordTicketReply(env,ticketId,rawText,rawStatus='',providerOrder
    Saldo en centésimas de coin. Nunca se acredita solo por foto. */
 const coinCents=v=>Math.round(Number(v||0)*100);
 const centsCoins=v=>Math.round(Number(v||0))/100;
+/* Niveles VIP por coins realmente gastados (servidor manda).
+   Sin descuento: el piso 73.248% no se toca. Beneficios: prioridad
+   soporte/rescate, recarga mínima menor y etiqueta anticipada. */
+const KRAVE_LEVELS=[
+ {id:'nuevo',name:'Nuevo',rank:0,minSpent:0,minRecharge:10000,priority:'normal'},
+ {id:'bronce',name:'Bronce',rank:1,minSpent:10000,minRecharge:7500,priority:'prioritaria'},
+ {id:'plata',name:'Plata',rank:2,minSpent:50000,minRecharge:5000,priority:'alta'},
+ {id:'oro',name:'Oro',rank:3,minSpent:150000,minRecharge:2500,priority:'máxima'}
+];
+function levelInfo(spentCoins){
+ const spent=Math.max(0,Math.round(Number(spentCoins||0)*100)/100);
+ let cur=KRAVE_LEVELS[0];for(const l of KRAVE_LEVELS)if(spent>=l.minSpent)cur=l;
+ const next=KRAVE_LEVELS[cur.rank+1]||null;
+ const progress=next?Math.min(100,Math.max(0,Math.round(((spent-cur.minSpent)/(next.minSpent-cur.minSpent))*1000)/10)):100;
+ return{id:cur.id,name:cur.name,rank:cur.rank,spentCoins:spent,minRecharge:cur.minRecharge,priority:cur.priority,next:next?{id:next.id,name:next.name,minSpent:next.minSpent,missingCoins:Math.max(0,Math.round((next.minSpent-spent)*100)/100)}:null,progress};
+}
+function spentFromTransactions(txs){let cents=0;for(const t of txs||[]){const a=Number(t.amountCents||0);if(t.type==='order'&&a<0)cents+=-a;else if(t.type==='refund'&&a>0)cents-=a;}return Math.max(0,cents);}
+function walletLevel(w){const cents=w?.lifetimeSpentCents!=null?Number(w.lifetimeSpentCents||0):spentFromTransactions(w?.transactions);return levelInfo(centsCoins(Math.max(0,cents)));}
+async function ensureWalletLevel(env,username,wallet=null){
+ const w=wallet||await getWallet(env,username);
+ if(username==='Admin')return{wallet:w,level:null};
+ if(w.lifetimeSpentCents==null){
+  let cents=spentFromTransactions(w.transactions);
+  try{const orders=(await listOrders(env)).filter(o=>o.username===username);const oc=orders.reduce((a,o)=>a+coinCents(Math.max(0,Number(o.coinsCharged||0)-Number(o.coinsRefunded||0))),0);cents=Math.max(cents,oc);}catch{}
+  w.lifetimeSpentCents=cents;if(env.KRAVE_SMM)await saveWallet(env,w).catch(()=>{});
+ }
+ return{wallet:w,level:walletLevel(w)};
+}
 async function getWallet(env,username){
  const raw=env.KRAVE_SMM?await env.KRAVE_SMM.get('wallet:'+username,'json').catch(()=>null):null;
- if(!raw||!Number.isFinite(raw.balanceCents))return{username,balanceCents:0,transactions:[],coinScaleVersion:COIN_SCALE_VERSION,updatedAt:null};
- const w={username,balanceCents:raw.balanceCents,transactions:Array.isArray(raw.transactions)?raw.transactions:[],coinScaleVersion:raw.coinScaleVersion||1,updatedAt:raw.updatedAt||null,migratedAt:raw.migratedAt||null};
+ if(!raw||!Number.isFinite(raw.balanceCents))return{username,balanceCents:0,transactions:[],coinScaleVersion:COIN_SCALE_VERSION,updatedAt:null,lifetimeSpentCents:null};
+ const w={username,balanceCents:raw.balanceCents,transactions:Array.isArray(raw.transactions)?raw.transactions:[],coinScaleVersion:raw.coinScaleVersion||1,updatedAt:raw.updatedAt||null,migratedAt:raw.migratedAt||null,lifetimeSpentCents:raw.lifetimeSpentCents==null?null:Number(raw.lifetimeSpentCents||0)};
  if(w.coinScaleVersion!==COIN_SCALE_VERSION){
   /* Migración única v1->v2: saldo e historial existentes x10, una sola vez. */
   w.balanceCents=Math.round(w.balanceCents*COINS_PER_MXN);
@@ -1420,7 +1449,7 @@ async function getWallet(env,username){
  return w;
 }
 async function saveWallet(env,w){w.coinScaleVersion=COIN_SCALE_VERSION;w.updatedAt=new Date().toISOString();w.transactions=(w.transactions||[]).slice(0,200);await env.KRAVE_SMM.put('wallet:'+w.username,JSON.stringify(w));return w;}
-function publicWallet(w,admin=false){const coins=centsCoins(w.balanceCents);return{username:w.username,coins,coinsPerMXN:COINS_PER_MXN,...(admin?{balanceMXN:coinsToMXN(coins)}:{}),transactions:(w.transactions||[]).slice(0,50).map(t=>({id:t.id,type:t.type,coins:centsCoins(t.amountCents),balanceAfter:centsCoins(t.balanceAfterCents),note:brandText(t.note||''),ref:t.ref||null,createdAt:t.createdAt}))};}
+function publicWallet(w,admin=false){const coins=centsCoins(w.balanceCents);return{username:w.username,coins,coinsPerMXN:COINS_PER_MXN,level:w.username==='Admin'?null:walletLevel(w),...(admin?{balanceMXN:coinsToMXN(coins)}:{}),transactions:(w.transactions||[]).slice(0,50).map(t=>({id:t.id,type:t.type,coins:centsCoins(t.amountCents),balanceAfter:centsCoins(t.balanceAfterCents),note:brandText(t.note||''),ref:t.ref||null,createdAt:t.createdAt}))};}
 const walletLocks=new Map();
 async function walletMove(env,username,amountCents,type,note,ref){
  /* Serializa movimientos del mismo cliente en esta instancia: dos pedidos
@@ -1436,6 +1465,9 @@ async function walletMoveUnlocked(env,username,amountCents,type,note,ref){
  if(ref){const dup=w.transactions.find(t=>t.ref===ref&&t.type===type);if(dup)return{wallet:w,transaction:dup,duplicate:true};}
  if(amountCents<0&&w.balanceCents+amountCents<0)throw Object.assign(new Error(`Coins insuficientes: tienes ${centsCoins(w.balanceCents)} y necesitas ${centsCoins(-amountCents)}. Recarga ${centsCoins(-amountCents-w.balanceCents)} coins.`),{status:409,coins:centsCoins(w.balanceCents),needed:centsCoins(-amountCents),missing:centsCoins(-amountCents-w.balanceCents)});
  w.balanceCents+=amountCents;
+ if(w.lifetimeSpentCents==null)w.lifetimeSpentCents=spentFromTransactions(w.transactions);
+ if(type==='order'&&amountCents<0)w.lifetimeSpentCents+= -amountCents;
+ else if(type==='refund'&&amountCents>0)w.lifetimeSpentCents=Math.max(0,w.lifetimeSpentCents-amountCents);
  const tx={id:payCode().replace('KRAVE-','KRAVE-TX-'),type,amountCents,balanceAfterCents:w.balanceCents,note:String(note||'').slice(0,160),ref:ref||null,createdAt:new Date().toISOString()};
  w.transactions.unshift(tx);await saveWallet(env,w);
  if(type!=='order'){const coins=centsCoins(Math.abs(amountCents));const sign=amountCents>=0?'+':'−';await notifyKrave(env,['admin',username],'coins',amountCents>=0?'🪙 Coins recibidos':'🪙 Coins ajustados',`@${username} · ${sign}${coins.toLocaleString('es-MX')} coins · ${brandText(note||type)}`,'tx:'+tx.id);}
@@ -2440,7 +2472,7 @@ export default {
       if (action === 'auth') { if (!admin) return json(env, req, 401, { error:'Contraseña Admin incorrecta' }); return json(env, req, 200, { ok:true, admin:true }); }
       if(action==='admin-create-user'||action==='admin-list-users'||action==='admin-update-user'){
         if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
-        if(action==='admin-list-users'){const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];const users=[];for(const name of idx){const u=await getUser(env,name);if(u)users.push({...publicUser(u),coins:centsCoins((await getWallet(env,name)).balanceCents)});}return json(env,req,200,{users});}
+        if(action==='admin-list-users'){const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];const users=[];for(const name of idx){const u=await getUser(env,name);if(u){const ew=await ensureWalletLevel(env,name);users.push({...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level});}}return json(env,req,200,{users});}
         const username=normUsername(input.username);if(!/^[a-z0-9._-]{3,32}$/.test(username)||username==='admin')return json(env,req,400,{error:'Usuario inválido: 3 a 32 letras, números, punto, guión o _'});
         let u=await getUser(env,username);
         if(action==='admin-create-user'){
@@ -2726,9 +2758,9 @@ export default {
         const hash=await hashPassword(String(input.password||''),u.password.salt,Math.min(u.password.iterations||100000,100000));
         if(!await timingSafe(hash,u.password.hash))return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
         u.lastLoginAt=new Date().toISOString();await saveUser(env,u);
-        const session=await createUserSession(env,u);return json(env,req,200,{ok:true,user:publicUser(u),sessionToken:session.token,expiresAt:session.expiresAt});
+        const session=await createUserSession(env,u);const ew=await ensureWalletLevel(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level},wallet:publicWallet(ew.wallet),level:ew.level,sessionToken:session.token,expiresAt:session.expiresAt});
       }
-      if(action==='user-me'){const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});const w=await getWallet(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(w.balanceCents)},wallet:publicWallet(w)});}
+      if(action==='user-me'){const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});const ew=await ensureWalletLevel(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level},wallet:publicWallet(ew.wallet),level:ew.level});}
       if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
       if (action === 'clients-snapshot') { const snap = await clientsSnapshot(env, ctx); if(!snap) return json(env, req, 503, { error:'Clientes no disponibles' }); return json(env, req, 200, snap); }
@@ -2763,14 +2795,15 @@ export default {
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
           const username=admin&&input.username?normUsername(input.username):account.username;
           if(username==='Admin')return json(env,req,200,{ok:true,wallet:{username:'Admin',coins:null,coinsPerMXN:COINS_PER_MXN,transactions:[]},bank:await paymentConfig(env),recharges:[]});
-          const [w,rs,bank]=await Promise.all([getWallet(env,username),listRecharges(env,username),paymentConfig(env)]);await cleanupRecharges(env,rs,bank);
-          return json(env,req,200,{ok:true,wallet:publicWallet(w,admin),bank,bankConfigured:Object.keys(RECHARGE_METHODS).some(m=>methodConfigured(bank,m)),methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),recharges:(admin?rs.filter(r=>r.status!=='cancelled').slice(0,30):visibleClientRecharges(rs,bank)).map(r=>{const out=publicRecharge(r,admin);if(admin&&r.username===username){out.accountCoins=centsCoins(w.balanceCents);out.balanceAfterCoins=out.accountCoins+out.coinsToCredit;}return out;})});
+          const [ew,rs,bank]=await Promise.all([ensureWalletLevel(env,username),listRecharges(env,username),paymentConfig(env)]);const w=ew.wallet;await cleanupRecharges(env,rs,bank);
+          return json(env,req,200,{ok:true,wallet:publicWallet(w,admin),level:ew.level,bank,bankConfigured:Object.keys(RECHARGE_METHODS).some(m=>methodConfigured(bank,m)),methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),recharges:(admin?rs.filter(r=>r.status!=='cancelled').slice(0,30):visibleClientRecharges(rs,bank)).map(r=>{const out=publicRecharge(r,admin);if(admin&&r.username===username){out.accountCoins=centsCoins(w.balanceCents);out.balanceAfterCoins=out.accountCoins+out.coinsToCredit;}return out;})});
         }
         if(action==='create-recharge'){
           if(admin)return json(env,req,400,{error:'Admin no recarga coins: entra como cliente'});
           if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para recargar'});
           const coins=Math.round(Number(input.coins!=null?input.coins:mxnToCoins(input.amountMXN||0)));
-          if(!(coins>=10000)||coins>1000000)return json(env,req,400,{error:'Recarga mínima 10,000 coins y máxima 1,000,000 coins'});
+          const ew=await ensureWalletLevel(env,account.username);const minRecharge=ew.level?.minRecharge||10000;
+          if(!(coins>=minRecharge)||coins>1000000)return json(env,req,400,{error:`Recarga mínima ${minRecharge.toLocaleString('es-MX')} coins para tu nivel ${ew.level?.name||'Nuevo'} y máxima 1,000,000 coins`,level:ew.level});
           const amountMXN=Math.round(coinsToMXN(coins)*100)/100;
           const method=RECHARGE_METHODS[input.method]?input.method:'';
           const bank=await paymentConfig(env),configured=!!method&&methodConfigured(bank,method);
@@ -2778,7 +2811,7 @@ export default {
           for(const old of await listRecharges(env,account.username)){if(old.status==='pending'&&!old.receipt){old.status='cancelled';old.cancelledAt=new Date().toISOString();old.cancelReason='superseded';await saveRecharge(env,old);}}
           let code=rechargeCode(coins);while(await getRecharge(env,code))code=rechargeCode(coins);
           const due=rechargeDue(bank,method,amountMXN);
-          const r={code,username:account.username,accountName:account.name||account.username,method,methodLabel:RECHARGE_METHODS[method],amountMXN,...due,coins,coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+          const r={code,username:account.username,accountName:account.name||account.username,level:ew.level,method,methodLabel:RECHARGE_METHODS[method],amountMXN,...due,coins,coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
           await saveRecharge(env,r);await notifyKrave(env,['admin',account.username],'recharge_created','🧾 Recarga creada',`@${account.username} · ${coins.toLocaleString('es-MX')} coins · código ${code}`,'recharge-created:'+code);
           const dest=method==='bank'?`${bank.bank||'la cuenta indicada'}${bank.clabe?' CLABE '+bank.clabe:bank.account?' cuenta '+bank.account:''}`:method==='card'?'el enlace de pago con tarjeta':method==='binance'?`Binance Pay ID ${bank.binancePayId}`:`la wallet USDT ${bank.usdtAddress}${bank.usdtNetwork?' ('+bank.usdtNetwork+')':''}`;
           return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:configured,methodConfigured:configured,instructions:`Paga exactamente ${due.amountDue} ${due.currencyDue} por ${RECHARGE_METHODS[method]} a ${dest} y pon como concepto/nota ${code}. Sube tu comprobante; al aprobar Admin recibes ${coins.toLocaleString('es-MX')} coins.`});
@@ -2982,7 +3015,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           if(action==='support-admin-agent')return json(env,req,200,await kravionAgentData(env));
           if(action==='support-admin-list'){
             const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
-            const threads=[];for(const u of idx.slice(0,50)){const t=await supportThread(env,u);if(t.messages.length)threads.push({username:u,updatedAt:t.updatedAt,last:t.messages[t.messages.length-1],messages:t.messages.slice(-20)});}
+            const threads=[];for(const u of idx.slice(0,50)){const t=await supportThread(env,u);if(t.messages.length){const ew=await ensureWalletLevel(env,u).catch(()=>({level:null}));threads.push({username:u,level:ew.level,updatedAt:t.updatedAt,last:t.messages[t.messages.length-1],messages:t.messages.slice(-20)});}}threads.sort((a,b)=>Number(b.level?.rank||0)-Number(a.level?.rank||0)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
             threads.sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
             return json(env,req,200,{ok:true,threads});
           }
@@ -3007,7 +3040,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         const resolved=await supportResolve(env,account,text,admin);
         thread.messages.push({from:'kravion',text:brandText(resolved.reply),action:resolved.action,agent:resolved.agent||null,at:new Date().toISOString()});
         await saveSupportThread(env,thread);
-        await notifyKrave(env,['admin'],'support_client','🛡️ Kravion atendió a @'+account.username,`${brandText(text).slice(0,140)} → ${resolved.action}${resolved.escalate?' · necesita a Karmean':''}`,'support:'+account.username+':'+Date.now());
+        await notifyKrave(env,['admin'],'support_client','🛡️ Kravion atendió a @'+account.username,`${resolved.level&&resolved.level.rank>0?'◆ '+resolved.level.name+' VIP · prioridad '+resolved.level.priority+' · ':''}${brandText(text).slice(0,140)} → ${resolved.action}${resolved.escalate?' · necesita a Karmean':''}`,'support:'+account.username+':'+Date.now());
         await notifyKrave(env,[account.username],'support_reply','💬 Kravion te respondió',brandText(resolved.reply).slice(0,180),'support-reply:'+account.username+':'+Date.now());
         return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action,agent:resolved.agent||null});
       }
@@ -3104,7 +3137,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
             try{debit=await walletMove(env,account.username,-coinCents(amountCoins),'order',`Pedido ${record.id} · Comentarios cuentas propias`,'order:'+requestId);}
             catch(e){return json(env,req,e.status||409,{error:e.message,coins:e.coins??null,needed:e.needed??amountCoins,missing:e.missing??null});}
             if(debit.duplicate)return json(env,req,409,{error:'Este pedido ya se está procesando. Revisa Pedidos.',wallet:publicWallet(debit.wallet)});
-            record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);
+            record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);record.level=walletLevel(debit.wallet);record.levelRank=record.level.rank;
           }
           try{
             record=await saveOrder(env,record);
@@ -3177,7 +3210,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           try{debit=await walletMove(env,account.username,-coinCents(amountCoins),'order',`Pedido ${record.id} · ${svc.name}`,'order:'+requestId);}
           catch(e){return json(env,req,e.status||409,{error:e.message,coins:e.coins??null,needed:e.needed??amountCoins,missing:e.missing??null});}
           if(debit.duplicate)return json(env,req,409,{error:'Este pedido ya se está procesando. Revisa Pedidos.',wallet:publicWallet(debit.wallet)});
-          record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);
+          record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);record.level=walletLevel(debit.wallet);record.levelRank=record.level.rank;
         }
         try{record=await saveOrder(env,record);}
         catch(e){

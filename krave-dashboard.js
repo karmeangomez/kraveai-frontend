@@ -74,6 +74,12 @@ document.body.insertAdjacentHTML('beforeend',`
     <div><b id="profileName">Admin</b><small id="profileMascotName">Tu mascota</small></div>
     <button type="button" class="krave-profile-change" data-profile="mascot">Cambiar</button>
   </div>
+  <div class="krave-level-card" id="kraveLevelCard" hidden>
+    <div class="krave-level-top"><span class="krave-level-badge" id="kraveLevelBadge">◆ Nuevo</span><b id="kraveLevelSpent">0 coins gastados</b></div>
+    <div class="krave-level-track" aria-hidden="true"><i id="kraveLevelFill"></i></div>
+    <small id="kraveLevelNext"></small>
+    <small id="kraveLevelBenefits"></small>
+  </div>
   <div class="krave-setting-block">
     <div class="krave-setting-title"><span>🌙 Modo</span><small id="profileThemeState">Automático</small></div>
     <div class="krave-segmented" role="group" aria-label="Modo día o noche">
@@ -136,6 +142,7 @@ function refreshProfile(){
   const name=$('#kraveMascotaNombre')?.textContent?.replace(/^✦\s*/,'');
   if(name)$('#profileMascotName').textContent=name;
   $('#profileAaState').textContent=(document.documentElement.dataset.fontScale||100)+'%';
+  if(kraveLevel)kraveApplyLevel(kraveLevel);
   applyTheme(themeMode(),false);
 }
 function openProfile(){if(window.kraveSetNav)window.kraveSetNav('profile');refreshProfile();openSheet('profileSheet');}
@@ -205,18 +212,53 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheets();});
    recargas aprobadas y ajustes Admin se reflejen sin recargar. */
 const right=$('.right-head');
 if(right&&!$('#kraveCoinMeter')){
-  right.insertAdjacentHTML('afterbegin',`<button class="krave-coin-meter" id="kraveCoinMeter" type="button" hidden aria-label="Mis coins, ver saldo y recargar" title="Mis coins">
+  right.insertAdjacentHTML('afterbegin',`<span class="krave-level-badge-top" id="kraveLevelBadgeTop" hidden>◆ Nuevo</span><button class="krave-coin-meter" id="kraveCoinMeter" type="button" hidden aria-label="Mis coins, ver saldo y recargar" title="Mis coins">
     <span class="krave-coin-orb" aria-hidden="true">🪙</span>
     <span class="krave-coin-main"><span class="krave-coin-line"><b id="kraveCoinAmount">—</b><small>coins</small></span><span class="krave-coin-track" aria-hidden="true"><i id="kraveCoinFill"></i></span></span>
     <span class="krave-coin-plus" aria-hidden="true">+</span>
   </button><span class="krave-bell" aria-hidden="true">🔔<i></i></span><button class="aa-btn" id="aaOpen" type="button" aria-label="Ajustar tamaño de letra">Aa</button>`);
 }
 $('#aaOpen')?.addEventListener('click',()=>openSheet('aaSheet'));
-let kraveCoinBalance=null,kraveCoinFetching=false,kraveCoinLastFetch=0;
+let kraveCoinBalance=null,kraveCoinFetching=false,kraveCoinLastFetch=0,kraveLevel=null;
+function kraveApplyLevel(level){
+  if(!level||typeof level!=='object')return;
+  kraveLevel=level;
+  try{localStorage.setItem('krave_level',JSON.stringify(level));}catch(e){}
+  const id=currentIdentity();
+  document.body.classList.remove('krave-level-nuevo','krave-level-bronce','krave-level-plata','krave-level-oro');
+  document.body.classList.add('krave-level-'+level.id);
+  const badge=$('#kraveLevelBadgeTop');
+  if(badge){badge.hidden=id.admin;badge.textContent='◆ '+level.name+(level.rank>0?' VIP':'');badge.className='krave-level-badge-top lvl-'+level.id;}
+  const card=$('#kraveLevelCard');
+  if(card){
+    card.hidden=id.admin;card.className='krave-level-card lvl-'+level.id;
+    $('#kraveLevelBadge').textContent='◆ '+level.name+(level.rank>0?' VIP':'');
+    $('#kraveLevelSpent').textContent=kraveCoinFmt(level.spentCoins)+' coins gastados';
+    $('#kraveLevelFill').style.width=(level.progress||0)+'%';
+    $('#kraveLevelNext').textContent=level.next?('Te faltan '+kraveCoinFmt(level.next.missingCoins)+' coins para '+level.next.name):'Nivel máximo alcanzado ✦';
+    $('#kraveLevelBenefits').textContent='Prioridad '+level.priority+' en soporte/rescate · recarga desde '+kraveCoinFmt(level.minRecharge)+' coins'+(level.rank>0?' · etiqueta anticipada en Actualizaciones':'');
+  }
+  /* Kravion entra normal y luego se transforma según nivel:
+     brillo del color del nivel, sin tapar pantalla. Una vez por sesión/cuenta/nivel. */
+  if(!id.admin&&level.rank>0){
+    const key='krave_level_transformed_'+(id.username||'')+'_'+level.id;
+    if(!sessionStorage.getItem(key)){
+      sessionStorage.setItem(key,'1');
+      setTimeout(()=>{
+        document.body.classList.add('krave-level-transforming');
+        try{navigator.vibrate&&navigator.vibrate([12,40,18]);}catch(e){}
+        setTimeout(()=>{document.body.classList.remove('krave-level-transforming');document.body.classList.add('krave-level-transformed');},1600);
+      },850);
+    }else document.body.classList.add('krave-level-transformed');
+  }
+}
+window.kraveApplyLevel=kraveApplyLevel;
+try{const savedLevel=JSON.parse(localStorage.getItem('krave_level')||'null');if(savedLevel)setTimeout(()=>kraveApplyLevel(savedLevel),50);}catch(e){}
 function kraveCoinFmt(v){return Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});}
 function kraveUpdateCoinMeter(walletOrCoins){
   const meter=$('#kraveCoinMeter'),amount=$('#kraveCoinAmount'),fill=$('#kraveCoinFill');
   if(!meter||!amount)return;
+  if(walletOrCoins&&typeof walletOrCoins==='object'&&walletOrCoins.level)kraveApplyLevel(walletOrCoins.level);
   const raw=(walletOrCoins&&typeof walletOrCoins==='object')?walletOrCoins.coins:walletOrCoins;
   if(raw==null||!isFinite(Number(raw)))return;
   const coins=Math.max(0,Number(raw)),previous=kraveCoinBalance;
@@ -247,7 +289,7 @@ async function kraveRefreshCoinMeter(force=false){
   try{
     const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'wallet'})});
     const d=await r.json().catch(()=>({}));
-    if(r.ok&&d.wallet)kraveUpdateCoinMeter(d.wallet);
+    if(r.ok&&d.wallet){kraveUpdateCoinMeter(d.wallet);if(d.level)kraveApplyLevel(d.level);}
   }catch(e){/* conserva el último saldo visible */}
   finally{kraveCoinFetching=false;}
 }
@@ -507,7 +549,7 @@ async function refreshAccountsPanel(opts={}){
    const active=list.filter(o=>o.providerOrder&&!/completed|cancel|refund/i.test(o.providerStatus||o.status||'')).length;
    const spent=list.reduce((a,o)=>a+Number(o.coinsCharged||o.amountCoins||0)-Number(o.coinsRefunded||0),0);
    return `<details class="krave-client-account krave-client-fold">
-    <summary class="krave-client-head"><span><b>${escHtml(u.name||u.username)}</b><small>@${escHtml(u.username)} · ${isAdmin?'Admin':(u.active?'Activa':'Desactivada')}</small></span>${isAdmin?'':`<span class="krave-client-balance"><small>Saldo</small><b>🪙 ${fmtCoins(u.coins)} coins</b></span>`}</summary>
+    <summary class="krave-client-head"><span><b>${escHtml(u.name||u.username)}</b><small>@${escHtml(u.username)} · ${isAdmin?'Admin':(u.active?'Activa':'Desactivada')}${u.level?' · ◆ '+escHtml(u.level.name)+(u.level.rank>0?' VIP':'')+' · '+fmtCoins(u.level.spentCoins)+' gastados':''}</small></span>${isAdmin?'':`<span class="krave-client-balance"><small>Saldo</small><b>🪙 ${fmtCoins(u.coins)} coins</b></span>`}</summary>
     ${isAdmin?'':`<div class="krave-manual-coins"><input class="input" type="number" step="1" inputmode="numeric" placeholder="Coins a sumar o restar" data-coin-input="${escHtml(u.username)}" value="${escHtml(coinInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-apply-coins="${escHtml(u.username)}">Aplicar</button></div>
     <div class="krave-exact-coins"><label>Saldo exacto</label><div class="krave-manual-coins"><input class="input" type="number" min="0" max="1000000" step="any" inputmode="decimal" placeholder="Escribe el saldo final" data-balance-input="${escHtml(u.username)}" value="${escHtml(balanceInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-set-balance="${escHtml(u.username)}">Guardar saldo</button></div><button type="button" class="krave-cancel-coins" data-user-cancel-coins="${escHtml(u.username)}" ${Number(u.coins||0)>0?'':'disabled'}>Cancelar coins (dejar en 0)</button></div>
     <div class="krave-client-password"><label>Nueva clave del cliente</label><div class="krave-manual-coins"><input class="input" type="text" placeholder="Escribe la nueva contraseña (mín. 6)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-password-input="${escHtml(u.username)}" value="${escHtml(passwordInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-reset="${escHtml(u.username)}">Guardar clave</button></div><small>Se ve lo que escribes. Al guardarla, la cuenta queda activa y entra con esa clave.</small></div>

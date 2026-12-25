@@ -120,7 +120,7 @@ function paint(){
  });
  list.innerHTML=rows.length?rows.map(e=>{
   const[cls,label]=tag(e);
-  return `<div class="ku-item"><div class="ku-top"><span class="ku-tag ${cls}">${label}</span><span>${esc(when(e.at))}</span><span>${esc(NET[e.network]||'Otros')} · ${esc(TYPE[e.type]||'Servicio')}${e.id?' · #'+e.id:''}</span></div><div class="ku-name"><b>${esc(e.name||'Servicio KraveAI')}</b>${e.kind!=='creator'?'<span class="ku-karmean">Nuevos servicios Karmean</span>':''}</div><span class="ku-price">${priceLine(e)}</span></div>`;
+  return `<div class="ku-item"><div class="ku-top"><span class="ku-tag ${cls}">${label}</span><span>${esc(when(e.at))}</span><span>${esc(NET[e.network]||'Otros')} · ${esc(TYPE[e.type]||'Servicio')}${e.id?' · #'+e.id:''}</span></div><div class="ku-name"><b>${esc(e.name||'Servicio KraveAI')}</b>${e.kind!=='creator'?'<span class="ku-karmean">Nuevos servicios Karmean</span>'+(()=>{try{const l=JSON.parse(localStorage.getItem('krave_level')||'null');return l&&l.rank>0?'<span class="ku-karmean ku-level">◆ '+l.name+' VIP · anticipado</span>':''}catch(_){return ''}})():''}</div><span class="ku-price">${priceLine(e)}</span></div>`;
  }).join(''):'<div class="ku-empty">Sin cambios en esta vista todavía.<br>KraveAI sigue conectado en vivo y aquí aparecerá cada servicio nuevo y cada precio que cambie, en coins.</div>';
 }
 function paintBar(){
