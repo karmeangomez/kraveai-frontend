@@ -25,7 +25,7 @@ async function api(action,body={},silent=false){
 }
 const css=document.createElement('style');
 css.textContent=`
-.ab-bar{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;margin:10px 0 14px;padding:12px 14px;border-radius:18px;background:linear-gradient(145deg,rgba(124,58,237,.34),rgba(16,16,24,.96));border:1px solid rgba(167,139,250,.5);color:#fff;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ab-bar{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;margin:10px 0 14px;padding:12px 14px;border-radius:18px;background:linear-gradient(90deg,#2a1a4a,#1a1030);border:1px solid #8b5cf6;box-shadow:0 10px 30px rgba(124,58,237,.28),inset 0 1px 0 rgba(255,255,255,.16);color:#fff;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .ab-bar:active{transform:scale(.99)}.ab-bar-main{flex:1;min-width:0}.ab-bar-title{display:block;font-weight:900;line-height:1.25}.ab-bar-sub{display:block;opacity:.86;font-size:.85rem;line-height:1.35;margin-top:2px}.ab-bar-go{font-size:1.3rem;opacity:.85}
 .ab-card{position:relative;z-index:1;clear:both;box-sizing:border-box;margin:14px 0 18px;padding:16px;border-radius:22px;background:linear-gradient(145deg,rgba(124,58,237,.34),rgba(16,16,24,.96));border:1px solid rgba(167,139,250,.5);box-shadow:0 18px 44px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.18);color:#fff;cursor:pointer;overflow:hidden;-webkit-tap-highlight-color:transparent}
 .ab-card:active{transform:scale(.99)}
@@ -42,7 +42,9 @@ css.textContent=`
 .ab-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ab-check{display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:.92rem;line-height:1.35}
 .ab-btn{width:100%;padding:14px;border:0;border-radius:16px;font-weight:900;font-size:1rem;cursor:pointer;margin-top:10px}
-.ab-primary{background:linear-gradient(90deg,#7c3aed,#06b6d4);color:#fff}
+.ab-primary{background:linear-gradient(90deg,#7c3aed,#06b6d4);color:#fff;box-shadow:0 10px 28px rgba(124,58,237,.42)}
+.ab-primary.ab-waiting{background:rgba(255,255,255,.12);color:rgba(255,255,255,.78);border:1px solid rgba(255,255,255,.2);box-shadow:none}
+.ab-primary.ab-ready{background:linear-gradient(90deg,#7c3aed,#22c55e);color:#fff;box-shadow:0 12px 34px rgba(34,197,94,.35),0 10px 28px rgba(124,58,237,.45)}
 .ab-ghost{background:rgba(255,255,255,.09);color:#fff;border:1px solid rgba(255,255,255,.25)}
 .ab-danger{background:rgba(244,63,94,.16);color:#fda4af;border:1px solid rgba(244,63,94,.5)}
 .ab-status{margin:14px 0;padding:14px;border-radius:18px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);line-height:1.45}
@@ -53,6 +55,11 @@ css.textContent=`
 .ab-advanced{margin:14px 0;border:1px solid rgba(255,255,255,.16);border-radius:18px;padding:12px 14px;background:rgba(255,255,255,.04)}
 .ab-advanced summary{cursor:pointer;font-weight:900;padding:4px 0}
 .ab-missing{display:none;margin-top:10px;padding:11px 13px;border-radius:14px;background:rgba(251,191,36,.13);border:1px solid rgba(251,191,36,.45);color:#fde68a;line-height:1.45;font-size:.92rem}
+.ab-detected{display:none;margin-top:7px;font-size:.86rem;font-weight:800;color:#6ee7b7}
+.ab-detected.saved{color:#c4b5fd}
+.ab-balance-warn{display:none;margin-top:10px;padding:12px 13px;border-radius:16px;background:rgba(244,63,94,.13);border:1px solid rgba(244,63,94,.5);color:#fecdd3;line-height:1.45;font-size:.92rem}
+.ab-balance-warn button{margin-top:9px;width:100%;padding:11px;border:0;border-radius:13px;background:linear-gradient(90deg,#f43f5e,#7c3aed);color:#fff;font-weight:900;cursor:pointer}
+.ab-cancel{display:block;margin:12px auto 0;padding:6px 10px;border:0;background:transparent;color:rgba(255,255,255,.68);font-weight:700;cursor:pointer}
 .ab-contract{margin-top:12px;font-size:.92rem;line-height:1.45}.ab-contract summary{cursor:pointer;color:#67e8f9;font-weight:800}
 .ab-field input:disabled{opacity:.45}
 .ab-close{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:999px;width:38px;height:38px;font-size:1.15rem;cursor:pointer;display:grid;place-items:center}
@@ -73,6 +80,10 @@ sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet();});
 $('#abClose').onclick=closeSheet;
 function closeSheet(){sheet.classList.remove('open');document.body.style.overflow='';}
 function planTotal(size,kind){const p=data?.plans?.[size]?.[kind];return p?fmt(p.total):'—';}
+function cleanIg(v){return String(v||'').trim().replace(/^@/,'').toLowerCase();}
+function accountKey(){try{return JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'cliente';}catch(e){return 'cliente';}}
+function savedIg(){try{return cleanIg(localStorage.getItem('krave_autoboost_ig_'+accountKey())||'');}catch(e){return '';}}
+function rememberIg(v){const ig=cleanIg(v);if(!/^[a-z0-9._]{1,30}$/.test(ig))return;try{localStorage.setItem('krave_autoboost_ig_'+accountKey(),ig);}catch(e){}}
 function reportHtml(r){
  const sent=(r.parts||[]).filter(p=>p.status==='sent');
  const coins=sent.reduce((a,p)=>a+Number(p.coins||0),0);
@@ -97,6 +108,7 @@ function render(){
   return;
  }
  const c=data?.config;
+ const prefillIg=c?.igUsername||savedIg();
  const status=c?`<div class="ab-status"><span class="ab-pill">${c.active?(c.paused?'⏸ PAUSADO':'● ACTIVO'):'APAGADO'}</span>
   <div style="margin-top:8px"><b>@${esc(c.igUsername)}</b> · combo ${SIZE_NAMES[c.comboSize]} · modo ${MODE_NAMES[c.mode].split(' ·')[0]}<br>
   Saldo: 🪙 ${fmt(data.walletCoins)} coins · Comprometido hoy 🪙 ${fmt(c.committed?.day)} · este mes 🪙 ${fmt(c.committed?.month)}<br>
@@ -107,7 +119,7 @@ function render(){
  body.innerHTML=status+`
  <form id="abForm" novalidate>
   <label class="ab-field"><span>¿En qué cuenta?</span>
-   <input id="abIg" placeholder="@tuusuario" value="${esc(c?.igUsername||'')}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+   <input id="abIg" placeholder="@tuusuario" value="${esc(prefillIg)}" autocomplete="off" autocapitalize="none" spellcheck="false"><small class="ab-detected" id="abDetected"></small></label>
   <label class="ab-field"><span>¿Qué plan quieres?</span><select id="abSize">
     ${[5000,10000,25000,50000].map(s=>`<option value="${s}" ${(c?.comboSize||5000)===s?'selected':''}>${SIZE_NAMES[s]} · foto 🪙 ${planTotal(s,'foto')} · video 🪙 ${planTotal(s,'video')}</option>`).join('')}
    </select></label>
@@ -115,6 +127,7 @@ function render(){
     ${Object.entries(MODE_NAMES).map(([v,n])=>`<option value="${v}" ${(c?.mode||'natural')===v?'selected':''}>${n}</option>`).join('')}
    </select></label>
   <div class="ab-balance">💰 Saldo: 🪙 ${fmt(data?.walletCoins)} coins</div>
+  <div class="ab-balance-warn" id="abBalanceWarn"></div>
   <details class="ab-advanced">
    <summary>⚙️ Configuración avanzada</summary>
    <p class="ab-note">Opcional. Si lo dejas vacío, no hay límite.</p>
@@ -133,30 +146,67 @@ function render(){
   </div>
   <div class="ab-missing" id="abMissing"></div>
   <button class="ab-btn ab-primary" id="abSave" ${busy?'disabled':''}>${busy?'Activando…':c?'Guardar y seguir':'🚀 ACTIVAR AHORA'}</button>
-  <button class="ab-btn ab-ghost" type="button" id="abCancel">Cancelar</button>
+  <button class="ab-cancel" type="button" id="abCancel">Cancelar</button>
   <div id="abMsg" style="margin-top:10px"></div>
  </form>
  ${data?.recommendation?`<div class="ab-status">💡 <b>Recomendación Kravion:</b> ${esc(data.recommendation)}</div>`:''}
  ${c?.reports?.length?`<h3>Reportes por publicación</h3>${c.reports.map(reportHtml).join('')}`:''}`;
  const msg=t2=>{const m=$('#abMsg');if(m)m.textContent=t2;};
- const missing=()=>{
-  const list=[];
-  if(!$('#abIg').value.trim().replace(/^@/,'').trim())list.push('Escribe tu usuario de Instagram');
+ const syncState=()=>{
+  const ig=cleanIg($('#abIg').value),list=[];
+  if(!ig)list.push('Escribe tu usuario de Instagram');
   if(!$('#abSize').value)list.push('Elige un plan');
   const box=$('#abMissing');
-  if(box){box.style.display=list.length?'block':'none';box.innerHTML=list.length?'⚠️ <b>Falta:</b><br>• '+list.join('<br>• '):'';}
+  if(box){box.style.display='none';box.innerHTML='';}
+  const btn=$('#abSave');
+  if(btn&&!busy){
+   btn.textContent=!ig?'Escribe tu @usuario para activar':(c?'Guardar y seguir':'🚀 ACTIVAR AHORA');
+   btn.classList.toggle('ab-waiting',!ig);
+   btn.classList.toggle('ab-ready',!!ig);
+   btn.setAttribute('aria-disabled',ig?'false':'true');
+  }
+  const det=$('#abDetected');
+  if(det){
+   const verified=!!(ig&&c&&cleanIg(c.igUsername)===ig&&c.baselineDone&&!c.lastError);
+   const saved=!!(ig&&!verified&&savedIg()===ig);
+   det.style.display=verified||saved?'block':'none';
+   det.className='ab-detected'+(saved?' saved':'');
+   det.textContent=verified?`✓ @${ig} detectado`:saved?`@${ig} guardado en este teléfono`:'';
+  }
+  const warn=$('#abBalanceWarn'),wallet=Number(data?.walletCoins);
+  if(warn){
+   const size=$('#abSize').value,foto=Number(data?.plans?.[size]?.foto?.total),video=Number(data?.plans?.[size]?.video?.total);
+   const needed=Math.max(foto||0,video||0),missingCoins=Math.max(0,needed-wallet);
+   if(Number.isFinite(wallet)&&needed>0&&missingCoins>0){
+    const partial=$('#abPartial')?.checked;
+    const reaches=foto&&wallet>=foto?'foto':video&&wallet>=video?'video':'';
+    warn.style.display='block';
+    warn.innerHTML=`⚠️ <b>Te faltan 🪙 ${fmt(missingCoins)} coins</b> para este plan completo.${partial?' Con saldo parcial activo, Kravion enviará solo lo que sí alcance.':reaches?` Con tu saldo sí alcanza para ${reaches}, pero no para el otro formato.`:' Activa saldo parcial en Avanzado o recarga para cubrirlo completo.'}<button type="button" id="abRecharge">Recargar coins</button>`;
+    $('#abRecharge').onclick=()=>{closeSheet();if(window.openWallet)window.openWallet(Math.ceil(missingCoins));};
+   }else{warn.style.display='none';warn.innerHTML='';}
+  }
   return list;
  };
- $('#abIg').addEventListener('input',missing);$('#abSize').addEventListener('change',missing);
+ const missing=()=>{
+  const list=syncState(),box=$('#abMissing');
+  if(box&&list.length){box.style.display='block';box.innerHTML='⚠️ <b>Falta:</b><br>• '+list.join('<br>• ');}
+  return list;
+ };
+ $('#abIg').addEventListener('input',()=>{rememberIg($('#abIg').value);syncState();});
+ $('#abSize').addEventListener('change',syncState);
+ $('#abPartial').addEventListener('change',syncState);
+ syncState();
  $('#abNight').addEventListener('change',e=>{$('#abNightStart').disabled=!e.target.checked;$('#abNightEnd').disabled=!e.target.checked;});
  $('#abCancel').onclick=closeSheet;
  $('#abForm').onsubmit=async e=>{
-  e.preventDefault();if(busy)return;if(missing().length){$('#abIg').focus();return;}busy=true;render();
-  try{
-   const d=await api('autoboost-save',{igUsername:$('#abIg').value,comboSize:Number($('#abSize').value),
+  e.preventDefault();if(busy)return;if(missing().length){$('#abIg').focus();return;}
+  const payload={igUsername:$('#abIg').value,comboSize:Number($('#abSize').value),
     mode:$('#abMode').value,capPost:Number($('#abCapPost').value),capDay:Number($('#abCapDay').value),
     capMonth:Number($('#abCapMonth').value),nightOn:$('#abNight').checked,
-    nightStart:$('#abNightStart').value,nightEnd:$('#abNightEnd').value,partial:$('#abPartial').checked});
+    nightStart:$('#abNightStart').value,nightEnd:$('#abNightEnd').value,partial:$('#abPartial').checked};
+  rememberIg(payload.igUsername);busy=true;render();
+  try{
+   const d=await api('autoboost-save',payload);
    data={...data,config:d.config};busy=false;render();
    msg(d.read===false?'Activado. Instagram no dejó leer el perfil en la primera revisión; Kravion reintenta solo y no cobrará publicaciones viejas.'
     :'✅ AutoBoost activo. Línea base tomada: solo actuará con publicaciones nuevas.');
