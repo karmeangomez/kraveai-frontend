@@ -2611,22 +2611,88 @@ function abInNight(cfg,now=Date.now()){
    y aun así un cliente IG conocido de KraveAI nunca se marca no encontrado. */
 const IG_NOT_FOUND_TEXT=/(sorry, this page isn'?t available|page not found|the link you followed may be broken|user not found|usuario no encontrado|esta p[aá]gina no est[aá] disponible)/i;
 const IG_BLOCK_TEXT=/(checkpoint|challenge_required|please wait a few minutes|rate limit|too many requests|login_required|accounts\/login|inicia sesi[oó]n)/i;
+function igOgMeta(html,prop){
+ const esc=prop.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ const m=html.match(new RegExp('property="'+esc+'" content="([^"]*)"'))||html.match(new RegExp('content="([^"]*)" property="'+esc+'"'));
+ return m?m[1].replace(/&amp;/g,'&').replace(/&#0?64;/g,'@').replace(/&#x2022;/g,'•'):'';
+}
+function igParseProfileHtml(u,html){
+ const ogTitle=igOgMeta(html,'og:title'),ogDesc=igOgMeta(html,'og:description');
+ const exactOg=new RegExp('\\(@'+u.replace(/\./g,'\\.')+'\\)','i').test(ogTitle);
+ const followersExact=igNum(html,'follower_count');
+ const meta=ogDesc.match(/([\d.,]+[KM]?)\s+(?:Followers|seguidores),\s+([\d.,]+[KM]?)\s+(?:Following|seguidos),\s+([\d.,]+[KM]?)\s+(?:Posts|publicaciones)/i);
+ const isPrivate=/"is_private":true/.test(html);
+ const isPublicFlag=/"is_private":false/.test(html);
+ if(!exactOg&&followersExact==null&&!meta&&!isPrivate)return null;
+ const posts=[];const seen=new Set();
+ /* Timeline moderno: polaris_ordered_timeline_connection con "code";
+    formato viejo: "shortcode". Ambos cuentan como lectura real. */
+ const tlAt=html.indexOf('polaris_ordered_timeline_connection');
+ const scope=tlAt>=0?html.slice(tlAt,tlAt+400000):html;
+ const re=/"(?:shortcode|code)":"([A-Za-z0-9_-]{5,20})"/g;let m;
+ while((m=re.exec(scope))&&posts.length<12){
+  const code=m[1];if(seen.has(code))continue;
+  const around=scope.slice(Math.max(0,m.index-500),m.index+1500);
+  if(tlAt<0&&!/"shortcode"/.test(scope.slice(m.index,m.index+15)))continue;
+  seen.add(code);
+  const isVideo=/"is_video":true/.test(around)||/XIGPolarisVideoMedia|GraphVideo/.test(around);
+  const isCarousel=/XIGPolarisCarouselMedia|GraphSidecar/.test(around);
+  const pkM=around.match(/"pk":"(\d{6,})"/);
+  const likesM=around.match(/"edge_liked_by":\{"count":(\d+)\}/)||around.match(/"edge_media_preview_like":\{"count":(\d+)\}/)||around.match(/"like_count":(\d+)/);
+  const comM=around.match(/"edge_media_to_comment":\{"count":(\d+)\}/)||around.match(/"comment_count":(\d+)/);
+  const viewsM=around.match(/"video_view_count":(\d+)/)||around.match(/"play_count":(\d+)/);
+  const takenM=around.match(/"taken_at_timestamp":(\d+)/)||around.match(/"taken_at":(\d{9,})/);
+  const thumbM=around.match(/"display_uri":"([^"]+)"/)||around.match(/"display_url":"([^"]+)"/);
+  posts.push({id:pkM?pkM[1]:code,shortcode:code,kind:isVideo?'video':(isCarousel?'carrusel':'foto'),
+   link:'https://www.instagram.com/'+(isVideo?'reel':'p')+'/'+code+'/',
+   takenAt:takenM?new Date(Number(takenM[1])*1000).toISOString():null,
+   likes:likesM?Number(likesM[1]):null,comments:comM?Number(comM[1]):null,
+   views:viewsM?Number(viewsM[1]):null,thumb:thumbM?thumbM[1].replace(/\\\//g,'/'):''});
+ }
+ const mediaCount=igNum(html,'media_count')??(meta?igCompact(meta[3]):null);
+ const fullName=igStr(html,'full_name')||(ogTitle?ogTitle.replace(/\s*\(@[^)]+\).*$/,'').trim():'');
+ return{username:u,status:isPrivate?'private':'public',exists:true,private:isPrivate?true:(isPublicFlag?false:false),
+  followers:followersExact??(meta?igCompact(meta[1]):null),
+  following:igNum(html,'following_count')??(meta?igCompact(meta[2]):null),mediaCount,
+  fullName,pic:igStr(html,'profile_pic_url')||igOgMeta(html,'og:image'),posts,
+  postsRead:posts.length>0||mediaCount===0,source:'instagram-html-og'};
+}
 async function igProfileStatus(username){
  const raw=String(username||'').trim().replace(/^@/,'').toLowerCase();
  const u=(typeof IG_ALIAS!=='undefined'&&IG_ALIAS[raw])||raw;
  if(!/^[a-z0-9._]{1,30}$/.test(u))return{username:u,status:'not_found',exists:false,private:false,posts:[],postsRead:false,strongNotFound:true,source:'validacion'};
+ /* Cadena real para desconocidos (sin lista conocida):
+    1) HTML público con og:title/og:description exactos (3 variantes UA),
+    2) web_profile_info, 3) embed como apoyo. Sin cf cacheEverything:
+    cachear un bloqueo/login convertía cuentas reales en "no existe". */
+ const htmlVariants=[
+  {url:'https://www.instagram.com/'+encodeURIComponent(u)+'/',headers:{'User-Agent':'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)','Accept':'text/html','Accept-Language':'en-US,en;q=0.9'}},
+  {url:'https://www.instagram.com/'+encodeURIComponent(u)+'/?hl=en',headers:{'User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1','Accept':'text/html','Accept-Language':'en-US,en;q=0.9'}},
+  {url:'https://www.instagram.com/'+encodeURIComponent(u)+'/',headers:{'User-Agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36','Accept':'text/html,application/xhtml+xml','Accept-Language':'es-MX,es;q=0.9,en;q=0.8'}}
+ ];
+ let html404=0,htmlExplicit=0,htmlBlocked=0,htmlErrorPage=0,htmlStatus=null,htmlTried=0;
+ for(const v of htmlVariants){
+  try{
+   const r=await fetch(v.url,{headers:v.headers,redirect:'follow'}).catch(()=>null);
+   if(!r)continue;htmlTried++;htmlStatus=r.status;
+   const body=await r.text().catch(()=>'');
+   if(r.ok){
+    const parsed=igParseProfileHtml(u,body);
+    if(parsed)return parsed;
+    if(/<title>Instagram<\/title>/.test(body)&&/PolarisError/.test(body))htmlErrorPage++;
+    else htmlBlocked++;
+   }else if(r.status===404){
+    html404++;if(IG_NOT_FOUND_TEXT.test(body))htmlExplicit++;
+    if(IG_BLOCK_TEXT.test(body))htmlBlocked++;
+   }else if(r.status===401||r.status===403||r.status===429)htmlBlocked++;
+  }catch(e){}
+ }
  let api404=false,apiExplicit=false,apiBlocked=false,apiStatus=null;
  try{
   const r=await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username='+encodeURIComponent(u),{
-   headers:{'x-ig-app-id':'936619743392459','User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','Accept':'application/json'},
-   cf:{cacheTtl:300,cacheEverything:true}}).catch(()=>null);
+   headers:{'x-ig-app-id':'936619743392459','User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','Accept':'application/json','Referer':'https://www.instagram.com/'+encodeURIComponent(u)+'/','x-requested-with':'XMLHttpRequest'}}).catch(()=>null);
   apiStatus=r?r.status:null;
-  if(r&&r.status===404){
-   api404=true;
-   const body=await r.text().catch(()=>'');
-   apiExplicit=IG_NOT_FOUND_TEXT.test(body);
-   apiBlocked=IG_BLOCK_TEXT.test(body);
-  }else if(r&&r.ok){
+  if(r&&r.ok){
    const d=await r.json().catch(()=>null);const user=d&&d.data&&d.data.user;
    if(user){
     const edges=user.edge_owner_to_timeline_media?.edges||[];
@@ -2643,54 +2709,21 @@ async function igProfileStatus(username){
      following:user.edge_follow?.count??null,mediaCount:user.edge_owner_to_timeline_media?.count??null,
      fullName:user.full_name||'',pic:user.profile_pic_url_hd||user.profile_pic_url||'',posts,postsRead:true,source:'instagram-publico'};
    }
+  }else if(r&&r.status===404){
+   api404=true;const body=await r.text().catch(()=>'');
+   apiExplicit=IG_NOT_FOUND_TEXT.test(body);apiBlocked=IG_BLOCK_TEXT.test(body);
   }else if(r&&(r.status===401||r.status===403||r.status===429))apiBlocked=true;
  }catch(e){}
- let html404=false,htmlExplicit=false,htmlBlocked=false,htmlStatus=null;
- try{
-  const r=await fetch('https://www.instagram.com/'+encodeURIComponent(u)+'/',{
-   headers:{'User-Agent':'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)','Accept':'text/html','Accept-Language':'en-US,en;q=0.9'},
-   cf:{cacheTtl:300,cacheEverything:true}}).catch(()=>null);
-  htmlStatus=r?r.status:null;
-  if(r&&r.status===404){
-   html404=true;
-   const body=await r.text().catch(()=>'');
-   htmlExplicit=IG_NOT_FOUND_TEXT.test(body);
-   htmlBlocked=IG_BLOCK_TEXT.test(body);
-  }else if(r&&r.ok){
-   const html=await r.text().catch(()=>'');
-   const followers=igNum(html,'follower_count');
-   const isPrivate=/"is_private":true/.test(html);
-   if(followers!=null||/"shortcode"/.test(html)||isPrivate){
-    const posts=[];const seen=new Set();
-    const re=/"shortcode":"([A-Za-z0-9_-]{5,20})"/g;let m;
-    while((m=re.exec(html))&&posts.length<12){
-     const code=m[1];if(seen.has(code))continue;seen.add(code);
-     const around=html.slice(Math.max(0,m.index-600),m.index+1200);
-     const isVideo=/"is_video":true/.test(around);
-     const likesM=around.match(/"edge_liked_by":\{"count":(\d+)\}/)||around.match(/"edge_media_preview_like":\{"count":(\d+)\}/);
-     const comM=around.match(/"edge_media_to_comment":\{"count":(\d+)\}/);
-     const viewsM=around.match(/"video_view_count":(\d+)/);
-     const takenM=around.match(/"taken_at_timestamp":(\d+)/);
-     posts.push({id:code,shortcode:code,kind:isVideo?'video':'foto',
-      link:'https://www.instagram.com/'+(isVideo?'reel':'p')+'/'+code+'/',
-      takenAt:takenM?new Date(Number(takenM[1])*1000).toISOString():null,
-      likes:likesM?Number(likesM[1]):null,comments:comM?Number(comM[1]):null,
-      views:viewsM?Number(viewsM[1]):null,thumb:''});
-    }
-    const mediaCount=igNum(html,'media_count');
-    return{username:u,status:isPrivate?'private':'public',exists:true,private:isPrivate,followers,
-     following:igNum(html,'following_count'),mediaCount,
-     fullName:igStr(html,'full_name'),pic:igStr(html,'profile_pic_url'),posts,
-     postsRead:posts.length>0||mediaCount===0,source:'instagram-html'};
-   }
-   htmlBlocked=true; /* 200 sin datos = muro de login/bloqueo, no ausencia */
-  }else if(r&&(r.status===401||r.status===403||r.status===429))htmlBlocked=true;
- }catch(e){}
- /* Prueba fuerte y solo esa: doble 404 explícito, sin bloqueo en ninguna. */
- if(api404&&html404&&apiExplicit&&htmlExplicit&&!apiBlocked&&!htmlBlocked)
-  return{username:u,status:'not_found',exists:false,private:false,posts:[],postsRead:false,strongNotFound:true,source:'instagram-404-confirmado'};
+ /* No encontrado solo con prueba fuerte y repetida:
+    - 2+ HTML de error de Instagram (título genérico + PolarisError, sin
+      og del usuario y sin muro de login), o
+    - API 404 explícito + HTML 404 explícito, sin bloqueo. */
+ if(htmlErrorPage>=2&&!htmlBlocked)
+  return{username:u,status:'not_found',exists:false,private:false,posts:[],postsRead:false,strongNotFound:true,source:'instagram-html-error-confirmado',apiStatus,htmlStatus};
+ if(api404&&apiExplicit&&html404>=1&&htmlExplicit>=1&&!apiBlocked&&!htmlBlocked)
+  return{username:u,status:'not_found',exists:false,private:false,posts:[],postsRead:false,strongNotFound:true,source:'instagram-404-confirmado',apiStatus,htmlStatus};
  return{username:u,status:'pending',exists:null,private:null,posts:[],postsRead:false,
-  source:'instagram-bloqueo',httpStatus:htmlStatus??apiStatus,apiStatus,htmlStatus};
+  source:'instagram-bloqueo',httpStatus:htmlStatus??apiStatus,apiStatus,htmlStatus,htmlTried,htmlErrorPage};
 }
 /* Evidencia de existencia guardada en KraveAI: clientes IG conocidos y su
    snapshot del servidor (o un perfil ya leído antes). Si Instagram bloquea
