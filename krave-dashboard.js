@@ -134,7 +134,24 @@ function refreshAccessUI(){
   if(title)title.textContent=id.name;
   if(pname)pname.textContent=id.name;
   if(sub)sub.textContent=id.admin?'Tu perfil y ajustes de KraveAI.':('Cuenta @'+id.username+' creada por Admin.');
-  if(id.admin){const meter=$('#kraveCoinMeter');if(meter)meter.hidden=true;const amount=$('#kraveCoinAmount');if(amount)amount.textContent='—';const badge=$('#kraveLevelBadgeTop');if(badge)badge.hidden=true;const card=$('#kraveLevelCard');if(card)card.hidden=true;}
+  if(id.admin){
+    const meter=$('#kraveCoinMeter');if(meter)meter.hidden=true;
+    const amount=$('#kraveCoinAmount');if(amount)amount.textContent='—';
+    document.body.classList.remove('krave-level-nuevo','krave-level-bronce','krave-level-plata','krave-level-oro','krave-level-transforming','krave-level-transformed');
+    document.body.classList.add('krave-level-supremo');
+    const badge=$('#kraveLevelBadgeTop');
+    if(badge){badge.hidden=false;badge.textContent='👑 SUPREMO';badge.className='krave-level-badge-top lvl-supremo';badge.title='Admin Supremo · Kravion, el Supremo';}
+    const card=$('#kraveLevelCard');
+    if(card){card.hidden=false;card.className='krave-level-card lvl-supremo';}
+    const lb=$('#kraveLevelBadge');if(lb)lb.textContent='👑 SUPREMO ULTRA';
+    const spent=$('#kraveLevelSpent');if(spent)spent.textContent='Kravion, el Supremo';
+    const fill=$('#kraveLevelFill');if(fill)fill.style.width='100%';
+    const next=$('#kraveLevelNext');if(next)next.textContent='Nivel máximo absoluto · por encima de Bronce, Plata y Oro.';
+    const ben=$('#kraveLevelBenefits');if(ben)ben.textContent='Control total de KraveAI · guardia, clientes, coins y pedidos.';
+    const mascotName=$('#profileMascotName');if(mascotName)mascotName.textContent='Kravion, el Supremo';
+  }else{
+    document.body.classList.remove('krave-level-supremo');
+  }
   if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter();
   if(!id.admin&&typeof showView==='function'){
     const forbidden=document.getElementById('view-accounts')?.classList.contains('active')||(!vip&&document.getElementById('view-clients')?.classList.contains('active'));
@@ -155,7 +172,7 @@ function refreshProfile(){
   const name=$('#kraveMascotaNombre')?.textContent?.replace(/^✦\s*/,'');
   if(name)$('#profileMascotName').textContent=name;
   $('#profileAaState').textContent=(document.documentElement.dataset.fontScale||100)+'%';
-  if(kraveLevel)kraveApplyLevel(kraveLevel);
+  if(id.admin)refreshAccessUI();else if(kraveLevel)kraveApplyLevel(kraveLevel,kraveLevel.username);
   applyTheme(themeMode(),false);
 }
 function openProfile(){if(window.kraveSetNav)window.kraveSetNav('profile');refreshProfile();openSheet('profileSheet');}
