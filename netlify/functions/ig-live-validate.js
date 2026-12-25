@@ -72,6 +72,21 @@ exports.handler = async (event) => {
       else blocked++;
     } catch { blocked++; }
   }
+  // Ruta Threads en vivo: mismo @usuario, og:title exacto prueba que la
+  // cuenta existe aunque Instagram bloquee el perfil. No prueba si es
+  // privada ni trae publicaciones: queda detectada/pendiente de lectura.
+  try {
+    const r = await fetch('https://www.threads.com/@' + encodeURIComponent(u), { headers: variants[0], redirect: 'follow' });
+    const body = await r.text().catch(() => '');
+    const ogTitle = ogMeta(body, 'og:title'), ogDesc = ogMeta(body, 'og:description');
+    if (r.ok && new RegExp('\\(@' + u.replace(/\./g, '\\.') + '\\)|@' + u.replace(/\./g, '\\.') + '\\s', 'i').test(ogTitle + ' ')) {
+      const fol = ogDesc.match(/([\d.,]+[KM]?)\s+Followers/i);
+      const v = { username: u, status: 'pending', exists: true, private: null, followers: fol ? compact(fol[1]) : null,
+        following: null, mediaCount: null, fullName: ogTitle.replace(/\s*\(@[^)]+\).*$/, '').replace(/^@\S+\s*•.*$/, '').trim(),
+        pic: ogMeta(body, 'og:image'), posts: [], postsRead: false, pendingRead: true, source: 'threads-en-vivo-netlify' };
+      cache.set(u, { at: Date.now(), v }); return json(200, { ok: true, validation: v });
+    }
+  } catch {}
   const v = (errorPages >= 2 && !blocked)
     ? { username: u, status: 'not_found', exists: false, private: false, posts: [], postsRead: false, source: 'instagram-en-vivo-netlify', httpStatus: lastStatus }
     : { username: u, status: 'pending', exists: null, private: null, posts: [], postsRead: false, source: 'instagram-bloqueo-netlify', httpStatus: lastStatus };
