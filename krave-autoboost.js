@@ -9,7 +9,7 @@ const fmt=n=>n==null?'—':Number(n).toLocaleString('es-MX');
 const SIZE_NAMES={5000:'Pequeño',10000:'Mediano',25000:'Grande',50000:'Artista'};
 const MODE_NAMES={natural:'Natural · ritmo humano',rapido:'Rápido · en minutos',vip:'VIP · prioridad máxima'};
 const TYPE_NAMES={likes:'❤️ Me gusta',views:'▶️ Vistas',comments:'💬 Comentarios',saves:'🔖 Guardados',shares:'↗️ Compartidos'};
-let data=null,busy=false;
+let data=null,busy=false,validation=null,validationFor='',validationTimer=null,validationSeq=0;
 function tokens(){return{admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};}
 async function api(action,body={},silent=false){
  const t=tokens();
@@ -57,6 +57,8 @@ css.textContent=`
 .ab-missing{display:none;margin-top:10px;padding:11px 13px;border-radius:14px;background:rgba(251,191,36,.13);border:1px solid rgba(251,191,36,.45);color:#fde68a;line-height:1.45;font-size:.92rem}
 .ab-detected{display:none;margin-top:7px;font-size:.86rem;font-weight:800;color:#6ee7b7}
 .ab-detected.saved{color:#c4b5fd}
+.ab-detected.warn{color:#fcd34d}.ab-detected.err{color:#fda4af}.ab-detected.pending{color:#fcd34d}.ab-detected.checking{color:rgba(255,255,255,.7)}
+.ab-monitor{margin-top:10px;padding:11px 13px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);font-size:.9rem;line-height:1.55}
 .ab-balance-warn{display:none;margin-top:10px;padding:12px 13px;border-radius:16px;background:rgba(244,63,94,.13);border:1px solid rgba(244,63,94,.5);color:#fecdd3;line-height:1.45;font-size:.92rem}
 .ab-balance-warn button{margin-top:9px;width:100%;padding:11px;border:0;border-radius:13px;background:linear-gradient(90deg,#f43f5e,#7c3aed);color:#fff;font-weight:900;cursor:pointer}
 .ab-cancel{display:block;margin:12px auto 0;padding:6px 10px;border:0;background:transparent;color:rgba(255,255,255,.68);font-weight:700;cursor:pointer}
@@ -81,6 +83,20 @@ $('#abClose').onclick=closeSheet;
 function closeSheet(){sheet.classList.remove('open');document.body.style.overflow='';}
 function planTotal(size,kind){const p=data?.plans?.[size]?.[kind];return p?fmt(p.total):'—';}
 function cleanIg(v){return String(v||'').trim().replace(/^@/,'').toLowerCase();}
+function ago(iso){if(!iso)return'—';const ms=Date.now()-Date.parse(iso);if(!Number.isFinite(ms))return'—';
+ if(ms<60000)return'hace menos de 1 min';const m=Math.round(ms/60000);
+ if(m<60)return`hace ${m} min`;const h=Math.round(m/60);if(h<24)return`hace ${h} h`;
+ return new Date(iso).toLocaleString('es-MX');}
+function monitorLabel(c){
+ if(!c)return'';
+ if(!c.active)return'⚪ Apagado';
+ if(c.paused)return'⏸ Pausado por ti';
+ const st=c.monitorStatus||c.checkStatus||c.validationStatus;
+ if(st==='private')return'⚠️ Cuenta privada · monitoreo en pausa';
+ if(st==='not_found')return'❌ Usuario no encontrado';
+ if(st==='pending')return'⏳ Pendiente de verificación';
+ return'🟢 Monitoreando ✓';
+}
 function accountKey(){try{return JSON.parse(localStorage.getItem('krave_user_profile')||'{}').username||'cliente';}catch(e){return 'cliente';}}
 function savedIg(){try{return cleanIg(localStorage.getItem('krave_autoboost_ig_'+accountKey())||'');}catch(e){return '';}}
 function rememberIg(v){const ig=cleanIg(v);if(!/^[a-z0-9._]{1,30}$/.test(ig))return;try{localStorage.setItem('krave_autoboost_ig_'+accountKey(),ig);}catch(e){}}
@@ -104,7 +120,7 @@ function render(){
  const t=tokens();
  if(t.admin&&data?.admin){
   body.innerHTML=`<div class="ab-status"><b>Admin:</b> ${data.configs.length} cliente(s) con AutoBoost.</div>`+
-   data.configs.map(c=>`<div class="ab-report"><b>@${esc(c.username)}</b> → IG @${esc(c.igUsername)} · ${c.active?(c.paused?'pausado':'activo'):'apagado'} · combo ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]}<br><small>Última revisión: ${c.lastCheckAt?new Date(c.lastCheckAt).toLocaleString('es-MX'):'—'}${c.lastError?' · '+esc(c.lastError):''}</small></div>`).join('');
+   data.configs.map(c=>`<div class="ab-report"><b>@${esc(c.username)}</b> → IG @${esc(c.igUsername)} · ${c.active?(c.paused?'pausado':'activo'):'apagado'} · combo ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]}<br><small>${monitorLabel(c)} · Última revisión: ${ago(c.lastCheckAt)} · Última publicación detectada: ${c.lastDetectedAt?ago(c.lastDetectedAt):'ninguna todavía'}${c.lastError?'<br>'+esc(c.lastError):''}</small></div>`).join('');
   return;
  }
  const c=data?.config;
@@ -112,7 +128,14 @@ function render(){
  const status=c?`<div class="ab-status"><span class="ab-pill">${c.active?(c.paused?'⏸ PAUSADO':'● ACTIVO'):'APAGADO'}</span>
   <div style="margin-top:8px"><b>@${esc(c.igUsername)}</b> · combo ${SIZE_NAMES[c.comboSize]} · modo ${MODE_NAMES[c.mode].split(' ·')[0]}<br>
   Saldo: 🪙 ${fmt(data.walletCoins)} coins · Comprometido hoy 🪙 ${fmt(c.committed?.day)} · este mes 🪙 ${fmt(c.committed?.month)}<br>
-  <small>Última revisión: ${c.lastCheckAt?new Date(c.lastCheckAt).toLocaleString('es-MX'):'—'}${c.baselineDone?'':' · esperando primera lectura (línea base, sin cobrar publicaciones viejas)'}${c.lastError?'<br>⚠️ '+esc(c.lastError):''}</small></div>
+  </div>
+  <div class="ab-monitor"><b>Estado: ${monitorLabel(c)}</b><br>
+  Última revisión: ${ago(c.lastCheckAt)}${c.lastSuccessfulCheckAt?' · última lectura buena: '+ago(c.lastSuccessfulCheckAt):''}<br>
+  Última publicación detectada: ${c.lastDetectedAt?ago(c.lastDetectedAt)+(c.lastDetectedKind?' · '+esc(c.lastDetectedKind):''):'ninguna todavía'}<br>
+  ${c.lastSeenShortcode?`Última publicación vista: <a href="https://www.instagram.com/p/${esc(c.lastSeenShortcode)}/" target="_blank" rel="noopener" style="color:#67e8f9">${esc(c.lastSeenShortcode)}</a> · ` :''}${c.followers!=null?'seguidores '+fmt(c.followers)+' · ':''}${c.mediaCount!=null?'publicaciones '+fmt(c.mediaCount):''}
+  ${c.baselineDone?'':'<br>Esperando primera lectura (línea base, sin cobrar publicaciones viejas).'}
+  ${c.active&&!c.paused?'<br><small>Kravion revisa tu perfil cada ~10 minutos.</small>':''}
+  ${c.lastError?'<br>'+esc(c.lastError):''}</div>
   <button class="ab-btn ab-ghost" id="abCheck" ${busy?'disabled':''}>↻ Revisar ahora</button>
   <button class="ab-btn ab-ghost" id="abPause" ${busy?'disabled':''}>${c.paused?'▶ Reanudar':'⏸ Pausar en un toque'}</button>
   <button class="ab-btn ab-danger" id="abOff" ${busy?'disabled':''}>Apagar AutoBoost</button></div>`:'';
@@ -155,23 +178,41 @@ function render(){
  const syncState=()=>{
   const ig=cleanIg($('#abIg').value),list=[];
   if(!ig)list.push('Escribe tu usuario de Instagram');
+  const vv=(validation&&validationFor===ig)?validation:null;
+  if(vv&&vv.status==='private')list.push('Esta cuenta es privada: hazla pública para monitorearla');
+  if(vv&&vv.status==='not_found')list.push('Usuario no encontrado: revisa el @usuario');
   if(!$('#abSize').value)list.push('Elige un plan');
   const box=$('#abMissing');
   if(box){box.style.display='none';box.innerHTML='';}
   const btn=$('#abSave');
   if(btn&&!busy){
-   btn.textContent=!ig?'Escribe tu @usuario para activar':(c?'Guardar y seguir':'🚀 ACTIVAR AHORA');
-   btn.classList.toggle('ab-waiting',!ig);
-   btn.classList.toggle('ab-ready',!!ig);
-   btn.setAttribute('aria-disabled',ig?'false':'true');
+   const blocked=v&&(v.status==='private'||v.status==='not_found');
+   btn.textContent=!ig?'Escribe tu @usuario para activar'
+    :blocked?(v.status==='private'?'Cuenta privada: no se puede monitorear':'Usuario no encontrado')
+    :(c?'Guardar y seguir':'🚀 ACTIVAR AHORA');
+   btn.classList.toggle('ab-waiting',!ig||!!blocked);
+   btn.classList.toggle('ab-ready',!!ig&&!blocked);
+   btn.setAttribute('aria-disabled',ig&&!blocked?'false':'true');
   }
   const det=$('#abDetected');
+  const v=(validation&&validationFor===ig)?validation:null;
   if(det){
-   const verified=!!(ig&&c&&cleanIg(c.igUsername)===ig&&c.baselineDone&&!c.lastError);
-   const saved=!!(ig&&!verified&&savedIg()===ig);
-   det.style.display=verified||saved?'block':'none';
-   det.className='ab-detected'+(saved?' saved':'');
-   det.textContent=verified?`✓ @${ig} detectado`:saved?`@${ig} guardado en este teléfono`:'';
+   if(!ig){det.style.display='none';det.textContent='';}
+   else if(v){
+    det.style.display='block';
+    det.className='ab-detected'+(v.status==='public'?'':v.status==='private'?' warn':v.status==='not_found'?' err':' pending');
+    det.textContent=v.message+(v.status==='public'&&v.followers!=null?` · ${fmt(v.followers)} seguidores`:'')+(v.status==='public'&&v.mediaCount!=null?` · ${fmt(v.mediaCount)} publicaciones`:'');
+   }else if(c&&cleanIg(c.igUsername)===ig&&c.validationStatus){
+    det.style.display='block';
+    det.className='ab-detected'+(c.validationStatus==='public'?'':c.validationStatus==='private'?' warn':c.validationStatus==='not_found'?' err':' pending');
+    det.textContent=c.validationStatus==='public'?`✓ @${ig} detectado · cuenta pública`
+     :c.validationStatus==='private'?'⚠️ Esta cuenta es privada, no se puede monitorear'
+     :c.validationStatus==='not_found'?'❌ Usuario no encontrado'
+     :'⏳ Pendiente de verificación: Instagram no dejó leer el perfil; Kravion reintenta solo.';
+   }else{
+    det.style.display='block';det.className='ab-detected checking';
+    det.textContent=`Verificando @${ig} en Instagram…`;
+   }
   }
   const warn=$('#abBalanceWarn'),wallet=Number(data?.walletCoins);
   if(warn){
@@ -192,7 +233,20 @@ function render(){
   if(box&&list.length){box.style.display='block';box.innerHTML='⚠️ <b>Falta:</b><br>• '+list.join('<br>• ');}
   return list;
  };
- $('#abIg').addEventListener('input',()=>{rememberIg($('#abIg').value);syncState();});
+ const runValidate=async()=>{
+  const ig=cleanIg($('#abIg').value);
+  if(!/^[a-z0-9._]{1,30}$/.test(ig)){validation=null;validationFor='';syncState();return;}
+  const seq=++validationSeq;
+  try{const d=await api('autoboost-validate',{igUsername:ig},true);
+   if(seq!==validationSeq)return;
+   validation=d.validation;validationFor=ig;
+  }catch(e){if(seq!==validationSeq)return;validation={status:'pending',message:'⏳ Pendiente de verificación: Instagram no dejó leer el perfil ahora; Kravion reintenta solo.'};validationFor=ig;}
+  syncState();
+ };
+ $('#abIg').addEventListener('input',()=>{rememberIg($('#abIg').value);
+  validation=null;validationFor='';syncState();
+  clearTimeout(validationTimer);validationTimer=setTimeout(runValidate,700);});
+ if(/^[a-z0-9._]{1,30}$/.test(cleanIg(prefillIg)))runValidate();
  $('#abSize').addEventListener('change',syncState);
  $('#abPartial').addEventListener('change',syncState);
  syncState();
@@ -210,7 +264,7 @@ function render(){
    data={...data,config:d.config};busy=false;render();
    msg(d.read===false?'Activado. Instagram no dejó leer el perfil en la primera revisión; Kravion reintenta solo y no cobrará publicaciones viejas.'
     :'✅ AutoBoost activo. Línea base tomada: solo actuará con publicaciones nuevas.');
-  }catch(err){busy=false;render();msg('⚠️ '+err.message);}
+  }catch(err){busy=false;render();msg(err.message&&/^[⚠️❌⏳]/.test(err.message)?err.message:'⚠️ '+err.message);}
  };
  const bind=(id,fn)=>{const el=$(id);if(el)el.onclick=fn;};
  bind('#abPause',async()=>{busy=true;render();try{const d=await api('autoboost-pause',{});data.config=d.config;}catch(e){}busy=false;render();});
@@ -231,7 +285,8 @@ function paintBar(){
  let title='🛡️ Activar Community Manager 24/7';
  let sub='Kravion comenta y mide por ti · Solo cuando publicas';
  if(data?.admin){title='🛡️ Community Manager 24/7';sub=`${data.configs?.length||0} cliente(s) con AutoBoost · Toca para ver`;}
- else if(c?.active&&!c.paused){title='🛡️ Community Manager 24/7 activo';sub=`@${c.igUsername} · ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]} · Toca para ajustar`;}
+ else if(c?.active&&!c.paused){title='🛡️ Community Manager 24/7 activo';
+  sub=`${monitorLabel(c)} · @${c.igUsername} · última revisión ${ago(c.lastCheckAt)} · Toca para ajustar`;}
  else if(c?.active&&c.paused){title='⏸ Community Manager 24/7 pausado';sub=`@${c.igUsername} · Toca para reanudar`;}
  else if(c){title='🛡️ Activar Community Manager 24/7';sub=`@${c.igUsername} está apagado · Toca para activar`;}
  bar.innerHTML=`<span class="ab-bar-main"><span class="ab-bar-title">${esc(title)}</span><span class="ab-bar-sub">${esc(sub)}</span></span><span class="ab-bar-go">›</span>`;
