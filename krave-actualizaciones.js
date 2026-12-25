@@ -10,12 +10,15 @@ function authHeaders(){
  const a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';
  return a?{'x-krave-admin':a}:u?{'x-krave-user':u}:null;
 }
-async function api(action,body={}){
+async function api(action,body={},userLoad=false){
  const h=authHeaders();if(!h)throw new Error('Inicia sesión primero');
- const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action,...body})});
- const d=await r.json().catch(()=>({}));
- if(!r.ok)throw new Error(d.error||'No se pudo revisar en vivo, inténtalo de nuevo');
- return d;
+ const loadToken=userLoad&&window.kraveKravionLoadingStart?window.kraveKravionLoadingStart('user'):null;
+ try{
+  const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action,...body})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'No se pudo revisar en vivo, inténtalo de nuevo');
+  return d;
+ }finally{ if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken); }
 }
 const esc=s=>String(s??'').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const coins=v=>v==null?'—':Number(v).toLocaleString('es-MX',{maximumFractionDigits:2});
@@ -129,9 +132,9 @@ function paintBar(){
  bar.querySelector('.ku-sub').textContent=nw?nw+' servicio'+(nw===1?'':'s')+' nuevo'+(nw===1?'':'s')+' hoy · precios en coins':n?n+' cambio'+(n===1?'':'s')+' hoy · precios en coins':'precios en coins · ver todo';
  const c=bar.querySelector('.ku-count');c.textContent=n?String(n):'';c.style.display=n?'':'none';
 }
-async function load(refresh=false){
+async function load(refresh=false,userLoad=false){
  if(busy||!authHeaders())return;busy=true;
- try{data=await api('catalog-updates',{refresh});paint();paintBar();}
+ try{data=await api('catalog-updates',{refresh},userLoad);paint();paintBar();}
  catch(e){if(sheet.classList.contains('open'))list.innerHTML='<div class="ku-empty">'+esc(e.message||'No se pudo revisar en vivo')+'</div>';}
  finally{busy=false;}
 }
@@ -139,14 +142,14 @@ function openSheet(){
  sheet.classList.add('open');
  $('#kuAdmin').classList.toggle('show',!!sessionStorage.getItem('krave_admin'));
  if(data)paint();
- load(false);
+ load(false,true);
 }
 $('#kuClose').addEventListener('click',()=>sheet.classList.remove('open'));
 sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.classList.remove('open');});
 $('#kuSearch').addEventListener('input',paint);
 $('#kuFilters').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
- if(b.id==='kuRefresh'){list.innerHTML='<div class="ku-empty">Revisando el catálogo en vivo…</div>';load(true);return;}
+ if(b.id==='kuRefresh'){list.innerHTML='<div class="ku-empty">Revisando el catálogo en vivo…</div>';load(true,true);return;}
  filter=b.dataset.f||'all';
  document.querySelectorAll('#kuFilters button[data-f]').forEach(x=>x.classList.toggle('on',x===b));
  paint();
@@ -154,7 +157,7 @@ $('#kuFilters').addEventListener('click',e=>{
 $('#kuPost').addEventListener('click',async()=>{
  const title=$('#kuTitle').value.trim(),text=$('#kuText').value.trim();
  if(!title&&!text)return;
- try{data=await api('catalog-update-post',{title,text});$('#kuTitle').value='';$('#kuText').value='';paint();paintBar();}
+ try{data=await api('catalog-update-post',{title,text},true);$('#kuTitle').value='';$('#kuText').value='';paint();paintBar();}
  catch(e){alert(e.message||'No se pudo publicar');}
 });
 /* Barra discreta: entre el hero y «Elige una red», sin flotar ni tapar. */

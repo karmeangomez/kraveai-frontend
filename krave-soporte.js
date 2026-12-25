@@ -10,10 +10,13 @@ function authHeaders(){
 }
 async function api(action,body={}){
  const h=authHeaders();if(!h)throw new Error('Inicia sesión primero');
- const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action,...body})});
- const d=await r.json().catch(()=>({}));
- if(!r.ok)throw new Error(d.error||'Kravion no pudo responder, inténtalo de nuevo');
- return d;
+ const loadToken=window.kraveKravionLoadingStart?window.kraveKravionLoadingStart('user'):null;
+ try{
+  const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action,...body})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'Kravion no pudo responder, inténtalo de nuevo');
+  return d;
+ }finally{ if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken); }
 }
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const style=document.createElement('style');

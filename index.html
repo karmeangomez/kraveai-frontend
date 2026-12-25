@@ -259,27 +259,46 @@ document.addEventListener('DOMContentLoaded',function(){var imgs=document.images
     </div>
   </div>
   <script>
+  /* Kravion cargando v213: SOLO carga inicial, cambio de página o
+     carga larga iniciada por el usuario. El polling y las
+     actualizaciones silenciosas nunca lo disparan (sin motivo = nada).
+     Debounce 900 ms (450 inicial), cooldown 2.5 s entre apariciones
+     y mínimo visible 450 ms para que no parpadee. */
   (function(){
-    var el=document.getElementById('kraveKravionLoading'),count=0,showTimer=null,maxTimer=null,initialDone=false;
-    function show(){if(el)el.classList.add('show');}
-    function hide(){if(el)el.classList.remove('show');}
-    function schedule(){clearTimeout(showTimer);showTimer=setTimeout(function(){if(count>0||!initialDone)show();},450);}
-    window.kraveKravionLoadingStart=function(){
-      count++;
+    var el=document.getElementById('kraveKravionLoading'),pending={},seq=0,
+        showTimer=null,hideTimer=null,shownAt=0,lastHide=Date.now()-2500,navUntil=Date.now()+6000;
+    function show(){if(el&&!el.classList.contains('show')){el.classList.add('show');shownAt=Date.now();}}
+    function hideNow(){if(el&&el.classList.contains('show')){el.classList.remove('show');lastHide=Date.now();}}
+    function anyPending(){for(var k in pending)return true;return false;}
+    function scheduleShow(baseDelay){
       clearTimeout(showTimer);
-      showTimer=setTimeout(function(){if(count>0)show();},900);
-      clearTimeout(maxTimer);
-      maxTimer=setTimeout(function(){count=0;hide();},15000);
+      var cooldown=Math.max(0,lastHide+2500-Date.now());
+      showTimer=setTimeout(function(){if(anyPending())show();},Math.max(baseDelay,cooldown));
+    }
+    window.kraveKravionLoadingNavigation=function(){navUntil=Date.now()+3000;};
+    window.kraveKravionLoadingArmed=function(){return Date.now()<navUntil;};
+    window.kraveKravionLoadingStart=function(reason){
+      if(reason!=='user'&&reason!=='navigation'&&reason!=='initial')return null;
+      var token=++seq;
+      pending[token]=setTimeout(function(){window.kraveKravionLoadingStop(token);},15000);
+      clearTimeout(hideTimer);
+      if(!(el&&el.classList.contains('show')))scheduleShow(reason==='initial'?450:900);
+      return token;
     };
-    window.kraveKravionLoadingStop=function(){
-      count=Math.max(0,count-1);
-      if(count===0){clearTimeout(showTimer);clearTimeout(maxTimer);hide();}
+    window.kraveKravionLoadingStop=function(token){
+      if(token==null||!(token in pending))return;
+      clearTimeout(pending[token]);delete pending[token];
+      if(anyPending())return;
+      clearTimeout(showTimer);
+      var wait=Math.max(0,shownAt+450-Date.now());
+      clearTimeout(hideTimer);
+      hideTimer=setTimeout(function(){if(!anyPending())hideNow();},wait);
     };
-    schedule();
-    function done(){initialDone=true;setTimeout(function(){if(count===0)hide();},250);}
+    var initialToken=window.kraveKravionLoadingStart('initial');
+    function done(){setTimeout(function(){window.kraveKravionLoadingStop(initialToken);},250);}
     if(document.readyState==='complete')done();
     else window.addEventListener('load',done,{once:true});
-    setTimeout(function(){initialDone=true;if(count===0)hide();},4500);
+    setTimeout(function(){window.kraveKravionLoadingStop(initialToken);},4500);
   })();
   </script>
   <noscript><main><h1>KraveAI</h1><p>Crecimiento premium para artistas y creadores en Instagram, TikTok, YouTube y más redes sociales, con seguimiento en vivo y soporte Kravion 24/7. Activa JavaScript para entrar a KraveAI.</p></main></noscript>
@@ -587,6 +606,7 @@ function moveNavLiquid(target){
   });
 }
 function showView(key){
+  if(window.kraveKravionLoadingNavigation)window.kraveKravionLoadingNavigation();
   if(!views[key])key='home';
   if(!kraveGoingBack&&kraveViewStack[kraveViewStack.length-1]!==key)kraveViewStack.push(key);
   if(key==='accounts'&&!sessionStorage.getItem('krave_admin'))key='home';
@@ -601,8 +621,8 @@ function showView(key){
 document.querySelectorAll('.nav .item').forEach(el=>el.addEventListener('click',()=>{
   const key=el.getAttribute('data-go');
   kraveSetNav(key);
-  if(key==='coins'){if(window.openWallet)window.openWallet();return;}
-  if(key==='profile'){if(window.kraveOpenProfile)window.kraveOpenProfile();return;}
+  if(key==='coins'){if(window.kraveKravionLoadingNavigation)window.kraveKravionLoadingNavigation();if(window.openWallet)window.openWallet();return;}
+  if(key==='profile'){if(window.kraveKravionLoadingNavigation)window.kraveKravionLoadingNavigation();if(window.kraveOpenProfile)window.kraveOpenProfile();return;}
   showView(key);
 }));
 showView('home');
@@ -1147,6 +1167,7 @@ function paintClientStats(c,stats){
 }
 async function loadClientStats(c){
   paintClientStats(c,null);
+  const loadToken=window.kraveKravionLoadingStart?window.kraveKravionLoadingStart('user'):null;
   try{
     const r=await fetchWithTimeout('https://kraveai-smm.karmeang99.workers.dev',{method:'POST',timeout:12000,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'clients-stats',username:c.user})});
     if(!r.ok) throw new Error('stats');
@@ -1154,6 +1175,7 @@ async function loadClientStats(c){
     if(stats&&stats.profile){ applyApiUserToClient(c,stats.profile); fillModal(c); }
     paintClientStats(c,stats);
   }catch(e){ paintClientStats(c,null); }
+  finally{ if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken); }
 }
 function openCard(user){
   const c=clients.find(x=>x.user===user); if(!c) return;
@@ -1592,11 +1614,11 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261225-comentarios-capas-v212" defer></script>
-<script src="/krave-dashboard.js?v=20261225-comentarios-vision-v211" defer></script>
-<script src="/krave-autoboost.js?v=20261225-comentarios-vision-v211" defer></script>
-<script src="/krave-soporte.js?v=20261224-kravion-agente-v197" defer></script>
-<script src="/krave-actualizaciones.js?v=20261224-kravion-v208" defer></script>
+<script src="/smm-catalog.js?v=20261225-cargando-solo-navegacion-v213" defer></script>
+<script src="/krave-dashboard.js?v=20261225-cargando-solo-navegacion-v213" defer></script>
+<script src="/krave-autoboost.js?v=20261225-cargando-solo-navegacion-v213" defer></script>
+<script src="/krave-soporte.js?v=20261225-cargando-solo-navegacion-v213" defer></script>
+<script src="/krave-actualizaciones.js?v=20261225-cargando-solo-navegacion-v213" defer></script>
 <script src="/krave-mascota.js?v=20261222-kravion-ojos-internos-v173" defer></script>
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>
 </html>

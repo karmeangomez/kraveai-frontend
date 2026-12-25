@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v212 comentarios por capas + banco fan — actualización automática.
+/* KraveAI Service Worker v213 cargando solo navegación/usuario — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v212";
+const CACHE_NAME = "kraveai-v213";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

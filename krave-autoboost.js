@@ -13,12 +13,15 @@ let data=null,busy=false;
 function tokens(){return{admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};}
 async function api(action,body={}){
  const t=tokens();
- const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',
-  ...(t.admin?{'x-krave-admin':t.admin}:{}),...(t.user?{'x-krave-user':t.user}:{})},
-  body:JSON.stringify({action,...body})});
- const d=await r.json().catch(()=>({}));
- if(!r.ok)throw new Error(d.error||'Error '+r.status);
- return d;
+ const loadToken=window.kraveKravionLoadingStart?window.kraveKravionLoadingStart('user'):null;
+ try{
+  const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',
+   ...(t.admin?{'x-krave-admin':t.admin}:{}),...(t.user?{'x-krave-user':t.user}:{})},
+   body:JSON.stringify({action,...body})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.error||'Error '+r.status);
+  return d;
+ }finally{ if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken); }
 }
 const css=document.createElement('style');
 css.textContent=`
