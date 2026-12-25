@@ -986,6 +986,7 @@ refreshAdminUI();refreshAccessUI();
  }
  function maybePushPrompt(){
   if(!auth()||document.body.classList.contains('locked'))return;
+  const vip=document.getElementById('kraveVipBackdrop');if(vip&&!vip.hidden){setTimeout(maybePushPrompt,3000);return;}
   if(pushSupported()&&Notification.permission==='granted'){syncPushSubscription().catch(()=>{});return;}
   const dismissed=Number(localStorage.getItem('krave_push_prompt_at')||0);
   if(Date.now()-dismissed<7*86400000)return;
@@ -1025,7 +1026,7 @@ refreshAdminUI();refreshAccessUI();
  function openNotifs(){paintPushCard();paint();sheet.classList.add('open');document.body.style.overflow='hidden';items.forEach(n=>seen.add(n.id));localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));setTimeout(paint,50);
   try{if(window.KraveAIApp&&KraveAIApp.pedirPermisoNotificaciones)KraveAIApp.pedirPermisoNotificaciones();}catch(e){}registerNative();}
  async function fetchNotifs(h){try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));return r.ok&&Array.isArray(d.notifications)?d.notifications:null;}catch(e){return null;}}
- async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();if(pushSupported()&&Notification.permission==='granted')syncPushSubscription().catch(()=>{});
+ async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();setTimeout(()=>{openFromPush();maybePushPrompt();},600);if(pushSupported()&&Notification.permission==='granted')syncPushSubscription().catch(()=>{});
   try{
    const mine=await fetchNotifs(a.h);
    const still=auth();
