@@ -220,11 +220,43 @@ if(right&&!$('#kraveCoinMeter')){
 }
 $('#aaOpen')?.addEventListener('click',()=>openSheet('aaSheet'));
 let kraveCoinBalance=null,kraveCoinFetching=false,kraveCoinLastFetch=0,kraveLevel=null;
+/* Kravion celebración v208: imagen aprobada exacta en cápsula cristal.
+   Aparece breve al enviar pedido y al subir de nivel, sin tapar pantalla. */
+const kraveCelebrationQueue=[];let kraveCelebrationShowing=false;
+function kraveShowNextCelebration(){
+  if(kraveCelebrationShowing||!kraveCelebrationQueue.length)return;
+  kraveCelebrationShowing=true;
+  const item=kraveCelebrationQueue.shift();
+  document.querySelector('.krave-kravion-celebration')?.remove();
+  const el=document.createElement('div');
+  el.className='krave-kravion-celebration is-'+item.kind;
+  el.setAttribute('role','status');el.setAttribute('aria-live','polite');
+  el.innerHTML='<span class="krave-kravion-capsule"><img src="/mascotas-animadas/kravion-celebracion.webp?v=208" alt="Kravion"></span><span class="krave-kravion-msg"><b></b><small></small></span>';
+  el.querySelector('b').textContent=item.title;
+  el.querySelector('small').textContent=item.text||'';
+  document.body.appendChild(el);
+  try{navigator.vibrate&&navigator.vibrate(item.kind==='level'?[18,50,24]:[12,35,16]);}catch(e){}
+  requestAnimationFrame(()=>el.classList.add('show'));
+  setTimeout(()=>{el.classList.remove('show');setTimeout(()=>{el.remove();kraveCelebrationShowing=false;kraveShowNextCelebration();},420);},item.kind==='level'?3600:3000);
+}
+window.kraveCelebrarKravion=function(kind,title,text){
+  kraveCelebrationQueue.push({kind:kind||'order',title:title||'Pedido enviado',text:text||''});
+  kraveShowNextCelebration();
+};
 function kraveApplyLevel(level){
   if(!level||typeof level!=='object')return;
   kraveLevel=level;
   try{localStorage.setItem('krave_level',JSON.stringify(level));}catch(e){}
   const id=currentIdentity();
+  if(!id.admin&&id.username){
+    const seenKey='krave_level_seen_rank_'+id.username;
+    const seenRaw=localStorage.getItem(seenKey);
+    const seenRank=seenRaw==null?null:Number(seenRaw);
+    if(seenRank!=null&&Number(level.rank)>seenRank){
+      window.kraveCelebrarKravion('level','¡Nuevo nivel: '+level.name+(level.rank>0?' VIP':'')+'!','Kravion se transformó contigo ✦');
+    }
+    try{localStorage.setItem(seenKey,String(level.rank));}catch(e){}
+  }
   document.body.classList.remove('krave-level-nuevo','krave-level-bronce','krave-level-plata','krave-level-oro');
   document.body.classList.add('krave-level-'+level.id);
   const badge=$('#kraveLevelBadgeTop');

@@ -13,11 +13,11 @@
 <meta property="og:title" content="KraveAI | Crecimiento premium para artistas" />
 <meta property="og:description" content="Servicios premium para Instagram, TikTok, YouTube y más, con seguimiento en vivo y soporte Kravion 24/7." />
 <meta property="og:url" content="https://kraveai.netlify.app/" />
-<meta property="og:image" content="https://kraveai.netlify.app/icons/robot-512.png" />
+<meta property="og:image" content="https://kraveai.netlify.app/icons/robot-512.png?v=208" />
 <meta name="twitter:card" content="summary" />
 <meta name="twitter:title" content="KraveAI | Crecimiento premium para artistas" />
 <meta name="twitter:description" content="Servicios premium para Instagram, TikTok, YouTube y más, con seguimiento en vivo y soporte Kravion 24/7." />
-<meta name="twitter:image" content="https://kraveai.netlify.app/icons/robot-512.png" />
+<meta name="twitter:image" content="https://kraveai.netlify.app/icons/robot-512.png?v=208" />
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"WebSite","name":"KraveAI","url":"https://kraveai.netlify.app/","inLanguage":"es-MX","description":"Crecimiento premium para artistas y creadores en redes sociales, con seguimiento en vivo y soporte Kravion 24/7."}
 </script>
@@ -30,10 +30,10 @@
 <meta name="referrer" content="no-referrer">
 
 <!-- FAVICON + PWA ICONS -->
-<link rel="icon" href="/icons/robot-192.png" sizes="192x192">
-<link rel="icon" href="/icons/robot-512.png" sizes="512x512">
-<link rel="apple-touch-icon" href="/icons/robot-180.png">
-<link rel="apple-touch-icon" sizes="180x180" href="/icons/robot-180.png">
+<link rel="icon" href="/icons/robot-192.png?v=208" sizes="192x192">
+<link rel="icon" href="/icons/robot-512.png?v=208" sizes="512x512">
+<link rel="apple-touch-icon" href="/icons/robot-180.png?v=208">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/robot-180.png?v=208">
 
 <!-- iOS PWA (standalone) -->
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -211,11 +211,24 @@
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
 <link rel="stylesheet" href="/smm-catalog.css?v=20261223-ig-vip-arriba-v190">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261224-sonido-vip-v207">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261224-kravion-v208">
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
-<link rel="preload" href="/clients-snapshot.json" as="fetch" crossorigin><script>/* Fluidez Android v2: CSS puro, sin escanear el DOM (el escaneo
+<link rel="preload" href="/clients-snapshot.json" as="fetch" crossorigin>
+<link rel="preload" href="/mascotas-animadas/kravion-celebracion.webp?v=208" as="image">
+<style>
+#kraveKravionLoading{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 50% 42%,rgba(124,58,237,.34),rgba(0,0,0,.88) 58%,#000 100%);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .35s ease,visibility .35s ease}
+#kraveKravionLoading.show{opacity:1;visibility:visible}
+.krave-loading-card{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;color:#fff}
+.krave-loading-capsule{width:min(220px,58vw);aspect-ratio:1;border-radius:50%;overflow:hidden;background:#000;border:1px solid rgba(196,181,253,.9);box-shadow:0 0 44px rgba(147,51,234,.78),0 24px 60px rgba(0,0,0,.7),inset 0 0 28px rgba(124,58,237,.5);animation:kraveLoadingFloat 1.8s ease-in-out infinite}
+.krave-loading-capsule img{display:block;width:100%;height:100%;object-fit:contain;background:#000}
+.krave-loading-card b{font-size:1rem;letter-spacing:.04em;text-shadow:0 0 18px rgba(167,139,250,.9)}
+.krave-loading-ring{width:34px;height:34px;border-radius:50%;border:3px solid rgba(196,181,253,.25);border-top-color:#c4b5fd;border-right-color:#22d3ee;animation:kraveLoadingSpin .8s linear infinite}
+@keyframes kraveLoadingFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-7px) scale(1.018)}}
+@keyframes kraveLoadingSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.krave-loading-capsule,.krave-loading-ring{animation:none}}
+</style><script>/* Fluidez Android v2: CSS puro, sin escanear el DOM (el escaneo
    con MutationObserver+getComputedStyle congelaba Android).
    Cristal solo en barras fijas; tarjetas sin blur en Android. */
 (function(){try{if(!/Android/i.test(navigator.userAgent))return;
@@ -230,6 +243,37 @@ document.addEventListener('DOMContentLoaded',function(){var imgs=document.images
 </script>
 </head>
 <body>
+  <div id="kraveKravionLoading" role="status" aria-live="polite" aria-label="Cargando KraveAI">
+    <div class="krave-loading-card">
+      <span class="krave-loading-capsule"><img src="/mascotas-animadas/kravion-celebracion.webp?v=208" alt="Kravion"></span>
+      <b>Cargando KraveAI…</b>
+      <span class="krave-loading-ring" aria-hidden="true"></span>
+    </div>
+  </div>
+  <script>
+  (function(){
+    var el=document.getElementById('kraveKravionLoading'),count=0,showTimer=null,maxTimer=null,initialDone=false;
+    function show(){if(el)el.classList.add('show');}
+    function hide(){if(el)el.classList.remove('show');}
+    function schedule(){clearTimeout(showTimer);showTimer=setTimeout(function(){if(count>0||!initialDone)show();},450);}
+    window.kraveKravionLoadingStart=function(){
+      count++;
+      clearTimeout(showTimer);
+      showTimer=setTimeout(function(){if(count>0)show();},900);
+      clearTimeout(maxTimer);
+      maxTimer=setTimeout(function(){count=0;hide();},15000);
+    };
+    window.kraveKravionLoadingStop=function(){
+      count=Math.max(0,count-1);
+      if(count===0){clearTimeout(showTimer);clearTimeout(maxTimer);hide();}
+    };
+    schedule();
+    function done(){initialDone=true;setTimeout(function(){if(count===0)hide();},250);}
+    if(document.readyState==='complete')done();
+    else window.addEventListener('load',done,{once:true});
+    setTimeout(function(){initialDone=true;if(count===0)hide();},4500);
+  })();
+  </script>
   <noscript><main><h1>KraveAI</h1><p>Crecimiento premium para artistas y creadores en Instagram, TikTok, YouTube y más redes sociales, con seguimiento en vivo y soporte Kravion 24/7. Activa JavaScript para entrar a KraveAI.</p></main></noscript>
   <div class="background-3d"></div>
 
@@ -1488,10 +1532,10 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261224-sonido-vip-v207" defer></script>
-<script src="/krave-dashboard.js?v=20261224-sonido-vip-v207" defer></script>
+<script src="/smm-catalog.js?v=20261224-kravion-v208" defer></script>
+<script src="/krave-dashboard.js?v=20261224-kravion-v208" defer></script>
 <script src="/krave-soporte.js?v=20261224-kravion-agente-v197" defer></script>
-<script src="/krave-actualizaciones.js?v=20261224-sonido-vip-v207" defer></script>
+<script src="/krave-actualizaciones.js?v=20261224-kravion-v208" defer></script>
 <script src="/krave-mascota.js?v=20261222-kravion-ojos-internos-v173" defer></script>
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>
 </html>

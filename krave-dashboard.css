@@ -1184,3 +1184,16 @@ body.krave-level-oro.krave-level-transformed .enigma-figura{filter:drop-shadow(0
 body.krave-level-oro.krave-level-transformed .enigma-medalla-brillo{filter:blur(1.6px) brightness(1.5) sepia(.7) saturate(2.4)}
 @media(prefers-reduced-motion:reduce){body.krave-level-transforming .krave-enigma-masc,body.krave-level-transforming #kraveMascotaCuadro,body.krave-level-transforming #kraveMascotaFlotante{animation:none}.krave-level-track i{transition:none}}
 html.android-perf .krave-level-card,html.android-perf .krave-level-badge-top{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+
+
+/* Kravion celebración v208: imagen exacta, cápsula cristal, no tapa pantalla */
+.krave-kravion-celebration{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom));z-index:9998;display:flex;align-items:center;gap:10px;max-width:min(330px,calc(100vw - 28px));padding:9px 13px 9px 9px;border-radius:999px;color:#fff;background:rgba(12,8,28,.72);border:1px solid rgba(167,139,250,.72);box-shadow:0 18px 44px rgba(0,0,0,.62),0 0 28px rgba(124,58,237,.48),inset 0 1px 0 rgba(255,255,255,.28);backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%);pointer-events:none;opacity:0;transform:translateY(18px) scale(.94);transition:opacity .38s ease,transform .45s cubic-bezier(.2,1.35,.35,1)}
+.krave-kravion-celebration.show{opacity:1;transform:translateY(0) scale(1)}
+.krave-kravion-capsule{flex:0 0 auto;width:64px;height:64px;border-radius:50%;overflow:hidden;background:#000;border:1px solid rgba(196,181,253,.85);box-shadow:0 0 22px rgba(147,51,234,.75),inset 0 0 18px rgba(124,58,237,.45)}
+.krave-kravion-capsule img{display:block;width:100%;height:100%;object-fit:contain;background:#000}
+.krave-kravion-msg{display:flex;flex-direction:column;gap:2px;min-width:0}
+.krave-kravion-msg b{font-size:.92rem;line-height:1.15;letter-spacing:.01em}
+.krave-kravion-msg small{font-size:.74rem;line-height:1.25;color:rgba(237,233,255,.82);font-weight:700}
+.krave-kravion-celebration.is-level{border-color:rgba(250,204,21,.78);box-shadow:0 18px 44px rgba(0,0,0,.62),0 0 34px rgba(250,204,21,.42),0 0 28px rgba(124,58,237,.5),inset 0 1px 0 rgba(255,255,255,.3)}
+html.android-perf .krave-kravion-celebration{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(12,8,28,.94)}
+@media(prefers-reduced-motion:reduce){.krave-kravion-celebration{transition:opacity .2s ease;transform:none}}

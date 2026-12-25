@@ -3,6 +3,12 @@
   functions = "netlify/functions"
 
 [[redirects]]
+  from = "/mascotas-animadas/kravion-celebracion.webp"
+  to = "/.netlify/functions/krave-kravion-celebracion"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/krave-vip.mp3"
   to = "/.netlify/functions/krave-vip-sonido"
   status = 200
