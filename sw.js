@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v227 identidad única + Admin Supremo — actualización automática.
+/* KraveAI Service Worker v228 identidad única + Admin Supremo exacto — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v227";
+const CACHE_NAME = "kraveai-v228";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

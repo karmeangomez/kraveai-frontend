@@ -140,10 +140,10 @@ function refreshAccessUI(){
     document.body.classList.remove('krave-level-nuevo','krave-level-bronce','krave-level-plata','krave-level-oro','krave-level-transforming','krave-level-transformed');
     document.body.classList.add('krave-level-supremo');
     const badge=$('#kraveLevelBadgeTop');
-    if(badge){badge.hidden=false;badge.textContent='👑 SUPREMO';badge.className='krave-level-badge-top lvl-supremo';badge.title='Admin Supremo · Kravion, el Supremo';}
+    if(badge){badge.hidden=false;badge.innerHTML='<svg class="krave-supremo-mark" viewBox="0 0 34 20" aria-hidden="true"><path d="M10 2 L18 17 L2 17 Z" fill="none" stroke="#8B5CF6" stroke-width="2.4" stroke-linejoin="round"/><path class="krave-supremo-inf" d="M19 10c2.2-3.2 5.8-3.2 7.2 0 1.4 3.2-1 5-3.6 3.2-2.6-1.8-2.6-4.6 0-6.4 2.6-1.8 5 0 3.6 3.2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg><span class="krave-supremo-txt">SUPREMO</span>';badge.className='krave-level-badge-top lvl-supremo';badge.title='Admin Supremo · Kravion, el Supremo';}
     const card=$('#kraveLevelCard');
     if(card){card.hidden=false;card.className='krave-level-card lvl-supremo';}
-    const lb=$('#kraveLevelBadge');if(lb)lb.textContent='👑 SUPREMO ULTRA';
+    const lb=$('#kraveLevelBadge');if(lb)lb.innerHTML='<svg class="krave-supremo-mark" viewBox="0 0 34 20" aria-hidden="true"><path d="M10 2 L18 17 L2 17 Z" fill="none" stroke="#8B5CF6" stroke-width="2.4" stroke-linejoin="round"/><path class="krave-supremo-inf" d="M19 10c2.2-3.2 5.8-3.2 7.2 0 1.4 3.2-1 5-3.6 3.2-2.6-1.8-2.6-4.6 0-6.4 2.6-1.8 5 0 3.6 3.2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg><span class="krave-supremo-txt">SUPREMO ULTRA</span>';
     const spent=$('#kraveLevelSpent');if(spent)spent.textContent='Kravion, el Supremo';
     const fill=$('#kraveLevelFill');if(fill)fill.style.width='100%';
     const next=$('#kraveLevelNext');if(next)next.textContent='Nivel máximo absoluto · por encima de Bronce, Plata y Oro.';

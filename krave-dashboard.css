@@ -1186,15 +1186,19 @@ body.krave-level-oro.krave-level-transformed .enigma-medalla-brillo{filter:blur(
 html.android-perf .krave-level-card,html.android-perf .krave-level-badge-top{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 
 
-/* Admin SUPREMO v227: nunca Bronce/Plata/Oro cliente */
-.krave-level-badge-top.lvl-supremo{position:relative;overflow:hidden;color:#fff7cc;border:1px solid rgba(250,204,21,.95);background:linear-gradient(110deg,rgba(76,29,149,.92),rgba(124,58,237,.88) 38%,rgba(217,119,6,.9) 72%,rgba(34,211,238,.82));box-shadow:0 0 22px rgba(250,204,21,.72),0 0 34px rgba(124,58,237,.55),inset 0 1px 0 rgba(255,255,255,.65);text-shadow:0 1px 8px rgba(0,0,0,.55)}
-.krave-level-badge-top.lvl-supremo::after,.krave-level-card.lvl-supremo::after{content:"";position:absolute;inset:-40% auto -40% -35%;width:32%;transform:skewX(-22deg);background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:kraveSupremoShine 2.8s ease-in-out infinite;pointer-events:none}
-.krave-level-card.lvl-supremo{position:relative;overflow:hidden;border-color:rgba(250,204,21,.95);background:linear-gradient(135deg,rgba(49,10,101,.82),rgba(12,8,28,.72) 48%,rgba(120,53,15,.66));box-shadow:0 0 34px rgba(250,204,21,.42),0 0 48px rgba(124,58,237,.38),inset 0 1px 0 rgba(255,255,255,.35)}
-.lvl-supremo .krave-level-badge{color:#fff7cc;text-shadow:0 0 14px rgba(250,204,21,.9)}
-.lvl-supremo .krave-level-track i{background:linear-gradient(90deg,#7c3aed,#facc15,#fff7cc,#22d3ee)}
-body.krave-level-supremo .enigma-figura{filter:drop-shadow(0 16px 22px rgba(0,0,0,.55)) drop-shadow(0 0 30px rgba(250,204,21,.82)) drop-shadow(0 0 42px rgba(124,58,237,.65))!important}
-@keyframes kraveSupremoShine{0%,55%{left:-35%}85%,100%{left:115%}}
-@media(prefers-reduced-motion:reduce){.krave-level-badge-top.lvl-supremo::after,.krave-level-card.lvl-supremo::after{animation:none}}
+/* Admin SUPREMO v228 diseño exacto Karmean: triángulo violeta + infinito blanco,
+   píldora #0B0614 borde #8B5CF6 glow, texto blanco→#F5D08A, pulso infinito,
+   sin corona ni dorado dominante, mismo tamaño header */
+.krave-level-badge-top.lvl-supremo{display:inline-flex;align-items:center;gap:.38rem;background:#0B0614;border:1px solid #8B5CF6;box-shadow:0 0 14px rgba(139,92,246,.75),0 0 28px rgba(139,92,246,.38),inset 0 1px 0 rgba(255,255,255,.18)}
+.krave-supremo-mark{width:1.55rem;height:.92rem;flex:none;overflow:visible}
+.krave-supremo-inf{transform-origin:center;animation:kraveSupremoPulse 1.9s ease-in-out infinite}
+.krave-supremo-txt{background:linear-gradient(90deg,#fff,#F5D08A);-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:950;letter-spacing:.06em}
+.krave-level-card.lvl-supremo{position:relative;overflow:hidden;background:#0B0614;border:1px solid #8B5CF6;box-shadow:0 0 24px rgba(139,92,246,.55),0 0 44px rgba(139,92,246,.28),inset 0 1px 0 rgba(255,255,255,.16)}
+.lvl-supremo .krave-level-badge{display:inline-flex;align-items:center;gap:.45rem}
+.lvl-supremo .krave-level-track i{background:linear-gradient(90deg,#8B5CF6,#fff,#F5D08A)}
+body.krave-level-supremo .enigma-figura{filter:drop-shadow(0 16px 22px rgba(0,0,0,.55)) drop-shadow(0 0 26px rgba(139,92,246,.85))!important}
+@keyframes kraveSupremoPulse{0%,100%{opacity:.72;filter:drop-shadow(0 0 2px rgba(255,255,255,.55))}50%{opacity:1;filter:drop-shadow(0 0 7px rgba(255,255,255,.95))}}
+@media(prefers-reduced-motion:reduce){.krave-supremo-inf{animation:none}}
 
 /* Kravion celebración v208: imagen exacta, cápsula cristal, no tapa pantalla */
 .krave-kravion-celebration{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:calc(92px + env(safe-area-inset-bottom));z-index:9998;display:flex;align-items:center;gap:10px;max-width:min(330px,calc(100vw - 28px));padding:9px 13px 9px 9px;border-radius:999px;color:#fff;background:rgba(12,8,28,.72);border:1px solid rgba(167,139,250,.72);box-shadow:0 18px 44px rgba(0,0,0,.62),0 0 28px rgba(124,58,237,.48),inset 0 1px 0 rgba(255,255,255,.28);backdrop-filter:blur(18px) saturate(175%);-webkit-backdrop-filter:blur(18px) saturate(175%);pointer-events:none;opacity:0;transform:translateY(18px) scale(.94);transition:opacity .38s ease,transform .45s cubic-bezier(.2,1.35,.35,1)}
