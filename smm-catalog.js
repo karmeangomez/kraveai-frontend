@@ -95,7 +95,7 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
  const adjs=['bonita','linda','hermosa','guapa','preciosa','radiante','divina','bella','lindisima','guapisima','hermosaa','bonitaa'];
  const frames=[a=>`q ${a}`,a=>`q ${a} te ves`,a=>`te ves muy ${a}`,a=>`saliste ${a}`,a=>`siempre ${a}`,a=>`tan ${a} siempre`,a=>`${a} como siempre`,a=>`q ${a} estas`,a=>`super ${a}`,a=>`muy ${a}`,a=>`${a} siempre`,a=>`q ${a} saliste`];
  for(const a of adjs)for(const f of frames)add('short',f(a));
- ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','todo de diez','ese glow','como le haces para verte asi'].forEach(t=>add('short',t));
+ ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','todo de diez','ese glow','como le haces para verte asi'].forEach(t=>add('short',t));
  if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','q porte tienes','q facha','facha de diez','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
  if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','q porte','todo de diez','ame esta foto','q buena foto'].forEach(t=>add('short',t));
  if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','q porte tan bueno','porte de diez','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
@@ -107,8 +107,17 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
  if(hasOutfit)['ese outfit esta brutal','q bonito te queda todo','todo te queda bien','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
  if(hasElegant)['elegante como siempre','q elegante','elegancia total','q elegancia'].forEach(t=>add('short',t));
  /* --- Pegados a lo que se ve en la foto (ropa, fondo, pose) --- */
+ const bare=d=>d.replace(/^(ese|esa|esas|esos) /,'');
  for(const d of det){
-  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`,`${d} en esta foto todooo`,`ame como se ve ${d}`,`${d} de diez`,`q bien luce ${d}`,`${d} y tu, combinacion perfecta`,`en serio ame ${d}`].forEach(t=>add('detail',t));
+  const b=bare(d),fem=/^esa/.test(d),plural=/^esas|^esos/.test(d);
+  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`,`${d} en esta foto todooo`,`ame como se ve ${d}`,`${d} de diez`,`q bien luce ${d}`,`en serio ame ${d}`,`justo ${d} fue lo primero que vi`,`${d} resalta muchisimo aqui`,`q bien elegiste ${b}`,`el detalle de ${b} me encanto`,`${fem?'esa':'ese'} ${b} esta de diez`,`con ${b} saliste hermosa`,`${b} y tu foto, todo que ver`,`ame como luce ${b} aqui`,`q bonito se ve ${b} en la foto`,`${d} hace la foto`,`sin ${d} no seria igual la foto`,`${plural?'esas':'ese'} ${b} todooo`].forEach(t=>add('detail',t));
+  if(/fondo/.test(d))[`con ${d} resaltas muchisimo`,`${d} hace que todo resalte`,`ame el contraste con ${d}`,`q bonito contraste con ${d}`].forEach(t=>add('detail',t));
+  if(/pose sentada/.test(d))['sentada asi te ves hermosa','esa pose sentada te queda de diez','ame como saliste sentada'].forEach(t=>add('detail',t));
+  if(/pose de pie/.test(d))['de pie asi te ves hermosa','esa pose de pie todooo'].forEach(t=>add('detail',t));
+ }
+ for(let i=0;i<det.length;i++)for(let j=i+1;j<det.length;j++){
+  const a=det[i],b=det[j];
+  [`${a} con ${b} se ve de diez`,`ame ${a} junto a ${b}`,`la combinacion de ${bare(a)} y ${bare(b)} todooo`,`${a} y ${b}, ame`,`con ${a} y ${b} saliste hermosa`,`q bien va ${a} con ${b}`,`${bare(a)} + ${bare(b)} = foto perfecta`,`justo ${a} con ${b} me encanto`].forEach(t=>add('detail',t));
  }
  for(const d of det)if(/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|look/.test(d))add('detail',`de donde es ${d}?`);
  if(!det.length)['ame esta foto en serio','q bonita foto en serio'].forEach(t=>add('detail',t));
@@ -128,8 +137,8 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  Object.values(buckets).forEach(shuffle);
  /* Mezcla como un hilo real: mayoría fan/corto, algo de la foto, poco emoji. */
- const dq=det.length>=3?.32:det.length===2?.24:det.length===1?.15:.13;
- const quota={fan:.44-dq/2,short:.36-dq/2,detail:dq,emoji:.07};
+ const dq=det.length>=3?.58:det.length===2?.48:det.length===1?.34:.13;
+ const quota={fan:Math.max(.12,.44-dq/2),short:Math.max(.14,.36-dq/2),detail:dq,emoji:.04};
  const picked=[];
  for(const [b,q] of Object.entries(quota))picked.push(...buckets[b].slice(0,Math.round(count*q)));
  const rest=shuffle([...buckets.fan.slice(Math.round(count*quota.fan)),...buckets.short.slice(Math.round(count*quota.short)),...buckets.detail.slice(Math.round(count*quota.detail)),...buckets.emoji.slice(Math.round(count*quota.emoji))]);
@@ -168,10 +177,11 @@ function generateNaturalComments({name='',username='',context='',count=100,detai
    diccionario hasta la cantidad exacta. Nunca bloquea el pedido por
    repetidos generados; conserva lo que la persona editó. */
 function ensureUniqueComments(lines,count,analysis={},exclude=[]){
+ const canFill=!!(analysis.read||analysis.visionVerified||String(analysis.context||'').trim()||(analysis.details||[]).length);
  const seen=new Set((exclude||[]).map(commentCoreKey)),out=[];
  for(const line of lines||[]){const k=commentCoreKey(line);if(!k||seen.has(k))continue;seen.add(k);out.push(line);if(out.length>=count)break;}
  let guard=0;
- while(out.length<count&&guard++<6){
+ while(canFill&&out.length<count&&guard++<6){
   const fresh=generateNaturalComments({name:analysis.name||'',username:analysis.username||'',context:analysis.context||'',details:analysis.details||[],gender:analysis.gender||'',count:count-out.length,seed:Date.now()+guard*7919,exclude:[...out,...(exclude||[])]});
   let added=0;
   for(const line of fresh){const k=commentCoreKey(line);if(!k||seen.has(k))continue;seen.add(k);out.push(line);added++;if(out.length>=count)break;}
@@ -380,8 +390,8 @@ function optionMeta(s){
 }
 function analysisHtml(a){
  if(!a)return '';
- if(!a.read)return '<small>🙈 Instagram no dejó ver esa foto desde el enlace. Sube la foto 📷 o escribe abajo qué se ve 👇</small>';
- return `${a.image?`<img class="smm-analysis-img" src="${esc(a.image)}" alt="Foto del enlace" loading="lazy" onerror="this.remove()">`:''}<span><b>✅ Foto analizada${a.seconds!=null?' en '+a.seconds+'s':''}</b>${a.detected?`<br><small>${esc(a.detected)}</small>`:''}</span>`;
+ if(!a.read)return '<small>🙈 No pude verificar la foto/video con visión, así que no generé comentarios inventados. Sube la foto 📷 o escribe abajo qué se ve 👇</small>';
+ return `${a.image?`<img class="smm-analysis-img" src="${esc(a.image)}" alt="Foto del enlace" loading="lazy" onerror="this.remove()">`:''}<span><b>✅ Foto/video verificado con visión${a.seconds!=null?' en '+a.seconds+'s':''}</b>${a.detected?`<br><small>Vio: ${esc(a.detected)}</small>`:''}</span>`;
 }
 function ownAllocation(qty){
  const selected=(state.ownAccounts||[]).filter(a=>a.ready&&state.ownSelected.includes(a.id));
@@ -496,13 +506,12 @@ function renderCombo(box,groups){
   otherBtn.disabled=true;otherBtn.textContent='⏳ Generando otros comentarios…';
   try{
    /* Otros de verdad: excluye los que ya están en pantalla. */
-   let fresh=generateNaturalComments({name:state.comboAnalysis?.name||'',username:state.comboAnalysis?.username||'',context:state.comboAnalysis?.context||'',details:state.comboAnalysis?.details||[],gender:state.comboAnalysis?.gender||'',count,seed:Date.now(),exclude:previous});
-   fresh=ensureUniqueComments(fresh,count,state.comboAnalysis||{},previous);
-   if(fresh.length!==count&&comboKind(state.comboLink)){
-     try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count,seed:Date.now()},25000);state.comboAnalysis=d;fresh=ensureUniqueComments(d.comments||[],count,d,previous);}catch(e){}
+   let fresh=[];
+   if(comboKind(state.comboLink)){
+     try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count,seed:Date.now(),exclude:previous},25000);state.comboAnalysis=d;if(d.read)fresh=ensureUniqueComments(d.comments||[],count,d,previous);}catch(e){}
    }
    if(fresh.length){state.comboComments=fresh.join('\n');if(commentsEl)commentsEl.value=state.comboComments;comboHint();showToast('✨ Otros comentarios listos, ninguno repetido');}
-   else showToast('❌ Pega primero el link de la foto o video');
+   else showToast('❌ No pude verificar la foto/video; no generé comentarios inventados');
   }finally{otherBtn.disabled=false;otherBtn.textContent='✨ Otros comentarios';}
  };
  const payBox=box.querySelector('.smm-pay');
@@ -518,12 +527,13 @@ function renderCombo(box,groups){
   if(commentsRow){
     /* Auto-únicos: si hay repetidos o faltan, se arreglan solos con
        comentarios nuevos del diccionario. Nunca se bloquea por eso. */
-    if(!commentLines.length&&comboKind(state.comboLink)){
-      showPay('<div class="smm-payment"><b>⏳ Generando comentarios de la foto…</b></div>');
-      try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count:commentsRow.qty,seed:Date.now()},25000);
-        state.comboAnalysis=d;commentLines=d.comments||[];
+    if((!commentLines.length||!state.comboAnalysis?.read)&&comboKind(state.comboLink)){
+      showPay('<div class="smm-payment"><b>⏳ Verificando foto/video antes de comentar…</b></div>');
+      try{const d=await api('analyze-link',{link:state.comboLink,name:'',context:'',count:commentsRow.qty,seed:Date.now(),exclude:commentLines},25000);
+        state.comboAnalysis=d;if(d.read&&!commentLines.length)commentLines=d.comments||[];
       }catch(e){}
     }
+    if(!state.comboAnalysis?.read){showPay('<div class="smm-payment smm-error"><b>❌ No pude verificar la foto/video</b><p>No envié comentarios inventados ni desconté nada. Apaga Comentarios, sube la foto en Comentarios personalizados o prueba otro link.</p></div>');return;}
     commentLines=ensureUniqueComments(commentLines,commentsRow.qty,state.comboAnalysis||{});
     state.comboComments=commentLines.join('\n');
     if(commentsEl)commentsEl.value=state.comboComments;
@@ -856,7 +866,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
   let commentLines=customComments?customCommentLines(customEl?.value??state.customComments):[];
   if(customComments&&(!commentLines.length||commentLines.length<s.min||commentLines.length>s.max)){payError('Comentarios personalizados',`Escribe un comentario por línea. Este servicio pide mínimo ${s.min.toLocaleString('es-MX')} y máximo ${s.max.toLocaleString('es-MX')} comentarios; llevas ${commentLines.length.toLocaleString('es-MX')}. No se descontó nada.`);customEl?.focus();return;}
   if(customComments){ /* auto-únicos también aquí: nunca bloquea por repetidos */
-    commentLines=ensureUniqueComments(commentLines,commentLines.length,{name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],gender:state.customAnalysis?.gender||''});
+    commentLines=ensureUniqueComments(commentLines,commentLines.length,{read:!!state.customAnalysis?.read,visionVerified:!!state.customAnalysis?.visionVerified,name:state.customName||state.customAnalysis?.name||'',username:state.customAnalysis?.username||'',context:state.customContext||state.customAnalysis?.context||'',details:state.customAnalysis?.details||[],gender:state.customAnalysis?.gender||''});
     state.customComments=commentLines.join('\n');if(customEl)customEl.value=state.customComments;renderPreview();
   }
   if(customComments&&commentLines.some(x=>x.length>500)){payError('Comentario demasiado largo','Cada comentario puede tener máximo 500 caracteres. Revisa las líneas y vuelve a intentar. No se descontó nada.');customEl?.focus();return;}
