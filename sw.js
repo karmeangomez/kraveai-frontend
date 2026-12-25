@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v229 Jimena Oro + nivel Diamante — actualización automática.
+/* KraveAI Service Worker v230 sonido VIP sin reproductor + Web Push fuera de la app — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v229";
+const CACHE_NAME = "kraveai-v230";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
@@ -15,7 +15,6 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // cross-origin: red directa
-  if (url.pathname === "/krave-vip.mp3") return; // audio VIP: red directa, sin caché ni rangos rotos
   /* Rapidez v155: datos (catálogo/clientes) stale-while-revalidate:
      responde al instante desde caché y actualiza en segundo plano. */
   const isData = url.pathname === "/clients-snapshot.json" || url.pathname.startsWith("/krave-catalog/");
@@ -51,15 +50,17 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || "Tienes una notificación nueva",
     icon: "/icons/robot-192.png", badge: "/icons/robot-192.png",
-    tag: data.id || "kraveai", renotify: true, vibrate: [120, 60, 180],
+    tag: data.tag || data.id || "kraveai", renotify: data.renotify !== false, vibrate: [120, 60, 180],
     data: { url: data.url || "/" }
   }));
 });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || "/";
-  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
-    for (const c of list) { if ("focus" in c) return c.focus(); }
+  event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then(async list => {
+    for (const c of list) {
+      if ("focus" in c) { try { await c.navigate(url); } catch {} return c.focus(); }
+    }
     return clients.openWindow(url);
   }));
 });

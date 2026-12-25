@@ -835,46 +835,18 @@ function kraveVipAnnounce(){
   if(!loggedIn||document.body.classList.contains('locked'))return;
   if(sessionStorage.getItem('krave_vip')==='1')return;
   if(sessionStorage.getItem('krave_vip_pending')!=='1')return;
-  const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta','portal','despide');box.hidden=false;kraveVipAudioPreparar();}
+  const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta','portal','despide');box.hidden=false;}
 }
 window.kraveVipAnnounce=kraveVipAnnounce;
-/* Enigma v207: sonido REAL en archivo MP3 servido por la app
-   (/krave-vip.mp3, función krave-vip-sonido), normalizado y audible
-   en bocina de teléfono. Se precarga al mostrar el aviso y se
-   reproduce en el toque mismo de Entrar VIP (pointerdown, gesto que
-   iOS/Android aceptan para desbloquear audio), volumen 1. Si el
-   archivo no puede reproducirse, cae al respaldo WebAudio de abajo.
-   La guarda evita doble sonido entre pointerdown y click. */
+/* Enigma v230: sonido corto SOLO WebAudio, sin archivo MP3 ni
+   elemento <audio>. Un MP3 en iOS crea sesión multimedia y aparece
+   el reproductor Now Playing en pantalla bloqueada; WebAudio no.
+   Se crea/reanuda en el toque (pointerdown) y se suspende al terminar
+   para no dejar sesión de audio viva. Sin MediaSession/metadata. */
 let kraveVipSonidoArmado=false;
-let kraveVipAudio=null;
-function kraveVipAudioPreparar(){
-  try{
-    if(!kraveVipAudio){
-      kraveVipAudio=new Audio('/krave-vip.mp3?v=207');
-      kraveVipAudio.preload='auto';
-      kraveVipAudio.volume=1;
-      kraveVipAudio.setAttribute('playsinline','');
-    }
-    if(kraveVipAudio.readyState===0)kraveVipAudio.load();
-  }catch(e){}
-  return kraveVipAudio;
-}
 function kraveVipSonido(){
   if(kraveVipSonidoArmado)return;kraveVipSonidoArmado=true;
   setTimeout(()=>{kraveVipSonidoArmado=false;},2500);
-  const audio=kraveVipAudioPreparar();
-  if(audio){
-    try{
-      audio.volume=1;audio.muted=false;
-      if(audio.readyState>0){try{audio.currentTime=0;}catch(e){}}
-      const promesa=audio.play();
-      if(promesa&&promesa.catch)promesa.catch(()=>{kraveVipSonidoWebAudio();});
-      return;
-    }catch(e){/* sigue al respaldo */}
-  }
-  kraveVipSonidoWebAudio();
-}
-function kraveVipSonidoWebAudio(){
   try{
     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
     const ctx=kraveVipSonido.ctx||(kraveVipSonido.ctx=new AC());
@@ -893,22 +865,16 @@ function kraveVipSonidoWebAudio(){
         g.gain.exponentialRampToValueAtTime(.0001,inicio+dur);
         o.connect(g);g.connect(master);o.start(inicio);o.stop(inicio+dur+.05);
       };
-      /* carga que sube 0–0.7 s, audible */
       tono('sawtooth',220,1180,t,.7,.14);
       tono('triangle',440,1760,t,.7,.1);
-      /* golpe grave al abrir los ojos (~0.75 s) + armónicos medios */
-      tono('sine',150,55,t+.75,1.15,.85);
-      tono('triangle',300,110,t+.75,.9,.32);
-      tono('sine',600,220,t+.75,.55,.14);
-      /* campanillas cristalinas tras el golpe */
-      [1319,1760,2217,2637].forEach((f,i)=>tono('sine',f,f,t+.82+i*.1,1,.2));
+      tono('sine',150,55,t+.75,1.05,.85);
+      tono('triangle',300,110,t+.75,.85,.32);
+      tono('sine',600,220,t+.75,.5,.14);
+      [1319,1760,2217,2637].forEach((f,i)=>tono('sine',f,f,t+.82+i*.1,.9,.2));
+      setTimeout(()=>{try{ctx.suspend();}catch(e){}},2200);
     };
     if(ctx.state==='running')programar();
-    else{
-      const listo=ctx.resume();
-      if(listo&&listo.then)listo.then(()=>{if(ctx.state==='running')programar();}).catch(()=>{});
-      else setTimeout(()=>{if(ctx.state==='running')programar();},60);
-    }
+    else{const listo=ctx.resume();if(listo&&listo.then)listo.then(()=>{if(ctx.state==='running')programar();}).catch(()=>{});else setTimeout(()=>{if(ctx.state==='running')programar();},60);}
   }catch(e){}
 }
 let kraveVipDespertando=false;
@@ -969,7 +935,7 @@ refreshAdminUI();refreshAccessUI();
    <button type="button" style="font-size:1.15rem;font-weight:900;border:0;border-radius:999px;padding:.95rem 2.2rem;background:linear-gradient(135deg,#f7faff,#a9c8f5);color:#07142e;cursor:pointer">¡Gracias! 🎉</button></section>`;
   box.querySelector('button').onclick=()=>{bigSeen.add(n.id);localStorage.setItem('krave_big_seen',JSON.stringify([...bigSeen].slice(-100)));seen.add(n.id);localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));box.remove();paint();};
   document.body.appendChild(box);}
- document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Todo lo que llega o se hace en KraveAI, automático.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
+ document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Todo lo que llega o se hace en KraveAI, automático.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kravePushCard" style="padding:.85rem;border-radius:1rem;background:rgba(124,58,237,.16);border:1px solid rgba(167,139,250,.45);margin-bottom:.7rem"></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
  const sheet=document.getElementById('kraveNotifSheet'),list=document.getElementById('kraveNotifList');
  sheet.querySelector('[data-notif-close]').onclick=()=>{sheet.classList.remove('open');document.body.style.overflow='';};
  function auth(){const mode=sessionStorage.getItem('krave_identity_mode'),a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';if(a&&mode!=='user')return{h:{'x-krave-admin':a},admin:true,token:a};if(u&&mode!=='admin')return{h:{'x-krave-user':u},admin:false,token:u};return null;}
@@ -977,11 +943,89 @@ refreshAdminUI();refreshAccessUI();
  function bell(){let b=document.querySelector('.krave-bell');if(!b)return null;if(b.tagName!=='BUTTON'){const n=document.createElement('button');n.className=b.className;n.type='button';n.innerHTML='🔔<i></i><b class="krave-notif-count" hidden></b>';b.replaceWith(n);b=n;b.onclick=openNotifs;}b.style.display='grid';return b;}
  function paint(){const b=bell();const unread=items.filter(n=>!seen.has(n.id)).length;if(b){const c=b.querySelector('.krave-notif-count');if(c){c.hidden=!unread;c.textContent=unread>99?'99+':unread;c.style.cssText='position:absolute;top:-.35rem;right:-.35rem;min-width:1.15rem;height:1.15rem;padding:0 .25rem;border-radius:999px;background:#e11d48;color:#fff;font-size:.68rem;display:grid;place-items:center';}const dot=b.querySelector('i');if(dot)dot.style.display=unread?'block':'none';}
   list.innerHTML=items.length?items.map(n=>`<article style="padding:.8rem;border-radius:1rem;background:rgba(127,160,220,.12);opacity:${seen.has(n.id)?.72:1}"><b>${esc(n.title)}</b><div>${esc(n.body)}</div><small>${esc(new Date(n.createdAt).toLocaleString('es-MX'))}</small></article>`).join(''):'<p>Sin notificaciones todavía. Aquí llegará todo automáticamente.</p>';}
- function openNotifs(){paint();sheet.classList.add('open');document.body.style.overflow='hidden';items.forEach(n=>seen.add(n.id));localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));setTimeout(paint,50);
-  try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission();}catch(e){}
+ /* ===== Web Push fuera de la app (iPhone pantalla bloqueada) =====
+    iOS solo lo permite desde la PWA instalada en pantalla de inicio
+    (iOS 16.4+) y con permiso tocado por la persona. Aquí: estado claro,
+    activar, sincronizar si ya dio permiso y botón de prueba real. */
+ const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ const pushSupported=()=>('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
+ const b64ToBytes=s=>{const pad='='.repeat((4-s.length%4)%4);const raw=atob((s+pad).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
+ async function pushApi(action,extra={}){const a=auth();if(!a)throw new Error('Inicia sesión primero');const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action,...extra})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'No se pudo activar');return d;}
+ async function syncPushSubscription(){
+  if(!pushSupported()||Notification.permission!=='granted'||!auth())return null;
+  const reg=await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub){const cfg=await pushApi('push-config');sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(cfg.publicKey)});}
+  await pushApi('push-subscribe',{subscription:sub.toJSON(),ua:navigator.userAgent});
+  localStorage.setItem('krave_push_on','1');
+  return sub;
+ }
+ function pushState(){
+  if(isIOS&&!isStandalone())return{kind:'install',text:'En iPhone los avisos fuera de la app solo funcionan desde KraveAI instalada: toca Compartir → Añadir a pantalla de inicio, abre KraveAI desde ese icono y activa aquí.',btn:null};
+  if(!pushSupported())return{kind:'unsupported',text:'Este navegador no permite avisos fuera de la app. En iPhone usa KraveAI desde pantalla de inicio (iOS 16.4 o más nuevo).',btn:null};
+  if(Notification.permission==='granted')return{kind:'on',text:'✅ Avisos fuera de KraveAI activados en este teléfono: pedido enviado, avance importante, completado, incidencia/reposición, recargas y soporte. Sin saturar: agrupados y sin repetidas.',btn:'Probar aviso ahora'};
+  if(Notification.permission==='denied')return{kind:'denied',text:'Los avisos están bloqueados en este teléfono. Actívalos en Ajustes → Notificaciones → KraveAI → Permitir notificaciones, y vuelve aquí.',btn:null};
+  return{kind:'off',text:'Activa los avisos para enterarte con la app cerrada o pantalla bloqueada: pedido enviado, avance importante, completado, incidencia/reposición, recargas y soporte.',btn:'Activar avisos fuera de la app'};
+ }
+ function paintPushCard(){
+  const card=document.getElementById('kravePushCard');if(!card)return;
+  const st=pushState();
+  card.innerHTML=`<b>📲 Avisos fuera de KraveAI</b><div style="margin:.35rem 0 .6rem">${esc(st.text)}</div>${st.btn?`<button type="button" id="kravePushBtn" style="border:0;border-radius:999px;padding:.7rem 1.1rem;font-weight:900;background:linear-gradient(135deg,#a78bfa,#38bdf8);color:#07142e;cursor:pointer">${esc(st.btn)}</button>`:''}<div id="kravePushMsg" style="margin-top:.45rem"></div>`;
+  const btn=document.getElementById('kravePushBtn');
+  if(btn)btn.onclick=async()=>{
+   const msg=document.getElementById('kravePushMsg');btn.disabled=true;
+   try{
+    if(Notification.permission!=='granted'){const p=await Notification.requestPermission();if(p!=='granted'){paintPushCard();return;}}
+    await syncPushSubscription();
+    if(st.kind==='on'){const d=await pushApi('push-test');msg.textContent=d.push?.sent?`Prueba enviada a ${d.push.sent} teléfono(s). Bloquea la pantalla y revisa.`:'No llegó a ningún teléfono todavía. Revisa el permiso y reintenta.';}
+    else{const d=await pushApi('push-test');msg.textContent=d.push?.sent?'Activado ✅ Te mandé una prueba: bloquea la pantalla y revisa.':'Activado, pero la prueba no salió. Toca Probar aviso ahora.';setTimeout(paintPushCard,1200);}
+   }catch(e){msg.textContent='❌ '+(e.message||'No se pudo activar');}
+   btn.disabled=false;
+  };
+ }
+ function maybePushPrompt(){
+  if(!auth()||document.body.classList.contains('locked'))return;
+  if(pushSupported()&&Notification.permission==='granted'){syncPushSubscription().catch(()=>{});return;}
+  const dismissed=Number(localStorage.getItem('krave_push_prompt_at')||0);
+  if(Date.now()-dismissed<7*86400000)return;
+  if(document.getElementById('kravePushPrompt'))return;
+  const st=pushState();if(st.kind==='unsupported'||st.kind==='denied')return;
+  const box=document.createElement('div');box.id='kravePushPrompt';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');
+  box.style.cssText='position:fixed;inset:0;z-index:10002;display:grid;place-items:end center;padding:1rem;background:rgba(2,6,18,.55);backdrop-filter:blur(6px)';
+  box.innerHTML=`<section style="max-width:26rem;width:100%;color:#f7faff;background:rgba(10,16,38,.94);border:1px solid rgba(167,139,250,.55);border-radius:1.6rem;padding:1.3rem;box-shadow:0 24px 80px rgba(0,0,0,.55)"><h2 style="margin:.1rem 0 .5rem;font-size:1.25rem">📲 Avisos fuera de KraveAI</h2><p style="margin:0 0 1rem;line-height:1.45">${esc(st.text)}</p><div style="display:flex;gap:.6rem;flex-wrap:wrap">${st.btn?`<button type="button" id="kravePushPromptYes" style="flex:1;border:0;border-radius:999px;padding:.85rem 1rem;font-weight:900;background:linear-gradient(135deg,#a78bfa,#38bdf8);color:#07142e;cursor:pointer">${esc(st.btn)}</button>`:''}<button type="button" id="kravePushPromptNo" style="flex:1;border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:.85rem 1rem;font-weight:800;background:transparent;color:#f7faff;cursor:pointer">${st.btn?'Ahora no':'Entendido'}</button></div><div id="kravePushPromptMsg" style="margin-top:.6rem"></div></section>`;
+  document.body.appendChild(box);
+  const close=()=>{localStorage.setItem('krave_push_prompt_at',String(Date.now()));box.remove();};
+  box.querySelector('#kravePushPromptNo').onclick=close;
+  const yes=box.querySelector('#kravePushPromptYes');
+  if(yes)yes.onclick=async()=>{
+   yes.disabled=true;const msg=box.querySelector('#kravePushPromptMsg');
+   try{
+    const p=await Notification.requestPermission();
+    if(p!=='granted'){msg.textContent='Sin permiso no pueden llegar avisos fuera de la app.';setTimeout(close,1400);return;}
+    await syncPushSubscription();
+    const d=await pushApi('push-test');
+    msg.textContent=d.push?.sent?'Activado ✅ Prueba enviada: bloquea la pantalla y revisa.':'Activado ✅';
+    localStorage.setItem('krave_push_prompt_at',String(Date.now()));
+    setTimeout(()=>box.remove(),1800);
+   }catch(e){msg.textContent='❌ '+(e.message||'No se pudo activar');yes.disabled=false;}
+  };
+ }
+ window.kravePushPrompt=maybePushPrompt;
+ /* Deep link desde la notificación: /?abrir=pedidos|coins|soporte */
+ function openFromPush(){
+  try{
+   const abrir=new URLSearchParams(location.search).get('abrir');if(!abrir||!auth())return;
+   if(abrir==='pedidos'&&window.openOrders)window.openOrders(!!auth()?.admin);
+   else if(abrir==='coins'&&window.openWallet)window.openWallet();
+   else if(abrir==='soporte'){const b=document.getElementById('kravionBtn');if(b)b.click();}
+   history.replaceState(null,'',location.pathname);
+  }catch(e){}
+ }
+ function openNotifs(){paintPushCard();paint();sheet.classList.add('open');document.body.style.overflow='hidden';items.forEach(n=>seen.add(n.id));localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));setTimeout(paint,50);
   try{if(window.KraveAIApp&&KraveAIApp.pedirPermisoNotificaciones)KraveAIApp.pedirPermisoNotificaciones();}catch(e){}registerNative();}
  async function fetchNotifs(h){try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));return r.ok&&Array.isArray(d.notifications)?d.notifications:null;}catch(e){return null;}}
- async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();
+ async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();if(pushSupported()&&Notification.permission==='granted')syncPushSubscription().catch(()=>{});
   try{
    const mine=await fetchNotifs(a.h);
    const still=auth();
@@ -992,7 +1036,7 @@ refreshAdminUI();refreshAccessUI();
    first=false;paint();
   }catch(e){}finally{busy=false;}}
  window.kraveRefreshNotifications=poll;
- bell();paint();setTimeout(poll,400);setInterval(poll,20000);
+ bell();paint();paintPushCard();setTimeout(poll,400);setInterval(poll,20000);setTimeout(()=>{openFromPush();maybePushPrompt();},1800);setTimeout(openFromPush,3500);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
  window.addEventListener('focus',poll);window.addEventListener('pageshow',poll);
  /* VIP Liquid Glass OS: header colapsable al hacer scroll */

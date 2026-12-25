@@ -730,6 +730,15 @@ async function refreshOrder(env,o,opts={}){
    const label=/completed/i.test(newStatus)?'✅ Pedido completado':/partial/i.test(newStatus)?'◐ Pedido parcial':/cancel|refund/i.test(newStatus)?'🚫 Pedido cancelado':'📦 Pedido actualizado';
    await notifyOrder(env,o,'order_status',label,`${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity||0).toLocaleString('es-MX')} · ${newStatus}`,'status:'+o.id+':'+newStatus.toLowerCase());
   }
+  /* Avance importante sin saturar: empezó a entregar y 25/50/75%.
+     El 100% lo avisa order_status completado; dedupe por hito. */
+  if(deliveredNow!=null&&Number(o.quantity)>0&&!/completed|partial|cancel|refund/i.test(newStatus)){
+   const pctNow=Math.min(99,Math.floor(deliveredNow/Number(o.quantity)*100));
+   const pctPrev=prevDelivered==null?0:Math.min(99,Math.floor(prevDelivered/Number(o.quantity)*100));
+   const hit=[75,50,25].find(m=>pctPrev<m&&pctNow>=m);
+   if(hit)await notifyOrder(env,o,'order_progress',`📦 Pedido al ${hit}%`,`${brandText(o.serviceName||'Pedido KraveAI')} · entregado ${deliveredNow.toLocaleString('es-MX')} de ${Number(o.quantity).toLocaleString('es-MX')}`,'progress:'+o.id+':'+hit);
+   else if((prevDelivered==null||prevDelivered===0)&&deliveredNow>0)await notifyOrder(env,o,'order_progress','📦 Tu pedido empezó a entregar',`${brandText(o.serviceName||'Pedido KraveAI')} · entregado ${deliveredNow.toLocaleString('es-MX')} de ${Number(o.quantity).toLocaleString('es-MX')}`,'progress:'+o.id+':start');
+  }
   for(const inc of (o.incidents||[])){
    const sig=inc.status+'|'+(inc.ticketId||'')+'|'+(inc.refillId||'')+'|'+(inc.type==='drop'?Math.ceil(Number(o.dropAmount||0)/50):'');
    if(prevIncidents.get(inc.id)===sig)continue;
@@ -768,6 +777,102 @@ async function listOrders(env){
    Todo lo que llega o se hace deja aviso: pedidos, estados, incidencias,
    tickets automáticos, reposiciones, recargas, comprobantes y coins.
    Admin recibe todo; cada cliente solo lo suyo. Sin datos internos. */
+
+/* ===== Web Push PWA (iPhone pantalla bloqueada / fuera de la app) =====
+   Suscripciones por cuenta (Admin o cliente). La llave privada VAPID se
+   genera una vez y queda solo en el almacén del servidor; al teléfono
+   solo viaja la pública. Envío cifrado RFC 8291 (aes128gcm) + VAPID.
+   Anti-saturación: la campana guarda todo, pero el push fuera de la app
+   solo sale en eventos importantes, agrupado por categoría y con pausa
+   entre avisos parecidos (un combo no manda 5 pushes seguidos). */
+const PUSH_HOSTS=[/(^|\.)web\.push\.apple\.com$/i,/(^|\.)fcm\.googleapis\.com$/i,/(^|\.)push\.services\.mozilla\.com$/i,/(^|\.)notify\.windows\.com$/i];
+const pushB64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const pushBytes=s=>Uint8Array.from(atob(String(s||'').replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(String(s||'').length/4)*4,'=')),c=>c.charCodeAt(0));
+const pushCat=t=>/order|rescue|ticket|incident|monitor/.test(t)?'pedidos':/recharge|coins|balance/.test(t)?'recargas':/support/.test(t)?'soporte':/autoboost/.test(t)?'autoboost':'kraveai';
+const pushUrl=t=>pushCat(t)==='pedidos'?'/?abrir=pedidos':pushCat(t)==='recargas'?'/?abrir=coins':pushCat(t)==='soporte'?'/?abrir=soporte':'/';
+function pushImportant(n){
+ const t=String(n.type||''),title=String(n.title||'');
+ if(t==='push_test')return true;
+ if(['order_created','order_progress','incident','incident_escalation','ticket_sent','ticket_reply','rescue_sent','rescue_cancel','rescue_failed','recharge_created','recharge_receipt','recharge_rejected','coins','support_client','support_reply','support_escalation','autoboost','balance_low','monitor_error'].includes(t))return true;
+ if(t==='order_status')return /completado|parcial|cancelado/i.test(title);
+ return false; /* ticket_pending/rescue_blocked y ruido interno: solo campana */
+}
+const pushUrgent=n=>/incident|support|recharge_receipt|rescue_failed|monitor_error|balance_low/.test(String(n.type||''))||/completado|cancelado/i.test(String(n.title||''));
+async function vapidKeys(env){
+ let k=await env.KRAVE_SMM.get('webpush-vapid','json').catch(()=>null);
+ if(k&&k.publicKey&&k.privateJwk)return k;
+ const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+ k={publicKey:pushB64u(await crypto.subtle.exportKey('raw',pair.publicKey)),privateJwk:await crypto.subtle.exportKey('jwk',pair.privateKey),createdAt:new Date().toISOString()};
+ await env.KRAVE_SMM.put('webpush-vapid',JSON.stringify(k));
+ return k;
+}
+async function pushSubs(env){const l=await env.KRAVE_SMM.get('push-subscriptions','json').catch(()=>[])||[];return Array.isArray(l)?l:[];}
+async function savePushSubs(env,l){await env.KRAVE_SMM.put('push-subscriptions',JSON.stringify(l.slice(0,500)));}
+function validPushSub(s){
+ try{
+  const u=new URL(String(s?.endpoint||''));
+  if(u.protocol!=='https:'||!PUSH_HOSTS.some(r=>r.test(u.hostname)))return null;
+  const p=String(s?.keys?.p256dh||''),a=String(s?.keys?.auth||'');
+  if(pushBytes(p).length!==65||pushBytes(a).length<16)return null;
+  return{endpoint:u.toString(),keys:{p256dh:p,auth:a}};
+ }catch{return null;}
+}
+async function hmac(key,data){const k=await crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign']);return new Uint8Array(await crypto.subtle.sign('HMAC',k,data));}
+async function hkdf(salt,ikm,info,len){
+ const prk=await hmac(salt,ikm);let out=new Uint8Array(0),prev=new Uint8Array(0);
+ for(let i=1;out.length<len;i++){const buf=new Uint8Array(prev.length+info.length+1);buf.set(prev);buf.set(info,prev.length);buf[buf.length-1]=i;prev=await hmac(prk,buf);const next=new Uint8Array(out.length+prev.length);next.set(out);next.set(prev,out.length);out=next;}
+ return out.slice(0,len);
+}
+async function encryptPush(sub,payload){
+ const uaPublic=pushBytes(sub.keys.p256dh),auth=pushBytes(sub.keys.auth);
+ const eph=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
+ const asPublic=new Uint8Array(await crypto.subtle.exportKey('raw',eph.publicKey));
+ const uaKey=await crypto.subtle.importKey('raw',uaPublic,{name:'ECDH',namedCurve:'P-256'},false,[]);
+ const secret=new Uint8Array(await crypto.subtle.deriveBits({name:'ECDH',public:uaKey},eph.privateKey,256));
+ const enc=new TextEncoder();
+ const info=new Uint8Array([...enc.encode('WebPush: info'),0,...uaPublic,...asPublic]);
+ const ikm=await hkdf(auth,secret,info,32);
+ const salt=crypto.getRandomValues(new Uint8Array(16));
+ const cek=await hkdf(salt,ikm,new Uint8Array([...enc.encode('Content-Encoding: aes128gcm'),0]),16);
+ const nonce=await hkdf(salt,ikm,new Uint8Array([...enc.encode('Content-Encoding: nonce'),0]),12);
+ const plain=new Uint8Array([...enc.encode(payload),2]);
+ const key=await crypto.subtle.importKey('raw',cek,{name:'AES-GCM'},false,['encrypt']);
+ const cipher=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce},key,plain));
+ const body=new Uint8Array(16+4+1+asPublic.length+cipher.length);
+ body.set(salt,0);new DataView(body.buffer).setUint32(16,4096);body[20]=asPublic.length;body.set(asPublic,21);body.set(cipher,21+asPublic.length);
+ return body;
+}
+async function vapidJwt(env,endpoint){
+ const k=await vapidKeys(env),enc=new TextEncoder();
+ const head=pushB64u(enc.encode(JSON.stringify({typ:'JWT',alg:'ES256'})));
+ const body=pushB64u(enc.encode(JSON.stringify({aud:new URL(endpoint).origin,exp:Math.floor(Date.now()/1000)+12*3600,sub:'https://kraveai.netlify.app/'})));
+ const key=await crypto.subtle.importKey('jwk',k.privateJwk,{name:'ECDSA',namedCurve:'P-256'},false,['sign']);
+ const sig=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,enc.encode(head+'.'+body));
+ return{jwt:head+'.'+body+'.'+pushB64u(sig),publicKey:k.publicKey};
+}
+async function sendWebPush(env,audiences,n){
+ const out={sent:0,failed:0,removed:0,targets:0};
+ if(!env?.KRAVE_SMM)return out;
+ try{
+  const aud=new Set((audiences||[]).map(String));
+  const all=await pushSubs(env);
+  const targets=all.filter(s=>aud.has(String(s.audience))).slice(0,40);
+  out.targets=targets.length;if(!targets.length)return out;
+  const payload=JSON.stringify({id:n.id,type:n.type,title:String(n.title||'KraveAI').slice(0,90),body:String(n.body||'').slice(0,220),url:pushUrl(n.type),tag:'krave-'+pushCat(n.type),renotify:pushUrgent(n)});
+  const dead=new Set();
+  await Promise.all(targets.map(async s=>{
+   try{
+    const{ jwt,publicKey }=await vapidJwt(env,s.endpoint);
+    const r=await fetch(s.endpoint,{method:'POST',headers:{Authorization:`vapid t=${jwt}, k=${publicKey}`,TTL:'86400',Urgency:pushUrgent(n)?'high':'normal','Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'},body:await encryptPush(s,payload)});
+    if(r.ok||r.status===201){out.sent++;}
+    else{out.failed++;if(r.status===404||r.status===410)dead.add(s.endpoint);}
+   }catch{out.failed++;}
+  }));
+  if(dead.size){out.removed=dead.size;await savePushSubs(env,all.filter(s=>!dead.has(s.endpoint)));}
+ }catch{out.failed++;}
+ return out;
+}
+
 async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
  if(!env?.KRAVE_SMM)return null;
  try{
@@ -776,8 +881,18 @@ async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
   const list=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
   if(dedupeKey&&list.some(n=>n.dedupeKey===dedupeKey))return null;
   const n={id:'NTF-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),audiences:aud,type:String(type||'info'),title:brandText(title||'KraveAI'),body:brandText(body||''),dedupeKey:dedupeKey||null,createdAt:new Date().toISOString()};
+  /* Push fuera de la app sin saturar: importante sí; parecido reciente
+     de la misma categoría/audiencia se agrupa en campana sin otro push,
+     salvo urgente/completado/soporte. Combo = 1 push, no uno por parte. */
+  let doPush=pushImportant(n);
+  if(doPush&&!pushUrgent(n)){
+   const since=Date.now()-3*60000,cat=pushCat(n.type);
+   if(list.some(x=>x.pushAt&&Date.parse(x.pushAt)>since&&pushCat(x.type)===cat&&(x.audiences||[]).some(a=>aud.includes(a))))doPush=false;
+  }
+  if(doPush)n.pushAt=new Date().toISOString();
   list.unshift(n);
   await env.KRAVE_SMM.put('notifications',JSON.stringify(list.slice(0,300)));
+  if(doPush)n.push=await sendWebPush(env,aud,n);
   return n;
  }catch{return null;}
 }
@@ -1388,6 +1503,50 @@ async function monitorIncidents(env,scopeUsername=null,limit=30){
  await backfillServiceMeta(env,due);
  for(let i=0;i<due.length;i+=5)await Promise.all(due.slice(i,i+5).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
  return due;
+}
+
+/* Auditoría manual pedida por Karmean: refresca TODOS los pedidos externos
+   registrados, pide refill forzado solo en Completed/Partial cuyo servicio
+   soporta refill y sin refill abierto (sin duplicar), y deja en cola de
+   ticket las incidencias/caídas que refill no cubre. */
+async function auditAllRefills(env){
+ const all=await listOrders(env);
+ const orders=all.filter(o=>o.providerOrder&&!o.ownService);
+ await backfillServiceMeta(env,orders);
+ const results=[];
+ for(let i=0;i<orders.length;i+=5){
+  await Promise.all(orders.slice(i,i+5).map(async o=>{
+   await refreshOrder(env,o,{periodicRefill:false}).catch(()=>o);
+   const st=String(o.providerStatus||o.status||'');
+   const open=(o.incidents||[]).filter(x=>x.status!=='resolved');
+   const openRefill=open.find(x=>x.refillId);
+   let refillAction='not_eligible',refillId=openRefill?.refillId||null,refillError=null;
+   if(openRefill)refillAction='already_open';
+   else if(o.serviceRefill&&/completed|partial/i.test(st)){
+    o.lastRefillCheckAt=new Date().toISOString();
+    try{
+     const d=await provider(env,'refill',{order:String(o.providerOrder)});
+     refillId=d?.refill??d?.id??null;
+     if(refillId){
+      refillId=String(refillId);refillAction='requested';
+      let inc=open.find(x=>['partial','drop','refill'].includes(x.type));
+      if(!inc)inc=upsertIncident(o,'refill','Auditoría completa: se pidió reposición para revisar/proteger este pedido.','Reposición pedida automáticamente · KraveAI la está siguiendo');
+      inc.refillId=refillId;inc.refillRejected=false;inc.status='in_progress';inc.lastActionAt=new Date().toISOString();inc.lastActionResult='accepted';inc.actionLabel='Reposición pedida automáticamente · KraveAI la está siguiendo';inc.updatedAt=inc.lastActionAt;
+     }else{refillAction='no_refill_id';refillError='La respuesta no trajo número de reposición';}
+    }catch(e){
+     refillAction='rejected_or_not_needed';refillError=brandText(e.message||'Reposición no aceptada');
+     const inc=open.find(x=>['partial','drop'].includes(x.type));
+     if(inc){inc.refillRejected=true;inc.lastActionAt=new Date().toISOString();inc.lastActionResult='not_accepted_yet';inc.actionLabel='Reposición no aceptada: KraveAI escaló el caso automáticamente';inc.updatedAt=inc.lastActionAt;}
+    }
+    await saveOrder(env,o);
+   }else if(!o.serviceRefill)refillAction='service_no_refill';
+   const freshOpen=(o.incidents||[]).filter(x=>x.status!=='resolved');
+   results.push({id:o.id,providerOrder:String(o.providerOrder),username:o.username||null,service:o.service??null,quantity:o.quantity??null,delivered:o.delivered??null,remains:o.remains??null,status:st,serviceRefill:o.serviceRefill??null,refillAction,refillId:refillId?String(refillId):null,refillError,ticketPending:freshOpen.some(x=>ticketNeeded(o,x)),incidents:freshOpen.map(x=>({type:x.type,status:x.status,ticketId:x.ticketId||null,refillId:x.refillId||null,detail:x.detail||null}))});
+  }));
+ }
+ results.sort((a,b)=>Number(b.providerOrder)-Number(a.providerOrder));
+ const speedPending=pendingSpeedTickets(all),cancelPending=pendingCancelTickets(all);
+ return{ok:true,totalRegistered:all.length,totalExternal:orders.length,ownService:all.filter(o=>o.ownService||!o.providerOrder).length,refillRequested:results.filter(r=>r.refillAction==='requested'),refillAlreadyOpen:results.filter(r=>r.refillAction==='already_open'),refillRejectedOrNotNeeded:results.filter(r=>r.refillAction==='rejected_or_not_needed'||r.refillAction==='no_refill_id'),serviceNoRefill:results.filter(r=>r.refillAction==='service_no_refill'),notEligible:results.filter(r=>r.refillAction==='not_eligible'),speedPending,cancelPending,results,checkedAt:new Date().toISOString()};
 }
 function allPublicIncidents(orders,admin){return orders.flatMap(o=>publicIncidents(o,admin).map(i=>admin?i:{...i,username:undefined,accountName:undefined})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));}
 /* Cola automática de tickets Speed Up: la API externa no crea tickets,
@@ -3857,9 +4016,10 @@ export default {
         return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:order?publicOrder(order,true):null});}
       if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:publicOrder(order,admin)});}
 
-      if(action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'||action==='avg-times'){
+      if(action==='orders-audit-refill'||action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'||action==='avg-times'){
         if(!admin&&!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
+        if(action==='orders-audit-refill'){return json(env,req,200,await auditAllRefills(env));}
         if(action==='ticket-queue'){
           await monitorIncidents(env,null,30).catch(()=>null);
           const allOrders=await listOrders(env),speedPending=pendingSpeedTickets(allOrders),cancelPending=pendingCancelTickets(allOrders);
@@ -3943,10 +4103,31 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         if(action==='catalog-update-post'){if(!admin)return json(env,req,401,{error:'Admin requerido'});return json(env,req,200,await postCreatorUpdate(env,input));}
         return json(env,req,200,publicUpdates(await catalogUpdates(env,!!input.refresh)));
       }
-      if(action==='notifications'){
+      if(action==='notifications'||action==='push-config'||action==='push-subscribe'||action==='push-unsubscribe'||action==='push-test'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
         if(!account)return json(env,req,401,{error:'Inicia sesión para ver notificaciones'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Notificaciones no configuradas'});
+        const audience=admin?'admin':account.username;
+        if(action==='push-config'){const k=await vapidKeys(env);const mine=(await pushSubs(env)).filter(x=>x.audience===audience);return json(env,req,200,{ok:true,publicKey:k.publicKey,subscribed:mine.length,audience});}
+        if(action==='push-subscribe'){
+          const sub=validPushSub(input.subscription);if(!sub)return json(env,req,400,{error:'Suscripción de notificaciones inválida'});
+          let all=await pushSubs(env);
+          all=all.filter(x=>x.endpoint!==sub.endpoint);
+          const mine=all.filter(x=>x.audience===audience);
+          if(mine.length>=10)all=all.filter(x=>x.audience!==audience||mine.slice(-9).some(y=>y.endpoint===x.endpoint));
+          all.unshift({audience,...sub,ua:String(input.ua||'').slice(0,160),createdAt:new Date().toISOString(),lastSeenAt:new Date().toISOString()});
+          await savePushSubs(env,all);
+          return json(env,req,200,{ok:true,subscribed:true,audience,devices:all.filter(x=>x.audience===audience).length});
+        }
+        if(action==='push-unsubscribe'){
+          const endpoint=String(input.endpoint||'');let all=await pushSubs(env);const before=all.length;
+          all=all.filter(x=>!(x.endpoint===endpoint&&x.audience===audience));await savePushSubs(env,all);
+          return json(env,req,200,{ok:true,removed:before-all.length});
+        }
+        if(action==='push-test'){
+          const n=await notifyKrave(env,[audience],'push_test','🔔 KraveAI · Prueba de notificación','Si ves esto con la app cerrada o pantalla bloqueada, los avisos fuera de KraveAI ya funcionan.','push-test:'+audience+':'+Date.now());
+          return json(env,req,200,{ok:true,push:n?.push||{sent:0,failed:0,targets:0}});
+        }
         const since=String(input.since||'');
         const all=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
         const mine=all.filter(n=>(n.audiences||[]).includes(admin?'admin':account.username)&&(!since||String(n.createdAt)>since)).slice(0,100);
