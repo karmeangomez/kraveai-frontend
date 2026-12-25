@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v231 sonido VIP sin reproductor + Web Push fuera de la app — actualización automática.
+/* KraveAI Service Worker v232 avisos solo al dueño + general importante — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v231";
+const CACHE_NAME = "kraveai-v232";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

@@ -180,6 +180,9 @@ window.kraveOpenProfile=openProfile;
 window.kraveProfileChanged=function(){refreshProfile();refreshAdminUI();const id=currentIdentity();const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);};
 async function kraveLogout(nextMode){
   const id=currentIdentity();
+  /* v232: al salir/cambiar cuenta, este teléfono deja de recibir avisos
+     de la cuenta anterior (web push + Android nativo + campana). */
+  if(window.kraveClearPushIdentity)await window.kraveClearPushIdentity().catch(()=>{});
   const userSession=localStorage.getItem('krave_user_session')||'';
   if(userSession)fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-user':userSession},body:JSON.stringify({action:'user-logout'})}).catch(()=>{});
   localStorage.removeItem('krave_user_session');localStorage.removeItem('krave_user_profile');
@@ -939,7 +942,20 @@ refreshAdminUI();refreshAccessUI();
  const sheet=document.getElementById('kraveNotifSheet'),list=document.getElementById('kraveNotifList');
  sheet.querySelector('[data-notif-close]').onclick=()=>{sheet.classList.remove('open');document.body.style.overflow='';};
  function auth(){const mode=sessionStorage.getItem('krave_identity_mode'),a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';if(a&&mode!=='user')return{h:{'x-krave-admin':a},admin:true,token:a};if(u&&mode!=='admin')return{h:{'x-krave-user':u},admin:false,token:u};return null;}
- function registerNative(){const a=auth();try{if(window.KraveAIApp&&KraveAIApp.registrarNotificaciones){if(a)KraveAIApp.registrarNotificaciones(a.token,a.admin);else if(KraveAIApp.borrarNotificaciones)KraveAIApp.borrarNotificaciones();}}catch(e){}}
+ function registerNative(){const a=auth();try{if(window.KraveAIApp&&KraveAIApp.registrarNotificaciones){if(a)KraveAIApp.registrarNotificaciones(a.token,a.admin);else if(KraveAIApp.borrarNotificaciones)KraveAIApp.borrarNotificaciones();}else if(!a&&window.KraveAIApp&&KraveAIApp.borrarNotificaciones)KraveAIApp.borrarNotificaciones();}catch(e){}}
+ /* v232 regla Karmean: solo avisos propios. Al cerrar sesión o cambiar
+    de cuenta se desliga este teléfono de la cuenta anterior en el
+    servidor y en Android, y se vacía la campana local. */
+ window.kraveClearPushIdentity=async function(){
+  const a=auth();
+  try{if(window.KraveAIApp&&KraveAIApp.borrarNotificaciones)KraveAIApp.borrarNotificaciones();}catch(e){}
+  items=[];paint();
+  localStorage.removeItem('krave_push_on');
+  if(a&&pushSupported()){
+   try{const reg=await navigator.serviceWorker.ready;const sub=await reg.pushManager.getSubscription();
+    if(sub)await pushApi('push-unsubscribe',{endpoint:sub.endpoint});}catch(e){}
+  }
+ };
  function bell(){let b=document.querySelector('.krave-bell');if(!b)return null;if(b.tagName!=='BUTTON'){const n=document.createElement('button');n.className=b.className;n.type='button';n.innerHTML='🔔<i></i><b class="krave-notif-count" hidden></b>';b.replaceWith(n);b=n;b.onclick=openNotifs;}b.style.display='grid';return b;}
  function paint(){const b=bell();const unread=items.filter(n=>!seen.has(n.id)).length;if(b){const c=b.querySelector('.krave-notif-count');if(c){c.hidden=!unread;c.textContent=unread>99?'99+':unread;c.style.cssText='position:absolute;top:-.35rem;right:-.35rem;min-width:1.15rem;height:1.15rem;padding:0 .25rem;border-radius:999px;background:#e11d48;color:#fff;font-size:.68rem;display:grid;place-items:center';}const dot=b.querySelector('i');if(dot)dot.style.display=unread?'block':'none';}
   list.innerHTML=items.length?items.map(n=>`<article style="padding:.8rem;border-radius:1rem;background:rgba(127,160,220,.12);opacity:${seen.has(n.id)?.72:1}"><b>${esc(n.title)}</b><div>${esc(n.body)}</div><small>${esc(new Date(n.createdAt).toLocaleString('es-MX'))}</small></article>`).join(''):'<p>Sin notificaciones todavía. Aquí llegará todo automáticamente.</p>';}
@@ -953,10 +969,12 @@ refreshAdminUI();refreshAccessUI();
  const b64ToBytes=s=>{const pad='='.repeat((4-s.length%4)%4);const raw=atob((s+pad).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
  async function pushApi(action,extra={}){const a=auth();if(!a)throw new Error('Inicia sesión primero');const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action,...extra})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'No se pudo activar');return d;}
  async function syncPushSubscription(){
-  if(!pushSupported()||Notification.permission!=='granted'||!auth())return null;
+  const start=auth();
+  if(!pushSupported()||Notification.permission!=='granted'||!start)return null;
   const reg=await navigator.serviceWorker.ready;
   let sub=await reg.pushManager.getSubscription();
   if(!sub){const cfg=await pushApi('push-config');sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(cfg.publicKey)});}
+  const now=auth();if(!now||now.token!==start.token||now.admin!==start.admin)return null; /* cambió la cuenta: el próximo poll liga a la nueva */
   await pushApi('push-subscribe',{subscription:sub.toJSON(),ua:navigator.userAgent});
   localStorage.setItem('krave_push_on','1');
   return sub;
@@ -964,7 +982,7 @@ refreshAdminUI();refreshAccessUI();
  function pushState(){
   if(isIOS&&!isStandalone())return{kind:'install',text:'En iPhone los avisos fuera de la app solo funcionan desde KraveAI instalada: toca Compartir → Añadir a pantalla de inicio, abre KraveAI desde ese icono y activa aquí.',btn:null};
   if(!pushSupported())return{kind:'unsupported',text:'Este navegador no permite avisos fuera de la app. En iPhone usa KraveAI desde pantalla de inicio (iOS 16.4 o más nuevo).',btn:null};
-  if(Notification.permission==='granted')return{kind:'on',text:'✅ Avisos fuera de KraveAI activados en este teléfono: pedido enviado, avance importante, completado, incidencia/reposición, recargas y soporte. Sin saturar: agrupados y sin repetidas.',btn:'Probar aviso ahora'};
+  if(Notification.permission==='granted')return{kind:'on',text:'✅ Avisos fuera de KraveAI activados en este teléfono, solo los de tu cuenta: pedido enviado, avance importante, completado, incidencia/reposición, recargas y soporte. General solo si hay actualización importante del servicio. Sin saturar: agrupados y sin repetidas.',btn:'Probar aviso ahora'};
   if(Notification.permission==='denied')return{kind:'denied',text:'Los avisos están bloqueados en este teléfono. Actívalos en Ajustes → Notificaciones → KraveAI → Permitir notificaciones, y vuelve aquí.',btn:null};
   return{kind:'off',text:'Activa los avisos para enterarte con la app cerrada o pantalla bloqueada: pedido enviado, avance importante, completado, incidencia/reposición, recargas y soporte.',btn:'Activar avisos fuera de la app'};
  }
@@ -1026,7 +1044,7 @@ refreshAdminUI();refreshAccessUI();
  function openNotifs(){paintPushCard();paint();sheet.classList.add('open');document.body.style.overflow='hidden';items.forEach(n=>seen.add(n.id));localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));setTimeout(paint,50);
   try{if(window.KraveAIApp&&KraveAIApp.pedirPermisoNotificaciones)KraveAIApp.pedirPermisoNotificaciones();}catch(e){}registerNative();}
  async function fetchNotifs(h){try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));return r.ok&&Array.isArray(d.notifications)?d.notifications:null;}catch(e){return null;}}
- async function poll(){if(busy||document.hidden)return;const a=auth();if(!a)return;busy=true;registerNative();setTimeout(()=>{openFromPush();maybePushPrompt();},600);if(pushSupported()&&Notification.permission==='granted')syncPushSubscription().catch(()=>{});
+ async function poll(){if(busy||document.hidden)return;const a=auth();if(!a){registerNative();if(items.length){items=[];paint();}return;}busy=true;registerNative();setTimeout(()=>{openFromPush();maybePushPrompt();},600);if(pushSupported()&&Notification.permission==='granted')syncPushSubscription().catch(()=>{});
   try{
    const mine=await fetchNotifs(a.h);
    const still=auth();

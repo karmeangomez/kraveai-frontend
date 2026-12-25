@@ -471,7 +471,15 @@ async function postCreatorUpdate(env,input){
  const ev={at:new Date().toISOString(),kind:'creator',id:null,name:title||'Actualización del creador',text,network:'kraveai',type:'creator',oldCoins:null,newCoins:null};
  state.events=[ev,...(state.events||[])].slice(0,300);
  await env.KRAVE_SMM.put(UPDATES_KEY,JSON.stringify(state));
- return publicUpdates(state);
+ /* Regla Karmean: aviso general SOLO si Admin marca actualización
+    importante del servicio. Sin esa marca queda solo en el feed. */
+ let broadcast=0;
+ if(input.important===true){
+  const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];
+  const n=await notifyKrave(env,['admin',...idx],'service_update','📢 '+(title||'Actualización importante de KraveAI'),text||title,'service-update:'+ev.at);
+  broadcast=n?.audiences?.length||0;
+ }
+ return{...publicUpdates(state),broadcast};
 }
 
 /* Clientes existentes: perfil público real de Instagram, caché KV 15 min.
@@ -793,7 +801,7 @@ const pushUrl=t=>pushCat(t)==='pedidos'?'/?abrir=pedidos':pushCat(t)==='recargas
 function pushImportant(n){
  const t=String(n.type||''),title=String(n.title||'');
  if(t==='push_test')return true;
- if(['order_created','order_progress','incident','incident_escalation','ticket_sent','ticket_reply','rescue_sent','rescue_cancel','rescue_failed','recharge_created','recharge_receipt','recharge_rejected','coins','support_client','support_reply','support_escalation','autoboost','balance_low','monitor_error'].includes(t))return true;
+ if(['order_created','order_progress','incident','incident_escalation','ticket_sent','ticket_reply','rescue_sent','rescue_cancel','rescue_failed','recharge_created','recharge_receipt','recharge_rejected','coins','support_client','support_reply','support_escalation','autoboost','balance_low','monitor_error','service_update'].includes(t))return true;
  if(t==='order_status')return /completado|parcial|cancelado/i.test(title);
  return false; /* ticket_pending/rescue_blocked y ruido interno: solo campana */
 }
@@ -876,7 +884,10 @@ async function sendWebPush(env,audiences,n){
 async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
  if(!env?.KRAVE_SMM)return null;
  try{
-  const aud=[...new Set((Array.isArray(audiences)?audiences:[audiences]).filter(Boolean).map(String))];
+  /* Regla Karmean (v232): cada aviso solo a su dueño (+Admin guardián).
+     'Admin' se normaliza a 'admin'; audiencias generales tipo all/todos
+     se descartan salvo service_update importante marcado por Admin. */
+  const aud=[...new Set((Array.isArray(audiences)?audiences:[audiences]).filter(Boolean).map(a=>String(a)==='Admin'?'admin':String(a)).filter(a=>String(type)==='service_update'||!/^(all|todos|everyone|general|broadcast|\*)$/i.test(a)))].slice(0,500);
   if(!aud.length)return null;
   const list=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
   if(dedupeKey&&list.some(n=>n.dedupeKey===dedupeKey))return null;
@@ -1509,9 +1520,9 @@ async function monitorIncidents(env,scopeUsername=null,limit=30){
    registrados, pide refill forzado solo en Completed/Partial cuyo servicio
    soporta refill y sin refill abierto (sin duplicar), y deja en cola de
    ticket las incidencias/caídas que refill no cubre. */
-async function auditAllRefills(env){
+async function auditAllRefills(env,wanted=null){
  const all=await listOrders(env);
- const orders=all.filter(o=>o.providerOrder&&!o.ownService);
+ const orders=all.filter(o=>o.providerOrder&&!o.ownService&&(!wanted||wanted.has(String(o.providerOrder))));
  await backfillServiceMeta(env,orders);
  const results=[];
  for(let i=0;i<orders.length;i+=5){
@@ -1522,7 +1533,7 @@ async function auditAllRefills(env){
    const openRefill=open.find(x=>x.refillId);
    let refillAction='not_eligible',refillId=openRefill?.refillId||null,refillError=null;
    if(openRefill)refillAction='already_open';
-   else if(o.serviceRefill&&/completed|partial/i.test(st)){
+   else if(/completed|partial/i.test(st)){
     o.lastRefillCheckAt=new Date().toISOString();
     try{
      const d=await provider(env,'refill',{order:String(o.providerOrder)});
@@ -4019,7 +4030,7 @@ export default {
       if(action==='orders-audit-refill'||action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'||action==='avg-times'){
         if(!admin&&!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
-        if(action==='orders-audit-refill'){return json(env,req,200,await auditAllRefills(env));}
+        if(action==='orders-audit-refill'){return json(env,req,200,await auditAllRefills(env,Array.isArray(input.providerOrders)&&input.providerOrders.length?new Set(input.providerOrders.map(String)):null));}
         if(action==='ticket-queue'){
           await monitorIncidents(env,null,30).catch(()=>null);
           const allOrders=await listOrders(env),speedPending=pendingSpeedTickets(allOrders),cancelPending=pendingCancelTickets(allOrders);
@@ -4130,7 +4141,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         }
         const since=String(input.since||'');
         const all=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
-        const mine=all.filter(n=>(n.audiences||[]).includes(admin?'admin':account.username)&&(!since||String(n.createdAt)>since)).slice(0,100);
+        const mine=all.filter(n=>(n.audiences||[]).includes(admin?'admin':account.username)&&(!since||String(n.createdAt)>since)).slice(0,100).map(n=>({id:n.id,type:n.type,title:n.title,body:n.body,createdAt:n.createdAt}));
         return json(env,req,200,{ok:true,notifications:mine,latest:mine[0]?.createdAt||since||null,checkedAt:new Date().toISOString(),admin});
       }
       if(action==='incidents'){

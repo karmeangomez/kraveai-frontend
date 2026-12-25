@@ -91,6 +91,7 @@ document.body.insertAdjacentHTML('beforeend',`
    <b>✦ Publicar como creador</b>
    <input id="kuTitle" maxlength="120" placeholder="Título (ej. Nuevo servicio agregado)">
    <textarea id="kuText" rows="2" maxlength="400" placeholder="Qué cambió, en corto…"></textarea>
+   <label style="display:flex;gap:8px;align-items:center;font-size:.82rem;font-weight:700"><input type="checkbox" id="kuImportant" style="width:auto"> 📢 Actualización importante: avisar a todos los clientes</label>
    <button type="button" id="kuPost">Publicar actualización</button>
   </div>
  </div>
@@ -159,7 +160,7 @@ $('#kuFilters').addEventListener('click',e=>{
 $('#kuPost').addEventListener('click',async()=>{
  const title=$('#kuTitle').value.trim(),text=$('#kuText').value.trim();
  if(!title&&!text)return;
- try{data=await api('catalog-update-post',{title,text},true);$('#kuTitle').value='';$('#kuText').value='';paint();paintBar();}
+ try{const important=$('#kuImportant')?.checked===true;data=await api('catalog-update-post',{title,text,important},true);$('#kuTitle').value='';$('#kuText').value='';if($('#kuImportant'))$('#kuImportant').checked=false;paint();paintBar();if(important)alert('📢 Aviso general enviado a '+(data.broadcast||0)+' cuentas.');}
  catch(e){alert(e.message||'No se pudo publicar');}
 });
 /* Barra discreta: entre el hero y «Elige una red», sin flotar ni tapar. */
