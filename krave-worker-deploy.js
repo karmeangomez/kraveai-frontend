@@ -1,1 +1,3716 @@
-let cache={at:0,services:null,byId:null,categories:[],sorted:null,fingerprint:null,prices:{},cfg:null,pageCache:new Map},snapshotMeta={at:0,meta:null};const norm=e=>String(e||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,""),brandText=e=>String(e??"").normalize("NFKC").replace(/https?:\/\/[^\s)]+/gi,"KraveAI").replace(/\b[\w.-]*smm[\w.-]*\.(?:co|com|net|io|org)\b/gi,"KraveAI").replace(/smm\s*provider/gi,"KraveAI").replace(/\bsmm\w*\b/gi,"KraveAI").replace(/\bprovider\b/gi,"KraveAI").replace(/\bproveedor\b/gi,"KraveAI").replace(/(KraveAI[\s,·-]*){2,}/g,"KraveAI ").replace(/\s{2,}/g," ").trim(),ticketReplyText=e=>brandText(String(e||"").slice(0,2e3)).slice(0,1200);function cors(e,t){const n=String(e.ALLOWED_ORIGINS||"https://kraveai.netlify.app").split(",").map(e=>e.trim()),a=t.headers.get("Origin")||"";return{"Access-Control-Allow-Origin":n.includes(a)?a:n[0],"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, x-krave-admin, x-krave-user",Vary:"Origin"}}const json=(e,t,n,a)=>new Response(JSON.stringify(a),{status:n,headers:{"Content-Type":"application/json","Cache-Control":"no-store",...cors(e,t)}}),jsonRaw=(e,t,n,a)=>new Response(a,{status:n,headers:{"Content-Type":"application/json","Cache-Control":"no-store",...cors(e,t)}});async function timingSafe(e,t){const n=new TextEncoder,[a,r]=await Promise.all([crypto.subtle.digest("SHA-256",n.encode(String(e||""))),crypto.subtle.digest("SHA-256",n.encode(String(t||"")))]),o=new Uint8Array(a),s=new Uint8Array(r);let i=String(e||"").length^String(t||"").length;for(let e=0;e<o.length;e++)i|=o[e]^s[e];return 0===i&&String(t||"").length>0}async function prices(e){return e.KRAVE_SMM&&await e.KRAVE_SMM.get("sale-prices","json")||{}}async function provider(e,t,n={}){const a=e.SMM_PROVIDER_URL||"https://smmprovider.co/api/v2",r=String(e.SMM_PROVIDER_API_KEY||"").trim();if(!r)throw Object.assign(new Error("KraveAI no configurado"),{status:503});const o=new URL(a);o.searchParams.set("key",r);const s=new URLSearchParams({key:r,action:t,...n}),i=await fetch(o,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:s.toString()}),c=await i.json().catch(()=>null);if(!c)throw Object.assign(new Error("Respuesta inválida de KraveAI"),{status:502});if(c.error){const e=brandText(c.error);throw Object.assign(new Error(/api key|invalid key|unauthorized/i.test(e)?"KraveAI no pudo completar la acción. Inténtalo de nuevo.":e),{status:502})}return c}const NETWORKS=[["instagram",/\binstagram\b|\big\b/],["tiktok",/\btiktok\b|\btk\b/],["youtube",/\byoutube\b|\byt\b/],["threads",/\bthreads\b/],["x",/\btwitter\b|\(x\)|\bx -/],["facebook",/\bfacebook\b|\bfb\b/],["linkedin",/\blinkedin\b/],["spotify",/\bspotify\b/],["telegram",/\btelegram\b|\btg\b/],["kick",/\bkick\b/]],TYPES=[["live",/live|stream|concurrent|espectadores/],["followers",/follower|seguidor|subscriber|suscriptor|member|miembro/],["likes",/like|reaction|reaccion/],["comments",/comment|comentario|reply|respuesta/],["shares",/share|compart|repost|forward/],["saves",/save|guardado|playlist/],["views",/view|vista|impression|play|stream|oyente|listener/]];function classify(e,t){return t=t??norm(`${e.category} ${e.name}`),{network:(NETWORKS.find(([,e])=>e.test(t))||["other"])[0],type:(TYPES.find(([,e])=>e.test(t))||["other"])[0]}}function isCustomComments(e){return!!e&&"instagram"===e.network&&"comments"===e.type&&/custom|personaliz/i.test(String(e.providerType||e.rawType||"")+" "+String(e.name||"")+" "+String(e.category||""))}function parseCustomComments(e,t){if(!isCustomComments(e))return null;const n=String(t?.comments||"").split(/\r?\n/).map(e=>e.trim()).filter(Boolean);if(n.length<Number(e.min||1)||n.length>Number(e.max||0))throw Object.assign(new Error(`Comentarios personalizados: escribe un comentario por línea, mínimo ${e.min} y máximo ${e.max}; recibidos ${n.length}. No se creó ningún pedido ni se descontó nada.`),{status:400});const a=new Set;for(const e of n){const t=commentCoreKey(e);if(a.has(t))throw Object.assign(new Error("Hay comentarios repetidos: cada comentario debe ser diferente. Genera otro surtido o edita los repetidos. No se creó ningún pedido ni se descontó nada."),{status:400});a.add(t)}if(n.some(e=>e.length>500))throw Object.assign(new Error("Cada comentario personalizado puede tener máximo 500 caracteres. No se creó ningún pedido ni se descontó nada."),{status:400});if(n.join("\n").length>5e4)throw Object.assign(new Error("Los comentarios personalizados superan 50,000 caracteres en total. No se creó ningún pedido ni se descontó nada."),{status:400});return n}function statText(e){return norm(String(`${e.category||""} ${e.name||""}`).normalize("NFKC")).replace(/[–—]/g,"-")}function makeLogNorm(e,t=!1){if(!e.length)return()=>.25;let n=1/0,a=-1/0;for(const t of e){const e=Math.log(t);e<n&&(n=e),e>a&&(a=e)}return e=>{if(!e)return.25;const r=a>n?(Math.log(e)-n)/(a-n):1;return t?1-r:r}}function amount(e,t){return Number(String(e).replace(/,/g,""))*({k:1e3,m:1e6,b:1e9}[String(t||"").toLowerCase()]||1)}function parseSpeed(e,t){t=t??statText(e);let n=[];if(!/\d/.test(t))return null;const a=/(?:speed|velocidad)?\s*:?\s*(\d+(?:[.,]\d+)?)\s*([kmb])?\s*-\s*(\d+(?:[.,]\d+)?)\s*([kmb])?\s*(?:\/|\s*(?:per|por)\s*|\s+)(day|dia|daily|hour|hora|hr)\b/g;for(const e of t.matchAll(a)){const t=/hour|hora|hr/.test(e[5])?24:1;n.push([amount(e[1],e[2]||e[4])*t,amount(e[3],e[4]||e[2])*t])}const r=/(?:speed|velocidad|day|dia)\s*:?\s*(\d+(?:[.,]\d+)?)\s*([kmb])\b(?!\s*-)|(\d+(?:[.,]\d+)?)\s*([kmb])\s*(?:\/|\s*(?:per|por)\s*|\s+)(day|dia|daily|hour|hora|hr)\b/g;for(const e of t.matchAll(r)){const t=amount(e[1]||e[3],e[2]||e[4]),a=/hour|hora|hr/.test(e[5]||"")?24:1;t>=100&&n.push([t*a,t*a])}const o=/(\d+(?:[.,]\d+)?)\s*([kmb])\s*-\s*(\d+(?:[.,]\d+)?)\s*(?:hr|hour|hora)/g;for(const e of t.matchAll(o)){const t=24*amount(e[1],e[2])/Math.max(1,Number(e[3]));n.push([t,t])}return n=n.filter(([e,t])=>e>0&&t>=e&&t<=1e9),n.length?(n.sort((e,t)=>t[1]-e[1]),{min:Math.round(n[0][0]),max:Math.round(n[0][1])}):null}function parseStart(e,t){if(t=t??statText(e),/\binstant|instantaneo|immediate|inmediato\b/.test(t))return{hours:0,label:"Inicio instantáneo"};const n=t.match(/(?:start(?: time)?|inicio)\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:-\s*(\d+(?:[.,]\d+)?))?\s*(min|minute|minuto|hr|hour|hora)/);if(n){const e=/min/.test(n[3])?1/60:1,t=(Number(n[1]),Number(n[2]||n[1])*e);return{hours:t,label:t<1?"Inicio en minutos":`Inicio ${n[1]}${n[2]?"-"+n[2]:""} h`}}return null}function fmtSpeed(e){return e?e>=1e6?(e/1e6).toLocaleString("es-MX",{maximumFractionDigits:1})+"M":e>=1e3?(e/1e3).toLocaleString("es-MX",{maximumFractionDigits:1})+"K":String(Math.round(e)):""}const COINS_PER_MXN=10,COIN_SCALE_VERSION=2,mxnToCoins=e=>Math.round(10*Number(e||0)*100)/100,coinsToMXN=e=>Math.round(Number(e||0)/10*100)/100,IG_MINIMUMS={followers:1e4,likes:5e3,views:1e4,comments:100,shares:1e3,saves:1e3,live:500,other:500},IG_ANCHOR_RATE_USD=4.224,IG_TARGET_MULTIPLIER=300/80.256,IG_FIXED_PRICE_MXN={followers:300,likes:200,views:10},IG_LIKES_MIN_CHARGE_COINS=1e4;function enrichStats(e){const t=new Map;for(const n of e){"instagram"===n.network&&(n.min=Math.max(Number(n.min||1),IG_MINIMUMS[n.type]||500));const e=statText(n),a=parseSpeed(n,e),r=parseStart(n,e);n._search=norm(`${n.id} ${n.category} ${n.name}`),n._stats={speedMin:a?.min||null,speedMax:a?.max||null,speedLabel:a?`${fmtSpeed(a.min)}${a.max!==a.min?"–"+fmtSpeed(a.max):""}/día`:"Velocidad no indicada",startHours:r?.hours??null,startLabel:r?.label||"Inicio según panel",lifetime:/lifetime|de por vida|life time/.test(e),nonDrop:/non ?drop|no drop|0% drop|%0 drop|sin caida/.test(e),real:/100% real|real users|usuarios reales/.test(e),bestClaim:/\bbest\b|top pick|recomendado/.test(e)};const o=`${n.network}|${n.type}`;t.has(o)||t.set(o,[]),t.get(o).push(n)}for(const e of t.values()){const t=e.map(e=>e._stats.speedMax).filter(Boolean).sort((e,t)=>e-t),n=e.map(e=>e._rate).filter(e=>e>0).sort((e,t)=>e-t),a=(e,t,n=!1)=>{if(!e.length||!t)return.35;let a=0,r=e.length;for(;a<r;){const n=a+r>>1;e[n]<t?a=n+1:r=n}let o=a;o>=e.length&&(o=e.length-1);const s=e.length<2?1:o/(e.length-1);return n?1-s:s};for(const r of e){const o=r._stats;let s=34*a(t,o.speedMax)+14*a(n,r._rate,!0);s+=o.lifetime?13:r.refill?9:0,s+=o.nonDrop?10:0,s+=o.real?7:0,s+=r.cancel?4:0,s+=o.bestClaim?4:0,s+=null==o.startHours?2:Math.max(0,8-Math.min(8,o.startHours/6)),s+=r.min<=100?4:r.min<=1e3?2:0,s+=r.max>=1e5?2:0,o.score=Math.max(1,Math.min(99,Math.round(s))),o.groupTotal=e.length}[...e].sort((e,t)=>t._stats.score-e._stats.score||(t._stats.speedMax||0)-(e._stats.speedMax||0)).forEach((e,t)=>e._stats.rank=t+1);let r=null,o=null,s=null,i=null;for(const t of e){const e=t._stats;(!r||e.rank<r._stats.rank)&&(r=t),e.speedMax&&(!o||e.speedMax>o._stats.speedMax||e.speedMax===o._stats.speedMax&&e.score>o._stats.score)&&(o=t),t._rate>0&&(!s||t._rate<s._rate||t._rate===s._rate&&e.score>s._stats.score)&&(s=t),t._rate>0&&e.speedMax&&(!i||e.speedMax/t._rate>i._stats.speedMax/i._rate)&&(i=t)}const c=makeLogNorm(n,!0),l=makeLogNorm(t);let d=null;for(const t of e){const e=t._stats;e.convenience=Math.round(10*(48*c(t._rate)+48*l(e.speedMax)+(0===e.startHours?1.5:null!=e.startHours?.75:0)+(e.nonDrop?1:0)+(e.lifetime||t.refill?1.5:0)+(t.cancel?.5:0)))/10;t._rate>0&&t.min<=t.max&&!("instagram"===t.network&&"comments"===t.type&&!isCustomComments(t))&&(!d||e.convenience>d._stats.convenience||e.convenience===d._stats.convenience&&((e.speedMax||0)>(d._stats.speedMax||0)||(e.speedMax||0)===(d._stats.speedMax||0)&&e.score>d._stats.score))&&(d=t)}for(const t of e)t._stats.badges=[...t===d?["recommended"]:[],...t===r?["best"]:[],...t===o?["fastest"]:[],...t===s?["cheapest"]:[],...t===i?["value"]:[]]}return e}const PRICING_DEFAULT={anchorMXN:300,catalogBaseMXN:300,pricingVersion:4,fxMXN:19,minMargin:3.738038277511962,floors:{followers:0,likes:0,views:0,comments:0,shares:0,saves:0,live:0,other:0}};function mergePricing(e){const t={...PRICING_DEFAULT,...e||{},floors:{...PRICING_DEFAULT.floors}};return e&&4===e.pricingVersion||(t.anchorMXN=300,t.minMargin=Math.max(Number(e?.minMargin)||0,3.738038277511962)),t.pricingVersion=4,t.anchorMXN=Math.min(1e5,Math.max(1,Number(t.anchorMXN)||300)),t.catalogBaseMXN=t.anchorMXN,t.fxMXN=Math.min(40,Math.max(10,Number(t.fxMXN)||19)),t.minMargin=Math.min(10,Math.max(3.738038277511962,Number(t.minMargin)||3.738038277511962)),t}function autoPriceFor(e,t,n,a){const r=Math.max(Number(e.rate??e._rate)||0,0),o=Math.max(Number(n)||4.224,1e-6)*t.fxMXN,s=Math.max(t.minMargin,t.anchorMXN/o,3.738038277511962),i=r*t.fxMXN*s,c=r>0?Math.ceil(10*i-1e-9)/10:0,l="instagram"===e.network&&IG_FIXED_PRICE_MXN[e.type]||0;return{price:r>0?Math.max(c,l):0,minSafe:Math.ceil(100*i)/100,targetMultiplier:s}}function applyPricing(e,t){t=mergePricing(t);const n=e.find(e=>"instagram"===e.network&&"followers"===e.type&&e._stats?.badges?.includes("recommended")&&e._rate>0)||e.find(e=>"instagram"===e.network&&"followers"===e.type&&e._stats?.badges?.includes("best")&&e._rate>0)||e.filter(e=>"instagram"===e.network&&"followers"===e.type&&e._rate>0).sort((e,t)=>(t._stats?.score||0)-(e._stats?.score||0))[0],a=n?._stats?.score||72;for(const n of e){const e=autoPriceFor(n,t,4.224,a);n._autoPrice=e.price,n._minSafePrice=e.minSafe}return t}function minChargeFor(e){return 0}function orderAmountMXN(e,t,n){return Math.round(100*Math.max(coinsToMXN(minChargeFor(e)),Number(t||0)*Number(n||0)/1e3))/100}function defaultQuantityFor(e){return"instagram"===e.network&&"likes"===e.type?Math.min(Math.max(Number(e.min||1),5e3),Number(e.max)||Math.max(Number(e.min||1),5e3)):e.min}function effectivePrice(e,t){const n=t[String(e.id)];if(n&&Number(n.price)>0){const t="instagram"===e.network&&IG_FIXED_PRICE_MXN[e.type]&&e._autoPrice||0;return{price:Math.max(Number(n.price),e._minSafePrice||0,t),enabled:!!n.enabled,source:"manual"}}return{price:e._autoPrice||null,enabled:!!e._autoPrice,source:"auto"}}function refreshPriceBadges(e,t,n=PRICING_DEFAULT){n=mergePricing(n);const a=new Map;for(const n of e){const e=effectivePrice(n,t);n._effPrice=e.price,n._effEnabled=e.enabled,n._effSource=e.source;const r=`${n.network}|${n.type}`;a.has(r)||a.set(r,[]),a.get(r).push(n)}for(const e of a.values()){const t=e.filter(e=>e._effEnabled),a=n.fxMXN,r=[],o=[],s=[],i=[];for(const e of t){e._effPrice>0&&r.push(e._effPrice),e._rate>0&&o.push(e._rate),e._stats?.speedMax&&s.push(e._stats.speedMax);const t=Math.max(0,e._effPrice-e._rate*a);t>0&&i.push(t)}const c=makeLogNorm(o,!0),l=(makeLogNorm(r,!0),makeLogNorm(s));makeLogNorm(i);let d=null,u=null,m=null;for(const e of t){const t=e._stats||{},n=e._effPrice,r=e._rate*a,o=Math.max(0,n-r),s=r>0?n/r:0;e._profitPer1000MXN=Math.round(100*o)/100,e._marginRatio=Math.round(100*s)/100,t.convenience=Math.round(10*(48*c(e._rate)+48*l(t.speedMax)+(0===t.startHours?1.5:null!=t.startHours?.75:0)+(t.nonDrop?1:0)+(t.lifetime||e.refill?1.5:0)+(e.cancel?.5:0)))/10,e.min<=e.max&&(!d||n<d._effPrice||n===d._effPrice&&(t.score||0)>(d._stats?.score||0))&&(d=e),e.min<=e.max&&t.speedMax&&(!u||t.speedMax/n>u._stats.speedMax/u._effPrice)&&(u=e);e.min<=e.max&&n>=e._minSafePrice&&!("instagram"===e.network&&"comments"===e.type&&!isCustomComments(e))&&(!m||t.convenience>(m._stats?.convenience||0)||t.convenience===(m._stats?.convenience||0)&&((t.speedMax||0)>(m._stats?.speedMax||0)||(t.speedMax||0)===(m._stats?.speedMax||0)&&(t.score||0)>(m._stats?.score||0)))&&(m=e)}let p=null,g=null,f=null;const h=e[0];if(h&&"instagram"===h.network&&["likes","views","comments","saves","shares"].includes(h.type)){const e={likes:96,comments:100,saves:7,shares:3},n={likes:48,views:2.4,comments:100,saves:7,shares:3},r={likes:5e3,views:1e5,comments:100,saves:1e3,shares:1e3},o={likes:5e4,views:1e6,comments:300,saves:7500,shares:5e3},s=(e,t)=>!t||(e._stats?.speedMax||0)>(t._stats?.speedMax||0)||(e._stats?.speedMax||0)===(t._stats?.speedMax||0)&&((e._stats?.startHours??99)<(t._stats?.startHours??99)||(e._stats?.startHours??99)===(t._stats?.startHours??99)&&(e._effPrice<t._effPrice||e._effPrice===t._effPrice&&(e._stats?.score||0)>(t._stats?.score||0)));for(const i of t){const t=i._rate*a;!(t>0)||i.min>r[i.type]||i.max<o[i.type]||i._effPrice<i._minSafePrice||("comments"!==i.type||isCustomComments(i))&&(i._effPrice/2>=1.85*t&&s(i,p)&&(p=i),e[i.type]&&e[i.type]>=2*t&&s(i,g)&&(g=i),n[i.type]&&n[i.type]>=2*t&&s(i,f)&&(f=i))}}for(const t of e){const e=new Set((t._stats?.badges||[]).filter(e=>!["cheapest","value","recommended","combo-fast","combo-fast-small-photo","combo-fast-small-video"].includes(e)));t===m&&e.add("recommended"),t===d&&e.add("cheapest"),t===u&&e.add("value"),t===p&&e.add("combo-fast"),t===g&&e.add("combo-fast-small-photo"),t===f&&e.add("combo-fast-small-video"),t._stats&&(t._stats.badges=[...e])}}}async function pricingConfig(e){return mergePricing(e.KRAVE_SMM?await e.KRAVE_SMM.get("pricing-config","json").catch(()=>null):null)}function fingerprint(e,t){const n=JSON.stringify([e,t]);let a=5381;for(let e=0;e<n.length;e++)a=(a<<5)+a+n.charCodeAt(e)>>>0;return a.toString(36)+":"+n.length}async function preparedCatalog(e,t=!1){const[n,a]=await Promise.all([prices(e),pricingConfig(e)]),r=fingerprint(n,a),o=cache.services&&Date.now()-cache.at<6e5;if(!t&&o&&cache.fingerprint===r)return cache;if(t||!o){const t=await provider(e,"services");if(!Array.isArray(t))throw Object.assign(new Error("Catálogo inválido"),{status:502});const r=t.map(e=>({id:Number(e.service),name:String(e.name||""),category:String(e.category||""),min:Number(e.min||1),max:Number(e.max||0),refill:!!e.refill,cancel:!!e.cancel,dripfeed:!!e.dripfeed,providerType:String(e.type||""),_rate:Number(e.rate||0),...classify(e)})).filter(e=>e.id>0);enrichStats(r),cache={at:Date.now(),services:r,byId:new Map(r.map(e=>[e.id,e])),categories:[...new Set(r.map(e=>brandText(e.category)))].sort(),sorted:null,fingerprint:null,prices:n,cfg:a,pageCache:new Map}}applyPricing(cache.services,a),refreshPriceBadges(cache.services,n,a);const s=[...cache.services].sort((e,t)=>(t._stats?.score||0)-(e._stats?.score||0)||(t._stats?.speedMax||0)-(e._stats?.speedMax||0));return cache.sorted={recommended:s,fastest:[...cache.services].sort((e,t)=>(t._stats?.speedMax||0)-(e._stats?.speedMax||0)||(t._stats?.score||0)-(e._stats?.score||0)),price:[...cache.services].sort((e,t)=>(e._effPrice??1/0)-(t._effPrice??1/0)||(t._stats?.score||0)-(e._stats?.score||0)),value:[...cache.services].sort((e,t)=>(t._stats?.speedMax||0)/Math.max(t._effPrice||1/0,1)-(e._stats?.speedMax||0)/Math.max(e._effPrice||1/0,1))},cache.fingerprint=r,cache.prices=n,cache.cfg=a,cache.pageCache=new Map,cache}async function catalog(e,t=!1){return(await preparedCatalog(e,t)).services}function invalidateCatalog(){cache.fingerprint=null,cache.pageCache=new Map}const SNAPSHOT_PAGE=500;function snapshotBase(e){return String(e.CATALOG_SNAPSHOT_BASE||"https://kraveai.netlify.app/krave-catalog").replace(/\/$/,"")}async function getSnapshotMeta(e){if(snapshotMeta.meta&&Date.now()-snapshotMeta.at<6e5)return snapshotMeta.meta;try{const t=await fetch(snapshotBase(e)+"/meta.json",{cf:{cacheTtl:600,cacheEverything:!0}});if(!t.ok)return null;const n=await t.json();return n&&n.version&&n.cfg?(snapshotMeta={at:Date.now(),meta:n},n):null}catch{return null}}async function providerRates(e,t){const n=e.SMM_PROVIDER_URL||"https://smmprovider.co/api/v2",a=String(e.SMM_PROVIDER_API_KEY||"").trim();if(!a)return null;const r=new URL(n);r.searchParams.set("key",a);const o=await fetch(r,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({action:"services"}).toString()}).catch(()=>null);if(!o||!o.ok)return null;const s=await o.text().catch(()=>""),i={},c=/"service":\s*(\d+),"name":"(?:[^"\\]|\\.)*","type":"[^"]*","rate":\s*"?([\d.]+)"?/g;let l;for(;l=c.exec(s);){const e=Number(l[1]);t.has(e)&&(i[e]=Number(l[2]))}if(!Object.keys(i).length){const e=/"service":\s*(\d+)[^}]*?"rate":\s*"?([\d.]+)"?/g;for(;l=e.exec(s);){const e=Number(l[1]);t.has(e)&&(i[e]=Number(l[2]))}}return i}async function buildPrivateChunk(e,t,n,a,r){try{if(!e.KRAVE_SMM)return;const o=new Set(a.map(e=>e.id));o.add(n.anchorId);const s=await providerRates(e,o);if(!s)return;const i=4.224,c=n.anchorScore||72,l={};for(const e of a){const t=s[e.id];if(null==t)continue;const n=autoPriceFor({network:e.network,type:e.type,rate:t,score:e.stats?.score||50},r,i,c);l[e.id]=[t,n.price,n.minSafe]}await e.KRAVE_SMM.put("catalog-private:"+t,JSON.stringify({version:n.version,fields:l}))}catch{}}async function snapshotCatalog(e,t,n,a,r){if(n.refresh||n.network||n.type||n.category||n.q)return null;if("recommended"!==String(n.sort||"recommended"))return null;const o=Math.max(0,Number(n.offset||0)),s=Math.min(500,Math.max(1,Number(n.limit||100))),[i,c,l]=await Promise.all([getSnapshotMeta(e),prices(e),pricingConfig(e)]);if(!i)return null;if(JSON.stringify(l)!==JSON.stringify(mergePricing(i.cfg)))return null;const d=Math.floor(o/500),u=c&&Object.keys(c).length>0,m=async t=>{const n=await fetch(`${snapshotBase(e)}/page-${t}.json`,{cf:{cacheTtl:600,cacheEverything:!0}}).catch(()=>null);return n&&n.ok?n:null},p=await m(d);if(!p)return null;const g=await p.json().catch(()=>null);if(!g||!Array.isArray(g.services))return null;let f=g.services;const h=o-500*d;if(h+s>f.length&&o+s<g.total){const e=await m(d+1);if(e){const t=await e.json().catch(()=>null);t?.services&&(f=f.concat(t.services))}}if(f=f.slice(h,h+s),u)for(const e of f){const t=c[String(e.id)];if(t&&Number(t.price)>0){const n="instagram"===e.network&&IG_FIXED_PRICE_MXN[e.type]&&e.salePricePer1000||0;e.salePricePer1000=Math.max(mxnToCoins(t.price),n),e.currency="COINS",e.enabled=!!t.enabled,e.priceSource="manual"}}if(a){let t=e.KRAVE_SMM?await e.KRAVE_SMM.get("catalog-private:"+d,"json").catch(()=>null):null;if(t&&t.version===i.version||(r?.waitUntil&&r.waitUntil(buildPrivateChunk(e,d,i,g.services,l)),t=null),t?.fields)for(const e of f){const n=t.fields[e.id];if(!n)continue;const[a,r,o]=n,s=coinsToMXN(e.salePricePer1000||0),i=a*l.fxMXN;e.salePriceMXNPer1000=s,e.providerCostPer1000USD=a,e.autoPricePer1000=r,e.autoPriceCoinsPer1000=mxnToCoins(r),e.minSafePricePer1000=o,e.minSafeCoinsPer1000=mxnToCoins(o),e.profitPer1000MXN=Math.round(100*Math.max(0,s-i))/100,e.marginRatio=i>0?Math.round(s/i*100)/100:0}}for(const e of f)e.name=brandText(e.name),e.category=brandText(e.category),"instagram"===e.network&&(e.min=Math.max(Number(e.min||1),IG_MINIMUMS[e.type]||500),e.minChargeCoins=null,e.defaultQuantity=defaultQuantityFor(e),e.enabled=e.enabled&&e.min<=e.max);return json(e,t,200,{total:g.total,totalCatalog:g.totalCatalog,pricing:g.pricing,categories:[...new Set((g.categories||[]).map(brandText))].sort(),syncedAt:g.syncedAt,services:f})}function publicService(e,t,n){const a=effectivePrice(e,t),r={id:e.id,name:brandText(e.name),category:brandText(e.category),network:e.network,type:e.type,customComments:isCustomComments(e),min:e.min,max:e.max,refill:e.refill,cancel:e.cancel,dripfeed:e.dripfeed,salePricePer1000:null==a.price?null:mxnToCoins(a.price),currency:"COINS",coinsPerMXN:10,enabled:a.enabled&&e.min<=e.max,priceSource:a.source,minChargeCoins:minChargeFor(e)||null,defaultQuantity:defaultQuantityFor(e),stats:e._stats||null};return n&&(r.salePriceMXNPer1000=a.price,r.providerCostPer1000USD=e._rate,r.autoPricePer1000=e._autoPrice,r.autoPriceCoinsPer1000=mxnToCoins(e._autoPrice),r.minSafePricePer1000=e._minSafePrice,r.minSafeCoinsPer1000=mxnToCoins(e._minSafePrice),r.profitPer1000MXN=e._profitPer1000MXN??null,r.profitCoinsPer1000=null==e._profitPer1000MXN?null:mxnToCoins(e._profitPer1000MXN),r.marginRatio=e._marginRatio??null),r}const UPDATES_KEY="catalog-updates-v1",UPDATES_TTL_MS=6e5;function updateRow(e,t){return[null==t?null:Math.round(100*t)/100,brandText(e.name||"").slice(0,180),e.network||"other",e.type||"other",Number(e.min||1),Number(e.max||0),e.refill?1:0,e.cancel?1:0]}async function updatesSeedFromSnapshot(e){try{const[t,n]=await Promise.all([getSnapshotMeta(e),prices(e)]);if(!t||!t.pages)return null;const a={};for(let r=0;r<t.pages;r++){const t=await fetch(`${snapshotBase(e)}/page-${r}.json`,{cf:{cacheTtl:600,cacheEverything:!0}}).catch(()=>null);if(!t||!t.ok)return null;const o=await t.json().catch(()=>null);if(!o||!Array.isArray(o.services))return null;for(const e of o.services){let t=e.enabled?e.salePricePer1000:null;const r=n&&n[String(e.id)];if(r&&Number(r.price)>0){const n="instagram"===e.network&&IG_FIXED_PRICE_MXN[e.type]&&e.salePricePer1000||0;t=r.enabled?Math.max(mxnToCoins(r.price),n):null}a[String(e.id)]=updateRow(e,t)}}return Object.keys(a).length<100?null:{checkedAt:null,baselineAt:t.generatedAt||t.version||null,total:Object.keys(a).length,services:a,events:[]}}catch{return null}}async function catalogUpdates(e,t=!1){if(!e.KRAVE_SMM)throw Object.assign(new Error("Actualizaciones no configuradas"),{status:503});let n=await e.KRAVE_SMM.get(UPDATES_KEY,"json").catch(()=>null);const a=Date.now();if(n&&n.checkedAt&&!t&&a-Date.parse(n.checkedAt)<6e5)return n;const[r,o,s]=await Promise.all([provider(e,"services"),prices(e),pricingConfig(e)]);if(!Array.isArray(r)||r.length<100)throw Object.assign(new Error("Catálogo en vivo no disponible"),{status:502});n&&n.services||(n=await updatesSeedFromSnapshot(e)||{checkedAt:null,baselineAt:new Date(a).toISOString(),total:0,services:{},events:[]});const i=n.services||{},c={},l=[],d=Object.keys(i).length>100,u=new Date(a).toISOString();for(const e of r){const t=Number(e.service);if(!(t>0))continue;const n={id:t,name:String(e.name||""),category:String(e.category||""),min:Number(e.min||1),max:Number(e.max||0),refill:!!e.refill,cancel:!!e.cancel,_rate:Number(e.rate||0),...classify(e)},a=autoPriceFor(n,s,4.224,72);n._autoPrice=a.price,n._minSafePrice=a.minSafe;const r=effectivePrice(n,o),m=updateRow(n,r.enabled&&null!=r.price&&n.min<=n.max?mxnToCoins(r.price):null);c[String(t)]=m;const p=i[String(t)];p?p[0]!==m[0]&&null!=p[0]&&null!=m[0]?l.push({at:u,kind:m[0]<p[0]?"price_down":"price_up",id:t,name:m[1],network:m[2],type:m[3],oldCoins:p[0],newCoins:m[0]}):p[1]===m[1]&&p[4]===m[4]&&p[5]===m[5]&&p[6]===m[6]&&p[7]===m[7]||l.push({at:u,kind:"updated",id:t,name:m[1],network:m[2],type:m[3],oldCoins:p[0],newCoins:m[0]}):d&&l.push({at:u,kind:"new",id:t,name:m[1],network:m[2],type:m[3],oldCoins:null,newCoins:m[0]})}for(const e of Object.keys(i))c[e]||l.push({at:u,kind:"removed",id:Number(e),name:i[e][1],network:i[e][2],type:i[e][3],oldCoins:i[e][0],newCoins:null});const m=new Set((n.events||[]).map(e=>[e.kind,e.id,e.oldCoins,e.newCoins,e.at].join("|"))),p=[...l.filter(e=>!m.has([e.kind,e.id,e.oldCoins,e.newCoins,e.at].join("|"))),...n.events||[]].slice(0,300);return n={checkedAt:u,baselineAt:n.baselineAt||u,total:Object.keys(c).length,services:c,events:p},await e.KRAVE_SMM.put(UPDATES_KEY,JSON.stringify(n)).catch(()=>null),n}function publicUpdates(e){const t=(e.events||[]).slice(0,200),n=(new Date).toISOString().slice(0,10);return{ok:!0,live:!0,checkedAt:e.checkedAt,baselineAt:e.baselineAt,total:e.total||0,newToday:t.filter(e=>"new"===e.kind&&String(e.at).startsWith(n)).length,changesToday:t.filter(e=>String(e.at).startsWith(n)).length,events:t}}async function postCreatorUpdate(e,t){let n=await e.KRAVE_SMM.get(UPDATES_KEY,"json").catch(()=>null);n&&n.services||(n=await catalogUpdates(e,!0));const a=brandText(String(t.title||"").trim()).slice(0,120),r=brandText(String(t.text||"").trim()).slice(0,400);if(!a&&!r)throw Object.assign(new Error("Escribe la actualización del creador"),{status:400});const o={at:(new Date).toISOString(),kind:"creator",id:null,name:a||"Actualización del creador",text:r,network:"kraveai",type:"creator",oldCoins:null,newCoins:null};return n.events=[o,...n.events||[]].slice(0,300),await e.KRAVE_SMM.put(UPDATES_KEY,JSON.stringify(n)),publicUpdates(n)}const IG_ALIAS={televisadigital:"televisa.presenta"};function igUnescape(e){try{return JSON.parse('"'+String(e).replace(/"/g,'\\"')+'"')}catch{return String(e||"")}}function igNum(e,t){const n=e.match(new RegExp('"'+t+'":(\\d+)'));return n?Number(n[1]):null}function igStr(e,t){const n=e.match(new RegExp('"'+t+'":"((?:[^"\\\\]|\\\\.)*)"'));return n?igUnescape(n[1]):""}function igCompact(e){if(!e)return null;const t=String(e).replace(/,/g,"").match(/^([\d.]+)([KM])?$/i);return t?Math.round(parseFloat(t[1])*(t[2]?"M"===t[2].toUpperCase()?1e6:1e3:1)):null}async function igFromHtml(e){const t=await fetch("https://www.instagram.com/"+encodeURIComponent(e)+"/",{headers:{"User-Agent":"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",Accept:"text/html","Accept-Language":"en-US,en;q=0.9"},cf:{cacheTtl:900,cacheEverything:!0}}).catch(()=>null);if(!t||!t.ok)return null;const n=await t.text().catch(()=>""),a=igNum(n,"follower_count"),r=n.match(/content="([\d.,]+[KM]?)\s+(?:Followers|seguidores),\s+([\d.,]+[KM]?)\s+(?:Following|seguidos),\s+([\d.,]+[KM]?)\s+(?:Posts|publicaciones)/);if(null==a&&!r)return null;const o=n.match(/property="og:image" content="([^"]+)"/);return{username:e,full_name:igStr(n,"full_name"),follower_count:null!=a?a:igCompact(r[1]),following_count:igNum(n,"following_count")??(r?igCompact(r[2]):null),media_count:igNum(n,"media_count")??(r?igCompact(r[3]):null),biography:igStr(n,"biography"),is_verified:/"is_verified":true/.test(n),is_private:/"is_private":true/.test(n),profile_pic_url:igStr(n,"profile_pic_url")||(o?o[1].replace(/&amp;/g,"&"):""),updatedAt:(new Date).toISOString(),source:"instagram-html"}}async function igFromApi(e){const t=await fetch("https://www.instagram.com/api/v1/users/web_profile_info/?username="+encodeURIComponent(e),{headers:{"x-ig-app-id":"936619743392459","User-Agent":"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",Accept:"application/json"},cf:{cacheTtl:900,cacheEverything:!0}}).catch(()=>null);if(!t||!t.ok)return null;const n=await t.json().catch(()=>null),a=n&&n.data&&n.data.user;return a?{username:a.username||e,full_name:a.full_name||"",follower_count:a.edge_followed_by?a.edge_followed_by.count:null,following_count:a.edge_follow?a.edge_follow.count:null,media_count:a.edge_owner_to_timeline_media?a.edge_owner_to_timeline_media.count:null,biography:a.biography||"",is_verified:!!a.is_verified,is_private:!!a.is_private,profile_pic_url:a.profile_pic_url_hd||a.profile_pic_url||"",updatedAt:(new Date).toISOString(),source:"instagram-public"}:null}async function igProfile(e,t){const n=String(t||"").trim().replace(/^@/,"").toLowerCase(),a=IG_ALIAS[n]||n;if(!/^[a-z0-9._]{1,30}$/.test(a))return null;const r="ig-profile:"+a;if(e.KRAVE_SMM){const t=await e.KRAVE_SMM.get(r,"json").catch(()=>null);if(t)return t}const o=await igFromHtml(a)||await igFromApi(a);return o?(e.KRAVE_SMM&&await e.KRAVE_SMM.put(r,JSON.stringify(o),{expirationTtl:900}).catch(()=>{}),o):null}async function clientsRefresh(e,t){const n=[...new Set((Array.isArray(t)?t:[]).map(e=>String(e||"").trim().replace(/^@/,"").toLowerCase()).filter(Boolean))].slice(0,30),a={};let r=0;return await Promise.all(Array.from({length:Math.min(3,n.length)},async function(){for(;r<n.length;){const t=n[r++],o=await igProfile(e,t);o&&(a[t]=o)}})),{usuarios:a,total:n.length,updated:Object.keys(a).length,updatedAt:(new Date).toISOString()}}const CLIENTS_IG=["cadillacf1","manuelturizo","pesopluma","aaronmercury","televisa.presenta","joscanela","jimenagallegotv","elmalilla_","mariobautista","aldotdenigris","sonymusiclatin","lacasafamososmx","oscar_maydonn","omarcamacho____","diegodeericemx","victor_mendivil_"],CLIENTS_SNAP_KEY="clients-snapshot",CLIENTS_HISTORY_KEY="clients-history-v1",CLIENTS_SNAP_TTL_MS=18e5;async function clientsSnapshotStored(e){return e.KRAVE_SMM?await e.KRAVE_SMM.get(CLIENTS_SNAP_KEY,"json").catch(()=>null):null}async function clientsSnapshotRefresh(e,t=!1){if(!e.KRAVE_SMM)return null;let n=await clientsSnapshotStored(e);if(n&&!t&&n.checkedAt&&Date.now()-new Date(n.checkedAt).getTime()<18e5)return n;if(!n||!n.usuarios||!Object.keys(n.usuarios).length){const e=await fetch("https://kraveai.netlify.app/clients-snapshot.json").then(e=>e.ok?e.json():null).catch(()=>null);e&&e.usuarios&&(n=e)}const a={...n&&n.usuarios||{}};let r=0,o=0;await Promise.all(Array.from({length:3},async function(){for(;o<CLIENTS_IG.length;){const e=CLIENTS_IG[o++],t=await igFromHtml(e).catch(()=>null)||await igFromApi(e).catch(()=>null);t&&null!=t.follower_count&&(a[e]=t,r++)}}));const s={usuarios:a,total:CLIENTS_IG.length,updated:r,updatedAt:r?(new Date).toISOString():n&&n.updatedAt||(new Date).toISOString(),checkedAt:(new Date).toISOString(),source:"kraveai-interno"};return await e.KRAVE_SMM.put(CLIENTS_SNAP_KEY,JSON.stringify(s)).catch(()=>{}),await clientsHistoryRecord(e,a).catch(()=>null),s}async function clientsSnapshot(e,t){const n=await clientsSnapshotStored(e),a=!n||!n.checkedAt||Date.now()-new Date(n.checkedAt).getTime()>=18e5;return n&&n.usuarios&&Object.keys(n.usuarios).length?(a&&t&&t.waitUntil(clientsSnapshotRefresh(e).catch(()=>null)),n):await clientsSnapshotRefresh(e,!0)}async function clientsHistoryStored(e){if(!e.KRAVE_SMM)return{startedAt:null,users:{}};const t=await e.KRAVE_SMM.get(CLIENTS_HISTORY_KEY,"json").catch(()=>null);return t&&"object"==typeof t&&t.users?t:{startedAt:null,users:{}}}async function clientsHistoryRecord(e,t){if(!e.KRAVE_SMM||!t)return null;const n=await clientsHistoryStored(e);let a=!1;for(const e of CLIENTS_IG){const r=t[e];if(!r||null==r.follower_count||!Number.isFinite(Number(r.follower_count)))continue;const o=r.updatedAt&&!Number.isNaN(Date.parse(r.updatedAt))?new Date(r.updatedAt).toISOString():(new Date).toISOString(),s={t:o,followers:Number(r.follower_count),following:null==r.following_count?null:Number(r.following_count),posts:null==r.media_count?null:Number(r.media_count)},i=Array.isArray(n.users[e])?n.users[e]:[],c=i[i.length-1];(!c||Date.parse(o)>Date.parse(c.t)&&(Date.parse(o)-Date.parse(c.t)>=15e5||c.followers!==s.followers))&&(i.push(s),n.users[e]=i.slice(-3e3),a=!0,(!n.startedAt||Date.parse(o)<Date.parse(n.startedAt))&&(n.startedAt=o))}return a&&await e.KRAVE_SMM.put(CLIENTS_HISTORY_KEY,JSON.stringify(n)).catch(()=>{}),n}function clientsChange(e,t,n){if(!e.length||!t)return null;const a=Date.parse(t.t)-n;let r=null;for(const t of e){if(!(Date.parse(t.t)<=a))break;r=t}if(!r)return null;const o=t.followers-r.followers;return{delta:o,percent:r.followers?Math.round(o/r.followers*1e4)/100:null,from:r.t,to:t.t,fromFollowers:r.followers,toFollowers:t.followers}}async function clientsStats(e,t,n){const a=String(t||"").trim().replace(/^@/,"").toLowerCase(),r=IG_ALIAS[a]||a;if(!CLIENTS_IG.includes(r))return null;const o=await clientsSnapshot(e,n),s=o&&o.usuarios?o.usuarios[r]:null,i=await clientsHistoryRecord(e,o&&o.usuarios),c=i&&i.users&&Array.isArray(i.users[r])?i.users[r]:[],l=c.length?c[c.length-1]:s?{t:s.updatedAt||o.updatedAt,followers:Number(s.follower_count),following:null==s.following_count?null:Number(s.following_count),posts:null==s.media_count?null:Number(s.media_count)}:null;return{ok:!0,username:r,profile:s||null,current:l,points:c,startedAt:c.length?c[0].t:i&&i.startedAt||null,updatedAt:s&&s.updatedAt?s.updatedAt:o&&o.updatedAt||null,changes:{h24:clientsChange(c,l,864e5),d7:clientsChange(c,l,6048e5),d30:clientsChange(c,l,2592e6)}}}function normalizePaymentConfig(e={}){const t={bank:String(e.bank||""),holder:String(e.holder||e.cardHolder||""),clabe:String(e.clabe||""),account:String(e.account||""),cardLink:String(e.cardLink||e.card||""),binancePayId:String(e.binancePayId||e.binanceId||"").trim(),usdtAddress:String(e.usdtAddress||"").trim(),usdtNetwork:String(e.usdtNetwork||""),usdtRateMXN:Math.min(100,Math.max(1,Number(e.usdtRateMXN||e.usdtRate)||19))};return t.card=t.cardLink,t.cardHolder=t.holder,t.binanceId=t.binancePayId,t.usdtRate=t.usdtRateMXN,t}async function paymentConfig(e){const t=e.KRAVE_SMM?await e.KRAVE_SMM.get("payment-config","json").catch(()=>null):null;return normalizePaymentConfig({bank:e.PAYMENT_BANK_NAME||"",holder:e.PAYMENT_ACCOUNT_HOLDER||"",clabe:e.PAYMENT_CLABE||"",account:e.PAYMENT_ACCOUNT_NUMBER||"",...t||{}})}const RECHARGE_METHODS={bank:"Banco / transferencia",card:"Tarjeta",binance:"Binance Pay",usdt:"USDT"};function methodConfigured(e,t){return"bank"===t?!(!e.clabe&&!e.account):"card"===t?!!e.cardLink:"binance"===t?!!e.binancePayId:"usdt"===t&&!!e.usdtAddress}function rechargeDue(e,t,n){const a="binance"===t||"usdt"===t,r=e.usdtRateMXN;return{currencyDue:a?"USDT":"MXN",amountDue:a?Math.round(n/r*1e4)/1e4:n,rateMXN:a?r:null}}function payCode(){const e="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",t=new Uint8Array(8);return crypto.getRandomValues(t),"KRAVE-"+[...t].map(t=>e[t%32]).join("")}async function getPayment(e,t){return e.KRAVE_SMM?await e.KRAVE_SMM.get("payment:"+t,"json").catch(()=>null):null}async function savePayment(e,t){await e.KRAVE_SMM.put("payment:"+t.code,JSON.stringify(t),{expirationTtl:7776e3});const n=await e.KRAVE_SMM.get("payment-index","json").catch(()=>[])||[];n.includes(t.code)||(n.unshift(t.code),await e.KRAVE_SMM.put("payment-index",JSON.stringify(n.slice(0,200))))}function publicPayment(e,t=!1){const{receipt:n,...a}=e,r={...a,serviceName:brandText(e.serviceName),lastError:e.lastError?brandText(e.lastError):e.lastError,amountCoins:mxnToCoins(e.amountMXN),coinsPerMXN:10,hasReceipt:!!n,...t&&n?{receipt:n}:{}};return t||delete r.amountMXN,r}function orderId(){return payCode().replace("KRAVE-","KRAVE-ORD-")}async function getOrder(e,t){const n=e.KRAVE_SMM?await e.KRAVE_SMM.get("order:"+t,"json").catch(()=>null):null;if(!n)return null;let a=!1;if(2!==n.coinScaleVersion){for(const e of["coinsCharged","coinsRefunded","walletBalanceAfter"])Number.isFinite(Number(n[e]))&&(n[e]=Math.round(10*Number(n[e])*100)/100);n.coinScaleVersion=2,n.coinMigratedAt=(new Date).toISOString(),a=!0}return null==n.amountCoins&&null!=n.amountMXN&&(n.amountCoins=mxnToCoins(n.amountMXN),a=!0),a?saveOrder(e,n):n}async function saveOrder(e,t){t.updatedAt=(new Date).toISOString(),await e.KRAVE_SMM.put("order:"+t.id,JSON.stringify(t),{expirationTtl:31536e3});const n=await e.KRAVE_SMM.get("order-index","json").catch(()=>[])||[];return n.includes(t.id)||(n.unshift(t.id),await e.KRAVE_SMM.put("order-index",JSON.stringify(n.slice(0,500)))),t}function orderProgress(e){const t=Math.max(0,Number(e.quantity||0)),n=null==e.remains?null:Math.max(0,Number(e.remains));let a=null==e.delivered?null==n?null:Math.max(0,t-n):Math.max(0,Number(e.delivered));/completed/i.test(e.providerStatus||"")&&(a=t);return{delivered:a,percent:t&&null!=a?Math.min(100,Math.round(a/t*100)):null}}function publicOrder(e,t){e.providerOrder&&(e.status=e.providerStatus||e.status||"Pending","pending"!==e.paymentStatus&&"receipt_uploaded"!==e.paymentStatus||(e.paymentStatus="Admin"!==e.username||e.paymentCode?"paid":"admin_direct"));const{requestId:n,providerChargeUSD:a,providerCurrency:r,incidents:o,serviceRefill:s,serviceCancel:i,expectedStartHours:c,speedPerDay:l,lastRefillCheckAt:d,lastMonitorAt:u,maxDelivered:m,lastProgressAt:p,dropDetectedAt:g,dropAmount:f,history:h,monitorErrors:w,commentsText:b,rescuePlan:S,...v}=e,y={...v,serviceName:brandText(e.serviceName),lastError:e.lastError?brandText(e.lastError):e.lastError,refillAvailable:!!s,incidents:publicIncidents(e,t),...orderProgress(e)};if(2!==y.coinScaleVersion){for(const e of["coinsCharged","coinsRefunded","walletBalanceAfter"])Number.isFinite(Number(y[e]))&&(y[e]=Math.round(10*Number(y[e])*100)/100);y.coinScaleVersion=2}return null==y.amountCoins&&null!=y.amountMXN&&(y.amountCoins=mxnToCoins(y.amountMXN)),y.coinsPerMXN=10,t||delete y.amountMXN,t&&(y.providerChargeUSD=a??null,y.providerCurrency=r||"USD"),y}async function syncPaymentOrder(e,t,n=null){if(!e.KRAVE_SMM)return null;let a=await getOrder(e,t.code);const r=(new Date).toISOString();return a||(a={id:t.code,createdAt:t.createdAt||r}),Object.assign(a,{username:t.username||a.username||"Admin",accountName:t.accountName||a.accountName||t.username||"Admin",service:t.service,serviceName:t.serviceName,network:t.network||n?.network||a.network||"",type:t.type||n?.type||a.type||"",link:t.link,quantity:t.quantity,amountMXN:t.amountMXN,amountCoins:mxnToCoins(t.amountMXN),coinScaleVersion:2,paymentCode:t.code,paymentStatus:t.order?"paid":t.status,providerOrder:t.order||a.providerOrder||null,orderedAt:t.orderedAt||a.orderedAt||null,status:t.order?a.providerStatus||"sent":"rejected"===t.status?"rejected":"receipt_uploaded"===t.status?"receipt_uploaded":"awaiting_payment"}),n&&(a.serviceRefill=!!n.refill,a.serviceCancel=!!n.cancel,a.expectedStartHours=n._stats?.startHours??null,a.speedPerDay=n._stats?.speedMax??null),t.order&&!a.providerStatus&&(a.providerStatus="Pending"),saveOrder(e,a)}async function refreshOrder(e,t,n={}){if(!t?.providerOrder)return t;const a=null==t.delivered?null:Number(t.delivered),r=null==t.remains?null:Number(t.remains),o=String(t.providerStatus||t.status||""),s=new Map((t.incidents||[]).map(e=>[e.id,e.status+"|"+(e.ticketId||"")+"|"+(e.refillId||"")]));try{const i=await provider(e,"status",{order:String(t.providerOrder)});t.providerStatus=String(i.status||t.providerStatus||"Pending"),t.status=t.providerStatus,t.startCount=null==i.start_count?t.startCount??null:Number(i.start_count),t.remains=null==i.remains?t.remains??null:Number(i.remains),t.providerChargeUSD=null==i.charge?t.providerChargeUSD??null:Number(i.charge),t.providerCurrency=i.currency||t.providerCurrency||"USD",t.lastCheckedAt=(new Date).toISOString(),t.lastError=null,t.monitorErrors=0,t.history=[...t.history||[],{at:t.lastCheckedAt,status:t.providerStatus,delivered:t.delivered??null,remains:t.remains??null}].slice(-30),Object.assign(t,orderProgress(t));const c=null==t.delivered?null:Number(t.delivered),l=null==t.remains?null:Number(t.remains),d=(new Date).toISOString();null!=c&&c>Number(t.maxDelivered||0)&&(t.maxDelivered=c,t.lastProgressAt=d),(null!=a&&null!=c&&c<a||null!=r&&null!=l&&l>r&&/completed|partial/i.test(t.providerStatus||""))&&(t.dropDetectedAt=d,t.dropAmount=Math.max(null!=a&&null!=c?a-c:0,null!=r&&null!=l?l-r:0)),/completed/i.test(t.providerStatus||"")&&!t.completedAt&&(t.completedAt=d),t.lastMonitorAt=d,await evaluateOrderIncidents(e,t,{...n,prevDelivered:a,prevStatus:o});const u=String(t.providerStatus||t.status||"");if(u&&u.toLowerCase()!==o.toLowerCase()){const n=/completed/i.test(u)?"✅ Pedido completado":/partial/i.test(u)?"◐ Pedido parcial":/cancel|refund/i.test(u)?"🚫 Pedido cancelado":"📦 Pedido actualizado";await notifyOrder(e,t,"order_status",n,`${brandText(t.serviceName||"Pedido KraveAI")} · ${Number(t.quantity||0).toLocaleString("es-MX")} · ${u}`,"status:"+t.id+":"+u.toLowerCase())}for(const n of t.incidents||[]){const a=n.status+"|"+(n.ticketId||"")+"|"+(n.refillId||"")+"|"+("drop"===n.type?Math.ceil(Number(t.dropAmount||0)/50):"");if(s.get(n.id)===a)continue;const r=!s.has(n.id),o="resolved"===n.status?"✅ Incidencia resuelta":n.ticketId?"🎫 Ticket de rapidez enviado":n.refillId?"🔁 Reposición automática pedida":r?"⚠️ Incidencia automática detectada":"⚠️ Incidencia automática actualizada";await notifyOrder(e,t,"incident",o,`${INCIDENT_LABELS[n.type]||"Incidencia"} · ${brandText(n.detail||n.actionLabel||"")}`,"incident:"+n.id+":"+a),r&&ticketNeeded(t,n)&&await notifyKrave(e,["admin"],"ticket_pending","🎫 Ticket Speed Up en cola automática",`Pedido ${t.providerOrder||t.id} tardando: se enviará solo y te avisaré al enviarlo.`,"ticket-pending:"+n.id)}if(t.coinsCharged&&t.username&&"Admin"!==t.username){const n=String(t.providerStatus||"").toLowerCase();if(/cancel|refund/.test(n)&&!["cancel_requested","ready","done"].includes(t.rescueState||""))await refundOrderCoins(e,t,coinCents(t.coinsCharged),"Reembolso automático: KraveAI canceló/reembolsó el pedido","refund:"+t.id);else if(/partial/.test(n)&&null!=t.remains&&Number(t.quantity)>0){const n=Math.round(coinCents(t.coinsCharged)*Math.min(1,Math.max(0,Number(t.remains))/Number(t.quantity))),a=coinCents(t.coinsRefunded||0);n>a&&await refundOrderCoins(e,t,n-a,"Reembolso parcial automático: parte no entregada","refund-partial:"+t.id+":"+n)}}}catch(n){t.lastCheckedAt=(new Date).toISOString(),t.lastError=n.message||"No se pudo consultar KraveAI",t.monitorErrors=Number(t.monitorErrors||0)+1,3===t.monitorErrors&&await notifyKrave(e,["admin"],"monitor_error","🚨 KraveAI no puede consultar un pedido",`Pedido ${t.providerOrder||t.id}: 3 consultas seguidas fallaron. Lo sigo reintentando automáticamente.`,"monitor-error:"+t.id+":"+(new Date).toISOString().slice(0,10))}return saveOrder(e,t)}async function listOrders(e){const t=await e.KRAVE_SMM.get("order-index","json").catch(()=>[])||[],n=new Map;for(const a of t.slice(0,200)){const t=await getOrder(e,a);t&&n.set(t.id,t)}const a=await e.KRAVE_SMM.get("payment-index","json").catch(()=>[])||[];for(const t of a.slice(0,200)){const a=await getPayment(e,t);a&&(n.has(t)?a.order&&!n.get(t).providerOrder&&n.set(t,await syncPaymentOrder(e,a)):n.set(t,await syncPaymentOrder(e,a)))}return[...n.values()].sort((e,t)=>String(t.createdAt||"").localeCompare(String(e.createdAt||"")))}async function notifyKrave(e,t,n,a,r,o=null){if(!e?.KRAVE_SMM)return null;try{const s=[...new Set((Array.isArray(t)?t:[t]).filter(Boolean).map(String))];if(!s.length)return null;const i=await e.KRAVE_SMM.get("notifications","json").catch(()=>[])||[];if(o&&i.some(e=>e.dedupeKey===o))return null;const c={id:"NTF-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8),audiences:s,type:String(n||"info"),title:brandText(a||"KraveAI"),body:brandText(r||""),dedupeKey:o||null,createdAt:(new Date).toISOString()};return i.unshift(c),await e.KRAVE_SMM.put("notifications",JSON.stringify(i.slice(0,300))),c}catch{return null}}const notifyOrder=(e,t,n,a,r,o)=>notifyKrave(e,["admin",t?.username&&"Admin"!==t.username?t.username:null],n,a,r,o);async function supportThread(e,t){const n=await e.KRAVE_SMM.get("support:"+t,"json").catch(()=>null);return n&&Array.isArray(n.messages)?n:{username:t,messages:[],updatedAt:null,open:!0}}async function saveSupportThread(e,t){t.messages=(t.messages||[]).slice(-60),t.updatedAt=(new Date).toISOString(),await e.KRAVE_SMM.put("support:"+t.username,JSON.stringify(t));const n=await e.KRAVE_SMM.get("support-index","json").catch(()=>[])||[];return n.includes(t.username)||(n.unshift(t.username),await e.KRAVE_SMM.put("support-index",JSON.stringify(n.slice(0,200)))),t}function supportOrderLine(e){const t=orderProgress(e),n=String(e.providerStatus||e.status||""),a=/completed/i.test(n)?"completado ✅":/partial/i.test(n)?"entrega parcial ◐":/cancel|refund/i.test(n)?"cancelado 🚫":/in progress|processing/i.test(n)?"en proceso ⏳":"en cola ⏳",r=null==t.delivered?"consultando…":Number(t.delivered).toLocaleString("es-MX");return`• ${brandText(e.serviceName||"Pedido KraveAI")} · ${Number(e.quantity||0).toLocaleString("es-MX")} · entregado ${r} · ${a}`}const KRAVION_TOOLS={"account.snapshot":{risk:"read",label:"Revisé tu cuenta"},"orders.list":{risk:"read",label:"Revisé tus pedidos"},"order.refresh":{risk:"repair",label:"Consulté el estado en vivo"},"incidents.list":{risk:"read",label:"Revisé incidencias"},"incident.repair":{risk:"repair",label:"Pedí la reparación segura"},"ticket.queue_check":{risk:"read",label:"Verifiqué la cola de rapidez"},"recharge.status":{risk:"read",label:"Revisé tu recarga"},"wallet.balance":{risk:"read",label:"Revisé tu saldo"},"catalog.search":{risk:"read",label:"Busqué en el catálogo en coins"},"system.health":{risk:"read",label:"Revisé la salud de KraveAI"},"catalog.refresh":{risk:"repair",label:"Renové el catálogo interno",adminOnly:!0},"case.escalate":{risk:"repair",label:"Dejé el caso a Karmean"},"policy.blocked":{risk:"blocked",label:"Bloqueé una acción no permitida"}},KRAVION_BLOCKED={"coins.gift":"regalar o acreditar coins","payment.approve":"aprobar pagos","account.password_change":"cambiar contraseñas","data.delete":"borrar datos","system.shell":"ejecutar comandos","system.files":"leer o escribir archivos","system.config":"cambiar configuración","account.other_user":"ver datos de otro cliente","internal.cost":"ver costos internos"};function kravionPolicy(e,t,n,a={}){if(KRAVION_BLOCKED[e])return{decision:"confirm",reason:`${KRAVION_BLOCKED[e]} requiere a Karmean`};const r=KRAVION_TOOLS[e];return r?r.adminOnly&&!n?{decision:"confirm",reason:"esa reparación requiere a Karmean"}:a.username&&normUsername(a.username)!==normUsername(t.username)&&!n?{decision:"block",reason:"solo puedo revisar tu propia cuenta"}:a.shell||a.path||a.command||a.delete||a.password?{decision:"block",reason:"argumento fuera del agente seguro"}:{decision:"allow",reason:"read"===r.risk?"lectura propia permitida":"reparación segura registrada"}:{decision:"block",reason:"herramienta no registrada"}}const agentNum=e=>Number(e||0).toLocaleString("es-MX");function agentOrderSummary(e){const t=orderProgress(e);return{id:e.id,serviceName:brandText(e.serviceName||"Pedido KraveAI"),network:e.network||"",type:e.type||"",quantity:Number(e.quantity||0),delivered:t.delivered,percent:t.percent,status:String(e.providerStatus||e.status||""),coinsCharged:e.coinsCharged??null,coinsRefunded:e.coinsRefunded??null,lastCheckedAt:e.lastCheckedAt||null,monitorErrors:Number(e.monitorErrors||0),openIncidents:(e.incidents||[]).filter(e=>"resolved"!==e.status).length}}async function agentOwnOrders(e,t,n){const a=await listOrders(e);return n?a:a.filter(e=>e.username===t.username)}async function agentTool(e,t,n,a,r,o){const s=kravionPolicy(a,t,n,r);if("allow"!==s.decision)return{ok:!1,blocked:!0,decision:s.decision,reason:s.reason};if("account.snapshot"===a){const a=await agentOwnOrders(e,t,n),r=n?null:await getWallet(e,t.username),o=n?[]:await listRecharges(e,t.username).catch(()=>[]);return{ok:!0,username:t.username,active:!1!==t.active,coins:r?centsCoins(r.balanceCents):null,orders:a.length,activeOrders:a.filter(e=>/pending|processing|progress/i.test(e.providerStatus||e.status||"")).length,openIncidents:a.flatMap(e=>e.incidents||[]).filter(e=>"resolved"!==e.status).length,pendingRecharges:o.filter(e=>["pending","created","receipt_uploaded"].includes(e.status)).length}}if("orders.list"===a){const a=await agentOwnOrders(e,t,n);return{ok:!0,total:a.length,orders:a.slice(0,n?12:6).map(agentOrderSummary),openIncidents:a.flatMap(e=>e.incidents||[]).filter(e=>"resolved"!==e.status).length}}if("order.refresh"===a){const a=(await agentOwnOrders(e,t,n)).filter(e=>e.providerOrder&&!e.ownService).slice(0,n?8:5);for(const t of a)await refreshOrder(e,t).catch(()=>t);const r=await agentOwnOrders(e,t,n);return{ok:!0,refreshed:a.length,orders:r.slice(0,n?12:6).map(agentOrderSummary),monitorErrors:r.reduce((e,t)=>e+Number(t.monitorErrors||0),0)}}if("incidents.list"===a||"ticket.queue_check"===a){const a=await agentOwnOrders(e,t,n),r=allPublicIncidents(a,n).filter(e=>"resolved"!==e.status);return{ok:!0,open:r.length,incidents:r.slice(0,12).map(e=>({type:e.type,label:e.label,status:e.status,detail:e.detail,actionLabel:e.actionLabel,ticketPending:!!e.ticketPending,ticketSent:!!e.ticketSent,orderId:e.orderId})),ticketPending:r.filter(e=>e.ticketPending).length,ticketSent:r.filter(e=>e.ticketSent).length,refillInProgress:a.flatMap(e=>e.incidents||[]).filter(e=>e.refillId&&"resolved"!==e.status).length,repairable:a.some(e=>e.serviceRefill&&(e.incidents||[]).some(e=>"resolved"!==e.status&&!e.refillId&&["drop","partial","refill"].includes(e.type)))}}if("incident.repair"===a){const a=await agentOwnOrders(e,t,n);let r=0,o=0;for(const t of a){let n=!1;for(const a of t.incidents||[])"resolved"!==a.status&&!a.refillId&&["drop","partial","refill"].includes(a.type)&&t.serviceRefill&&(r++,await requestAutoRefill(e,t,a,"drop",864e5),n=!0,a.refillId&&o++);n&&await saveOrder(e,t)}return{ok:!0,attempted:r,accepted:o,note:r?o?"reposición aceptada":"revisión registrada; se reintenta sola":"no había reposición segura pendiente"}}if("recharge.status"===a){if(n)return{ok:!0,admin:!0,note:"las aprobaciones de pago quedan para Karmean"};const a=await listRecharges(e,t.username).catch(()=>[]),r=a[0]||null;return{ok:!0,total:a.length,last:r?{status:r.status,coins:correspondingCoins(r),hasReceipt:!!r.receipt,createdAt:r.createdAt||null,expiresAt:r.expiresAt||null}:null}}if("wallet.balance"===a){if(n)return{ok:!0,admin:!0,coins:null};const a=await getWallet(e,t.username);return{ok:!0,coins:centsCoins(a.balanceCents),transactions:(a.transactions||[]).slice(0,5).map(e=>({type:e.type,coins:centsCoins(e.amountCents),createdAt:e.createdAt}))}}if("catalog.search"===a){const t=await e.KRAVE_SMM.get(UPDATES_KEY,"json").catch(()=>null),n=Object.entries(t?.services||{}).map(([e,t])=>({id:Number(e),coins:t[0],name:t[1],network:t[2],type:t[3],min:t[4],max:t[5],refill:!!t[6]})).filter(e=>null!=e.coins);let a=n.filter(e=>!(r.network&&e.network!==r.network||r.type&&e.type!==r.type));return r.term&&(a=a.filter(e=>norm(e.name).includes(norm(r.term)))),a.sort((e,t)=>e.coins-t.coins),{ok:!0,checkedAt:t?.checkedAt||null,total:t?.total||n.length,results:a.slice(0,3)}}if("system.health"===a){const[a,r,o]=await Promise.all([e.KRAVE_SMM.get(UPDATES_KEY,"json").catch(()=>null),clientsSnapshotStored(e).catch(()=>null),agentOwnOrders(e,t,n)]),s=a?.checkedAt?Date.now()-Date.parse(a.checkedAt):null,i=r?.checkedAt?Date.now()-Date.parse(r.checkedAt):null;return{ok:!0,catalogTotal:a?.total||0,catalogCheckedAt:a?.checkedAt||null,catalogAgeMins:null==s?null:Math.round(s/6e4),catalogStale:null==s||s>18e5,clientsTotal:r?.total||0,clientsUpdated:r?.updated??null,clientsCheckedAt:r?.checkedAt||null,clientsAgeMins:null==i?null:Math.round(i/6e4),clientsStale:null==i||i>72e5,orders:o.length,openIncidents:o.flatMap(e=>e.incidents||[]).filter(e=>"resolved"!==e.status).length,monitorErrors:o.reduce((e,t)=>e+Number(t.monitorErrors||0),0)}}if("catalog.refresh"===a){const t=await catalogUpdates(e,!1);return{ok:!0,checkedAt:t.checkedAt,total:t.total}}if("case.escalate"===a){const n=brandText(String(r.summary||"Caso de soporte").slice(0,300));return await e.KRAVE_SMM.put("support-case:"+o.id,JSON.stringify({id:o.id,username:t.username,level:o.level||null,intent:o.intent,summary:n,status:"needs_karmean",createdAt:(new Date).toISOString()}),{expirationTtl:7776e3}),await notifyKrave(e,["admin"],"support_escalation","🛡️ Kravion dejó un caso a Karmean",`${o.level&&o.level.rank>0?"◆ "+o.level.name+" VIP · prioridad "+o.level.priority+" · ":""}@${t.username}: ${n}`,"support-case:"+o.id),{ok:!0,escalated:!0,summary:n}}return"policy.blocked"===a?{ok:!1,blocked:!0,decision:"block",reason:r.reason||"acción fuera del agente seguro"}:{ok:!1,blocked:!0,decision:"block",reason:"herramienta no registrada"}}function kravionIntent(e){const t=norm(e);return/(gratis|regal|free|sin pagar|de favor|prestame)/.test(t)&&/(coin|moneda|saldo|seguidor|like|vista)/.test(t)?"blocked_free":/(shell|comando|terminal|archivo|borra|borrar|elimina|configuracion|contrasena de otro|cuenta de otro|costo interno|cuanto te cuesta|saldo interno)/.test(t)?"blocked_unsafe":/(aprueba mi pago|acredita|acreditame|ponme coins|dame coins|cambia mi contrasena|restablece mi contrasena)/.test(t)?"needs_karmean":/(pedido|orden|no llega|no ha llegado|tarda|tardando|lento|detenido|no avanza|bajaron|bajo|cayeron|caida|refill|reposicion|faltan|incompleto|parcial)/.test(t)?"order":/(recarga|pago|pague|comprobante|transferencia|binance|deposito)/.test(t)?"recharge":/(no puedo entrar|no entra|contrasena|clave|login|sesion|usuario)/.test(t)?"login":/(sistema|app falla|no carga|no conecta|conexion|error|catalogo|actualizaciones|clientes no|instagram no|tiktok no|youtube no)/.test(t)?"system":/(precio|cuanto cuesta|cuesta|vale|servicio|seguidores|likes|vistas|comentarios|guardados|compartidos)/.test(t)?"catalog":/(saldo|coins|cuanto tengo)/.test(t)?"balance":"general"}function kravionCatalogArgs(e){const t=norm(e);return{network:/instagram|\big\b/.test(t)?"instagram":/tiktok/.test(t)?"tiktok":/youtube/.test(t)?"youtube":/facebook/.test(t)?"facebook":/threads/.test(t)?"threads":/spotify/.test(t)?"spotify":null,type:/seguidor|followers/.test(t)?"followers":/like|me gusta/.test(t)?"likes":/vista|views/.test(t)?"views":/comentario|comments/.test(t)?"comments":/guardado|saves/.test(t)?"saves":/compartido|shares/.test(t)?"shares":null}}async function kravionSaveAudit(e,t){try{await e.KRAVE_SMM.put("support-agent-run:"+t.id,JSON.stringify(t),{expirationTtl:15552e3});const n=await e.KRAVE_SMM.get("support-agent-index","json").catch(()=>[])||[];n.includes(t.id)||(n.unshift(t.id),await e.KRAVE_SMM.put("support-agent-index",JSON.stringify(n.slice(0,300))))}catch{}}async function kravionLearn(e,t,n){try{const a=await e.KRAVE_SMM.get("support-agent-rules","json").catch(()=>({}))||{},r=t.intent+":"+n,o=a[r]||{successes:0,failures:0,sequence:[]},s=["resolved","in_progress","answered"].includes(t.outcome);return a[r]={sequence:t.steps.filter(e=>"ok"===e.status).map(e=>e.tool),successes:Number(o.successes||0)+(s?1:0),failures:Number(o.failures||0)+(s?0:1),lastOutcome:t.outcome,lastRunId:t.id,updatedAt:(new Date).toISOString()},await e.KRAVE_SMM.put("support-agent-rules",JSON.stringify(a)),a[r]}catch{return null}}async function kravionAgentData(e){const t=await e.KRAVE_SMM.get("support-agent-index","json").catch(()=>[])||[],n=[];for(const a of t.slice(0,50)){const t=await e.KRAVE_SMM.get("support-agent-run:"+a,"json").catch(()=>null);t&&n.push(t)}const a=await e.KRAVE_SMM.get("support-agent-rules","json").catch(()=>({}))||{};return{ok:!0,tools:Object.entries(KRAVION_TOOLS).map(([e,t])=>({name:e,risk:t.risk,label:t.label,adminOnly:!!t.adminOnly})),blocked:Object.entries(KRAVION_BLOCKED).map(([e,t])=>({name:e,reason:t})),rules:Object.entries(a).map(([e,t])=>({key:e,...t})).sort((e,t)=>String(t.updatedAt||"").localeCompare(String(e.updatedAt||""))).slice(0,50),runs:n}}async function supportResolve(e,t,n,a=!1){const r=t.name||t.username,o=kravionIntent(n),s=a?null:(await ensureWalletLevel(e,t.username).catch(()=>({level:null}))).level,i={id:"KAG-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8),username:t.username,admin:!!a,level:s,intent:o,request:brandText(String(n).slice(0,300)),steps:[],outcome:"answered",createdAt:(new Date).toISOString()},c={},l={},d=await e.KRAVE_SMM.get("support-agent-rules","json").catch(()=>({}))||{},u=Object.entries(d).filter(([e,t])=>e.startsWith(i.intent+":")&&Array.isArray(t.sequence)&&t.sequence.length&&Number(t.successes||0)>=2).sort((e,t)=>Number(t[1].successes||0)-Number(e[1].successes||0))[0]?.[1]||null;let m=[];for(m="order"===o?[{tool:"orders.list"}]:"recharge"===o?[{tool:"recharge.status"}]:"login"===o?[{tool:"account.snapshot"}]:"balance"===o?[{tool:"wallet.balance"}]:"catalog"===o?[{tool:"catalog.search",args:kravionCatalogArgs(n)}]:"system"===o?[{tool:"system.health"}]:"blocked_free"===o?[{tool:"policy.blocked",args:{reason:"coins o servicios gratis están bloqueados"}}]:"blocked_unsafe"===o?[{tool:"policy.blocked",args:{reason:"shell, archivos, borrado, configuración y datos ajenos están fuera del agente"}}]:[{tool:"account.snapshot"}],u&&!o.startsWith("blocked")&&(m=[...u.sequence.map(e=>({tool:e,args:"catalog.search"===e?kravionCatalogArgs(n):{}})),...m].filter((e,t,n)=>n.findIndex(t=>t.tool===e.tool)===t));m.length&&i.steps.length<8;){const n=m.shift(),r=n.tool;if(l[r]=Number(l[r]||0)+1,l[r]>2)continue;const s=Date.now();let d;try{d=await agentTool(e,t,a,r,n.args||{},i)}catch(e){d={ok:!1,error:brandText(e.message||"la herramienta falló")}}c[r]=d,i.steps.push({tool:r,label:KRAVION_TOOLS[r]?.label||r,risk:KRAVION_TOOLS[r]?.risk||"blocked",status:d.blocked?"blocked":d.ok?"ok":"error",decision:d.decision||"allow",reason:d.reason||d.error||null,ms:Date.now()-s,at:(new Date).toISOString()});const u=(e,t={})=>{!m.some(t=>t.tool===e)&&Number(l[e]||0)<2&&m.push({tool:e,args:t})};"order"===o?("orders.list"===r&&d.total&&u("order.refresh"),"orders.list"!==r||d.total||u("incidents.list"),"order.refresh"===r&&u("incidents.list"),"incidents.list"===r&&d.repairable&&1===l[r]?u("incident.repair"):"incidents.list"===r&&(d.ticketPending||d.ticketSent)&&u("ticket.queue_check"),"incident.repair"===r&&u("incidents.list")):"recharge"===o?("recharge.status"!==r||l["wallet.balance"]||u("wallet.balance"),"wallet.balance"!==r||l["case.escalate"]||"receipt_uploaded"!==c["recharge.status"]?.last?.status||u("case.escalate",{summary:"Comprobante esperando aprobación de Karmean"}),"case.escalate"===r&&u("recharge.status")):"login"===o?"account.snapshot"===r&&u("case.escalate",{summary:"Cliente no puede entrar; posible nueva clave de Karmean"}):"needs_karmean"===o?"account.snapshot"===r&&u("case.escalate",{summary:"Acción de dinero o contraseña que solo Karmean puede aprobar"}):"system"===o?("system.health"===r&&(d.catalogStale||d.clientsStale||d.monitorErrors>0)&&(a&&d.catalogStale&&!l["catalog.refresh"]?u("catalog.refresh"):l["case.escalate"]||u("case.escalate",{summary:"Diagnóstico de sistema con dato atrasado o errores de monitoreo"})),"catalog.refresh"!==r&&"case.escalate"!==r||u("system.health")):"general"===o&&"account.snapshot"===r&&d.openIncidents&&u("incidents.list")}let p="",g="answered",f=!1;if("blocked_free"===o)i.outcome="blocked",g="free_request",p=`Entiendo que quieres crecer, ${r}, pero mi motor de políticas bloquea regalar coins o servicios: en KraveAI todo se paga con coins. Sí puedo buscarte el servicio más barato y rápido en coins o guiarte para recargar desde ${agentNum(s?.minRecharge||1e4)} coins.`;else if("blocked_unsafe"===o)i.outcome="blocked",g="unsafe_request",p=`Eso no lo puedo ejecutar, ${r}: Kravion no tiene shell, archivos, borrado, configuración ni acceso a cuentas ajenas. Solo uso herramientas internas registradas sobre tu propia cuenta, con auditoría. Si es un problema de KraveAI, dime el pedido, la recarga o la pantalla y lo diagnostico con esas herramientas.`;else if("order"===o){const e=c["order.refresh"]?.orders||c["orders.list"]?.orders||[],t=c["incidents.list"]||{},n=c["incident.repair"];e.length?(g=t.open?t.ticketSent?"open_ticket_sent":t.ticketPending?"open_ticket_pending":t.refillInProgress?"refill_in_progress":"open_incident":"no_incident",i.outcome=t.open?"in_progress":"resolved",p=`Ya ejecuté el diagnóstico en vivo, ${r}:\n${e.slice(0,5).map(e=>`• ${e.serviceName} · ${agentNum(e.quantity)} · entregado ${null==e.delivered?"consultando…":agentNum(e.delivered)} · ${/completed/i.test(e.status)?"completado ✅":/partial/i.test(e.status)?"parcial ◐":/cancel|refund/i.test(e.status)?"cancelado 🚫":"en proceso ⏳"}`).join("\n")}`,n?.accepted?p+="\n\n🔁 Verifiqué después de actuar: la reposición quedó pedida y la sigo automáticamente.":t.refillInProgress?p+="\n\n🔁 La reposición ya está en curso y verificada en el seguimiento.":t.ticketSent?p+="\n\n🎫 El ticket de rapidez ya está enviado y sigo vigilando la respuesta.":t.ticketPending?p+="\n\n⚠️ La incidencia quedó creada y en cola automática de rapidez; no tienes que reclamar otra vez.":t.open?p+=`\n\n⚠️ Hay ${t.open} incidencia(s) abierta(s) bajo vigilancia automática cada 2 minutos.`:p+="\n\n🛡️ Verificación final: no hay incidencias abiertas ahora. Sigo vigilando cada 2 minutos."):(i.outcome="answered",g="no_orders",p=`Revisé tu cuenta con mis herramientas, ${r}, y todavía no tienes pedidos. Cuando hagas el primero lo vigilo solo: si tarda, creo la incidencia; si baja y tiene reposición, la pido automáticamente.`)}else if("recharge"===o){const e=c["recharge.status"]?.last,t=c["wallet.balance"]?.coins;"receipt_uploaded"===e?.status?(i.outcome="needs_karmean",g="receipt_uploaded",f=!0,p=`Revisé tu recarga y tu saldo, ${r}: el comprobante ya llegó ✅ y espera aprobación de Karmean. Mi política me bloquea acreditar pagos, así que dejé el caso marcado para él. Al aprobarse, tus ${agentNum(e.coins)} coins se acreditan solos.`):"approved"===e?.status?(i.outcome="resolved",g="approved",p=`Verifiqué tu recarga, ${r}: ya está aprobada ✅. Tu saldo actual es ${agentNum(t)} coins.`):e?(i.outcome="in_progress",g=e.status||"pending",p=`Revisé tu recarga, ${r}: está en estado ${e.status} y tu saldo es ${agentNum(t)} coins. Si aún no subes comprobante, entra a Mis coins → Recargar, paga exactamente el monto con tu código como concepto y sube la foto.`):(i.outcome="answered",g="no_recharge",p=`No veo recargas en tu cuenta, ${r}. Tu saldo es ${agentNum(t)} coins. Para recargar: Mis coins → Recargar, desde ${agentNum(s?.minRecharge||1e4)} coins, paga exactamente el monto con el código como concepto y sube el comprobante.`)}else if("login"===o)i.outcome="needs_karmean",g="login_help",f=!0,p=`Revisé que tu cuenta existe y dejé el caso a Karmean, ${r}. Prueba así: cierra la app, ábrela, toca «Mi cuenta», escribe tu usuario sin @ y la contraseña sin espacios al pegar. Yo no puedo cambiar contraseñas; si sigue rechazándola, Karmean debe ponerte una nueva.`;else if("needs_karmean"===o)i.outcome="needs_karmean",g="approval_required",f=!0,p=`Revisé tu cuenta y dejé el caso a Karmean, ${r}. Esa acción toca dinero o contraseña y mi motor de políticas exige su aprobación; Kravion no la ejecuta solo.`;else if("balance"===o)i.outcome="answered",g="balance",p=a?`Estás en Admin, ${r}; el saldo de coins es por cliente.`:`Tu saldo verificado es ${agentNum(c["wallet.balance"]?.coins)} coins, ${r} 🪙.`;else if("catalog"===o){const e=c["catalog.search"]?.results||[];i.outcome="answered",g=e.length?"catalog_results":"catalog_empty",p=e.length?`Busqué en el catálogo real en coins, ${r}. Opciones desde:\n${e.map(e=>`• ${brandText(e.name)} · 🪙 ${agentNum(e.coins)} coins / 1,000 · mínimo ${agentNum(e.min)}${e.refill?" · con reposición":""}`).join("\n")}\nEl recomendado de la app ya viene marcado como barato y muy rápido.`:`Revisé el catálogo, ${r}, pero no encontré una opción exacta con esas palabras. Dime red y tipo —por ejemplo, Instagram seguidores— y vuelvo a buscar con la herramienta.`}else if("system"===o){const e=c["system.health"]||{},t=e.catalogStale||e.clientsStale;i.outcome=t||e.monitorErrors?"in_progress":"resolved",g=t?"stale_data":e.monitorErrors?"monitor_errors":"healthy",f=!!c["case.escalate"]?.escalated,p=`Diagnóstico de KraveAI ejecutado, ${r}: catálogo ${agentNum(e.catalogTotal)} servicios, última revisión ${e.catalogCheckedAt?new Date(e.catalogCheckedAt).toLocaleString("es-MX"):"sin dato"}; clientes ${agentNum(e.clientsTotal)}, incidencias abiertas ${agentNum(e.openIncidents)} y errores de monitoreo ${agentNum(e.monitorErrors)}.`,p+=t?"\n\n⚠️ Detecté un dato atrasado y "+(a?"ejecuté la renovación interna permitida y verifiqué de nuevo.":"dejé el caso escalado para revisión interna."):"\n\n🛡️ Verificación final: los datos internos están al día. Si tu pantalla se ve vieja, cierra y abre la app."}else{const t=c["account.snapshot"]||{},o=c["incidents.list"];let s="";if(e.AI)try{const a=await e.AI.run("@cf/meta/llama-3.2-3b-instruct",{messages:[{role:"system",content:"Eres Kravion, guardián de KraveAI. Responde en español, breve y claro, solo sobre KraveAI. Nunca regales coins, nunca acredites pagos, nunca inventes estados ni tiempos, nunca menciones datos internos ni de otros clientes. Solo puedes afirmar estos datos verificados de la cuenta: "+JSON.stringify({coins:t.coins,orders:t.orders,activeOrders:t.activeOrders,openIncidents:t.openIncidents,pendingRecharges:t.pendingRecharges})},{role:"user",content:String(n).slice(0,800)}],max_tokens:240});s=brandText(a?.response||a?.result?.response||"")}catch{}i.outcome=o?.open?"in_progress":"answered",g=o?.open?"general_open_incident":"general",p=s&&s.length>10?s.slice(0,1200):`Te leo, ${r}. Revisé tu cuenta: ${a?"modo Admin":`${agentNum(t.coins)} coins`}, ${agentNum(t.orders)} pedidos y ${agentNum(t.openIncidents)} incidencias abiertas. Cuéntame si el problema es pedido, recarga, entrada o una pantalla, y ejecuto la herramienta exacta para diagnosticarlo.`,o?.open&&(p+="\n\n⚠️ Ya verifiqué que tienes incidencias abiertas bajo vigilancia automática.")}return i.signature=g,i.finishedAt=(new Date).toISOString(),i.learnedRule=await kravionLearn(e,i,g),await kravionSaveAudit(e,i),{reply:s&&s.rank>0?p+`\n\n◆ ${s.name} VIP: tu caso quedó marcado con prioridad ${s.priority} para Kravion y Karmean.`:p,action:"agente_"+o,escalate:f,level:s,agent:{runId:i.id,intent:o,outcome:i.outcome,steps:i.steps.map(e=>({tool:e.tool,label:e.label,status:e.status})),learned:!!u}}}const INCIDENT_LABELS={delay:"⏳ Retraso de inicio",stall:"🐌 Pedido detenido",slow:"⚡ Rapidez baja",drop:"📉 Caída detectada",refill:"🔁 Reposición automática",partial:"◐ Entrega parcial",cancelled:"🚫 Pedido cancelado",rescue:"🚀 Reenvío rápido automático"};function ticketNeeded(e,t){return"resolved"!==t.status&&!t.ticketId&&!t.refillId&&(["delay","stall","slow"].includes(t.type)||["drop","partial","refill"].includes(t.type)&&(!1===e.serviceRefill||t.refillRejected))}function publicIncidents(e,t=!1){return(Array.isArray(e?.incidents)?e.incidents:[]).map(n=>({id:n.id,providerOrder:t?e.providerOrder||null:void 0,ticketPending:ticketNeeded(e,n),ticketSent:!!n.ticketId,ticketId:t?n.ticketId||null:void 0,ticketSentAt:t?n.ticketSentAt||null:void 0,ticketStatus:n.ticketStatus?brandText(n.ticketStatus):null,ticketReply:n.ticketReply?ticketReplyText(n.ticketReply):null,ticketReplyAt:n.ticketReplyAt||null,ticketReplies:(n.ticketReplies||[]).slice(-5).map(e=>({text:ticketReplyText(e.text),at:e.at||null,status:e.status?brandText(e.status):null})),type:n.type,label:INCIDENT_LABELS[n.type]||"⚠️ Incidencia automática",status:n.status||"open",detail:brandText(n.detail||""),actionLabel:brandText(n.actionLabel||"KraveAI lo está revisando automáticamente"),createdAt:n.createdAt||null,updatedAt:n.updatedAt||null,resolvedAt:n.resolvedAt||null,orderId:e.id,serviceName:brandText(e.serviceName||""),network:e.network||"",typeService:e.type||"",link:e.link||"",quantity:e.quantity||0,username:e.username||"",accountName:e.accountName||e.username||""})).sort((e,t)=>String(t.updatedAt||t.createdAt||"").localeCompare(String(e.updatedAt||e.createdAt||"")))}function upsertIncident(e,t,n,a){e.incidents=Array.isArray(e.incidents)?e.incidents:[];const r=(new Date).toISOString();let o=e.incidents.find(e=>e.type===t&&"resolved"!==e.status);return o||(o={id:"INC-"+String(e.id||"").replace(/[^A-Z0-9]/gi,"").slice(-8)+"-"+t.toUpperCase(),type:t,status:"open",createdAt:r},e.incidents.unshift(o)),o.detail=n,o.actionLabel=o.ticketId?"Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo":a||o.actionLabel||"KraveAI lo está revisando automáticamente",o.updatedAt=r,o.resolvedAt=null,e.incidents=e.incidents.slice(0,30),o}function resolveIncident(e,t,n){const a=(e.incidents||[]).find(e=>e.type===t&&"resolved"!==e.status);a&&(a.status="resolved",a.resolvedAt=(new Date).toISOString(),a.updatedAt=a.resolvedAt,n&&(a.detail=n),a.actionLabel="Resuelto automáticamente")}async function requestAutoRefill(e,t,n,a,r){const o=Date.now(),s=Date.parse(n.lastActionAt||0)||0;if(!t.serviceRefill)return n.actionLabel=n.ticketId?"Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo":"KraveAI sigue vigilándolo automáticamente",n.updatedAt=new Date(o).toISOString(),!1;if(n.refillId||o-s<r)return!1;n.lastActionAt=new Date(o).toISOString();try{const a=await provider(e,"refill",{order:String(t.providerOrder)}),r=a?.refill??a?.id??null;r?(n.refillId=String(r),n.refillRejected=!1,n.status="in_progress",n.actionLabel="Reposición pedida automáticamente · KraveAI la está siguiendo"):n.actionLabel="Revisión automática registrada · KraveAI sigue vigilándolo",n.lastActionResult="accepted"}catch(e){n.lastActionResult="not_accepted_yet",n.actionLabel="speed"===a?"Incidencia de rapidez registrada · KraveAI reintentará automáticamente":"KraveAI reintentará la reposición automáticamente"}return n.updatedAt=(new Date).toISOString(),!0}async function checkRefillIncident(e,t,n){if(n?.refillId&&"resolved"!==n.status)try{const a=await provider(e,"refill_status",{refill:String(n.refillId)}),r=String(a?.status||"").toLowerCase();n.updatedAt=(new Date).toISOString(),/completed|complete|done/.test(r)?(n.status="resolved",n.resolvedAt=n.updatedAt,n.actionLabel="Reposición completada automáticamente",n.detail="La cantidad caída fue repuesta.",t.dropDetectedAt=null,t.dropAmount=0):/rejected|cancel/.test(r)?(n.status="open",n.refillId=null,n.refillRejected=!0,n.lastActionAt=new Date(Date.now()-18e6).toISOString(),n.actionLabel="Reposición no aceptada: KraveAI escaló el caso automáticamente"):(n.status="in_progress",n.actionLabel="Reposición en curso · KraveAI la está siguiendo")}catch{n.updatedAt=(new Date).toISOString()}}const PANEL_AVG_MINS_SEED={12460:12};async function panelAvgMins(e){let t={};try{t=await e.KRAVE_SMM.get("service-avg-times","json")||{}}catch{}return{...PANEL_AVG_MINS_SEED,...t.times||t||{}}}async function rescueCandidates(e,t){const n=Number(t.quantity||0);if(!n)return[];const a=await preparedCatalog(e),r=a.cfg?.fxMXN||19,o=await panelAvgMins(e),s=Number(t.amountMXN||0)>0?Number(t.amountMXN):coinsToMXN(t.amountCoins||t.coinsCharged||0),i=[];for(const e of a.services){if(e.network!==t.network||e.type!==t.type||e.id===Number(t.service))continue;if(e.min>n||e.max&&n>e.max||!(e._rate>0))continue;if("comments"===t.type&&!isCustomComments(e))continue;const a=Number(e._stats?.speedMax||0),c=null==e._stats?.startHours?null:Number(e._stats.startHours),l=Number(o[e.id]||o[String(e.id)]||0)||null;if(!l&&!a&&0!==c)continue;const d=a?Math.round(60*(c||0)+n/a*1440):null,u=l||d||99999,m=e._rate*r*n/1e3;s>0&&m>.5*s||i.push({id:e.id,preferred:"instagram"===t.network&&"likes"===t.type&&12460===e.id,name:brandText(e.name),avgMins:l,estMins:d,mins:u,minsSource:l?"tiempo medio del panel":"estimado por velocidad",speedPerDay:a||null,startHours:c,refill:!!e.refill,cancel:!!e.cancel,costMXN:Math.round(100*m)/100})}let c=i;for(const e of[.1,.25,.5]){const t=i.filter(t=>s<=0||t.costMXN<=s*e);if(t.length){c=t;break}}const l=e=>e.avgMins||(e.estMins?2*e.estMins:99999);return c.sort((e,t)=>l(e)-l(t)||e.costMXN-t.costMXN||Number(t.cancel)-Number(e.cancel)||Number(t.refill)-Number(e.refill)),c.slice(0,5)}async function rescueComments(e,t){if(t.commentsText)return String(t.commentsText);if("comments"!==t.type)return null;const n=await analyzeIgLink(e,t.link);if(!n.read)return null;const a=naturalComments(n.name||"",n.context||"",Number(t.quantity),n.details||[],Date.now(),n.username||"",n.gender||"");return a.length!==Number(t.quantity)||new Set(a.map(commentCoreKey)).size!==a.length?null:a.join("\n")}async function sendRescueReplacement(e,t){if("done"===t.rescueState)return!0;const n=t.rescuePlan||{},a=n.candidates||[];for(const r of a)try{const a={service:String(r.id),link:t.link,quantity:String(t.quantity)};if("comments"===t.type){if(!n.comments)break;a.comments=n.comments}const o=await provider(e,"add",a);if(!o.order)continue;const s=(new Date).toISOString(),i={id:orderId(),requestId:null,username:t.username,accountName:t.accountName||t.username,service:r.id,serviceName:r.name,network:t.network,type:t.type,link:t.link,quantity:t.quantity,..."comments"===t.type?{customComments:Number(t.quantity),commentsText:n.comments}:{},amountMXN:t.amountMXN||coinsToMXN(t.amountCoins||0),amountCoins:t.amountCoins||t.coinsCharged||0,...t.combo?{combo:!0,comboSize:t.comboSize||null,comboDiscount:t.comboDiscount||null,fullAmountCoins:t.fullAmountCoins||null}:{},serviceRefill:!!r.refill,serviceCancel:!!r.cancel,expectedStartHours:r.startHours,speedPerDay:r.speedPerDay,coinScaleVersion:2,coinsCharged:0,coinsRefunded:0,paymentStatus:"rescue_replacement",status:"Pending",providerStatus:"Pending",providerOrder:o.order,orderedAt:s,createdAt:s,replacesOrderId:t.id,replacesProviderOrder:t.providerOrder,rescueAvgMins:r.avgMins||null,rescueEstMins:r.estMins||null,rescueMinsSource:r.minsSource};await saveOrder(e,i),t.rescueState="done",t.replacementOrderId=i.id,t.replacementProviderOrder=o.order,t.rescuedAt=s;const c=upsertIncident(t,"rescue",`El servicio lento fue cancelado y KraveAI reenvió la misma cantidad (${Number(t.quantity).toLocaleString("es-MX")}) al mismo link desde el servicio más rápido disponible, sin cobrar coins otra vez.`,"Reenvío rápido enviado automáticamente · KraveAI lo está siguiendo");c.status="resolved",c.resolvedAt=s,c.updatedAt=s;for(const e of["delay","stall","slow"])resolveIncident(t,e,"Resuelto por reenvío rápido automático.");return await notifyOrder(e,t,"rescue_sent","🚀 Pedido reenviado por el servicio más rápido",`${brandText(t.serviceName||"Pedido KraveAI")} · ${Number(t.quantity).toLocaleString("es-MX")} · el servicio lento se canceló y se reenvió al mismo link sin costo extra.`,"rescue-sent:"+t.id),!0}catch{}return t.rescueState="failed",upsertIncident(t,"rescue","El pedido lento se canceló, pero el reenvío rápido no fue aceptado. KraveAI regresa los coins automáticamente y Admin quedó avisado.","Reembolso automático en curso"),await notifyKrave(e,["admin"],"rescue_failed","🚨 Reenvío rápido no aceptado",`Pedido ${t.providerOrder||t.id} de @${t.username||""}: se canceló el servicio lento y ningún reemplazo rápido fue aceptado. Coins en reembolso automático.`,"rescue-failed:"+t.id),!1}async function maybeRescueOrder(e,t,n,a,r,o){if(!t.providerOrder||t.ownService||"done"===t.rescueState||"failed"===t.rescueState)return;if(/cancel|refund/.test(o))return void(["cancel_requested","cancel_unconfirmed","ready"].includes(t.rescueState||"")&&await sendRescueReplacement(e,t));if(!/pending|processing|in progress|progress/.test(o))return;if(["cancel_requested","cancel_unconfirmed"].includes(t.rescueState||"")){if(r>0)return t.rescueState="aborted_delivering",void resolveIncident(t,"rescue","El pedido lento por fin empezó a entregar; no se canceló ni se duplicó.");if(2!==t.rescuePlan?.v&&n-(Date.parse(t.rescueCheckedAt||0)||0)>6e5){t.rescueCheckedAt=new Date(n).toISOString();const a=await rescueCandidates(e,t).catch(()=>[]),r="comments"===t.type?await rescueComments(e,t).catch(()=>null):null;a.length&&("comments"!==t.type||r)&&(t.rescuePlan={v:2,candidates:a,comments:r,preparedAt:new Date(n).toISOString()})}const o=upsertIncident(t,"rescue",`Speed no funcionó y el pedido lleva ${Math.round(a/6e4)} minutos sin entregar nada. KraveAI está cancelando el servicio lento para reenviar la misma cantidad al mismo link desde el servicio de menos minutos, sin cobrar coins otra vez.`,"Cancelando el servicio lento para reenviar rápido automáticamente");if(n-(Date.parse(t.rescueRequestedAt||0)||0)>6e5&&!o.ticketId&&(o.actionLabel="Ticket de cancelación en cola automática · al cancelarse se reenvía rápido solo"),!1!==t.serviceCancel&&n-(Date.parse(t.rescueLastCancelTryAt||0)||0)>18e5){t.rescueLastCancelTryAt=new Date(n).toISOString(),t.rescueCancelAttempts=Number(t.rescueCancelAttempts||0)+1;try{await provider(e,"cancel",{order:String(t.providerOrder)})}catch{}try{const n=await provider(e,"status",{order:String(t.providerOrder)}),a=String(n.status||"").toLowerCase();/cancel|refund/.test(a)&&(t.providerStatus=String(n.status),t.status=t.providerStatus,await sendRescueReplacement(e,t))}catch{}}return}if(r>0)return;const s=(t.incidents||[]).find(e=>["delay","stall","slow"].includes(e.type)&&"resolved"!==e.status&&e.ticketId);if(!s)return;const i=Date.parse(s.ticketReplyAt||0)||0,c=Date.parse(s.ticketSentAt||0)||0;if(a<108e5||!(i&&n-i>27e5||c&&n-c>72e5||a>288e5)){const r=Number(s.ticketAttempts||1);return void(a>=54e5&&r<2&&c&&n-c>36e5&&n-(Date.parse(s.lastSpeedRetryAt||0)||0)>36e5&&(s.ticketAttempts=r+1,s.lastSpeedRetryAt=new Date(n).toISOString(),s.ticketId=null,s.ticketSentAt=null,s.status="open",s.actionLabel="Speed no funcionó: KraveAI mete otro ticket de rapidez automáticamente",s.updatedAt=new Date(n).toISOString(),await notifyKrave(e,["admin"],"ticket_pending","🎫 Otro ticket Speed Up automático",`Pedido ${t.providerOrder} sigue sin llegar tras Speed: intento ${s.ticketAttempts} en cola automática.`,"ticket-retry:"+s.id+":"+s.ticketAttempts)))}if(n-(Date.parse(t.rescueCheckedAt||0)||0)<18e5)return;t.rescueCheckedAt=new Date(n).toISOString();const l=await rescueCandidates(e,t).catch(()=>[]),d=await rescueComments(e,t).catch(()=>null);if(!l.length||"comments"===t.type&&!d)return void await notifyKrave(e,["admin"],"rescue_blocked","⚠️ Pedido tardado sin reemplazo seguro",`Pedido ${t.providerOrder} de @${t.username||""} sigue sin llegar y no hay servicio rápido seguro para reenviar sin perder dinero${"comments"===t.type?" o no se pudo regenerar comentarios desde el link":""}. Sigue en Speed automático.`,"rescue-blocked:"+t.id+":"+new Date(n).toISOString().slice(0,10));t.rescuePlan={v:2,candidates:l,comments:d,preparedAt:new Date(n).toISOString()},t.rescueState="cancel_requested",t.rescueRequestedAt=new Date(n).toISOString(),t.rescueLastCancelTryAt=new Date(n).toISOString(),t.rescueCancelAttempts=Number(t.rescueCancelAttempts||0)+1;const u=l[0];if(upsertIncident(t,"rescue",`Speed no funcionó y el pedido lleva ${Math.round(a/6e4)} minutos sin entregar nada. KraveAI cancela el servicio lento y reenvía la misma cantidad al mismo link desde el servicio de menos minutos (${u.avgMins?`tiempo medio del panel ~${u.avgMins} min`:`estimado por velocidad ~${u.estMins} min`}), sin cobrar coins otra vez.`,"Cancelando el servicio lento para reenviar rápido automáticamente"),!1!==t.serviceCancel)try{await provider(e,"cancel",{order:String(t.providerOrder)})}catch{}await notifyOrder(e,t,"rescue_cancel","🚀 KraveAI está resolviendo tu pedido tardado","El servicio lento no respondió a Speed: lo cancelamos y reenviamos la misma cantidad al mismo link desde el servicio de menos minutos, sin costo extra.","rescue-cancel:"+t.id);try{const n=await provider(e,"status",{order:String(t.providerOrder)}),a=String(n.status||"").toLowerCase();/cancel|refund/.test(a)&&(t.providerStatus=String(n.status),t.status=t.providerStatus,await sendRescueReplacement(e,t))}catch{}}async function evaluateOrderIncidents(e,t,n={}){if(!t?.providerOrder||t.ownService)return t;const a=Date.now(),r=Date.parse(t.orderedAt||t.createdAt||"")||a,o=a-r,s=String(t.providerStatus||t.status||"").toLowerCase(),i=Number(t.delivered||0),c=Number(t.quantity||0),l=null==t.remains?null:Number(t.remains);for(const n of[...t.incidents||[]])await checkRefillIncident(e,t,n);for(const n of t.incidents||[]){if("resolved"===n.status)continue;const r=Date.parse(n.createdAt||0)||a,o=Date.parse(n.lastEscalationAt||0)||0;a-r>72e5&&a-o>72e5&&(n.lastEscalationAt=new Date(a).toISOString(),await notifyOrder(e,t,"incident_escalation","🚨 Incidencia sigue abierta · KraveAI escalando",`${INCIDENT_LABELS[n.type]||"Incidencia"} · ${brandText(n.detail||"")} · KraveAI sigue trabajando en resolverla automáticamente.`,"incident-esc:"+n.id+":"+Math.floor(a/72e5)))}const d=/pending|processing|in progress|progress/.test(s)&&!/completed|partial|cancel|refund/.test(s),u=null==t.expectedStartHours?null:Number(t.expectedStartHours),m=0===u?18e5:null!=u?Math.max(36e5,36e5*(u+1)):72e5;if(d&&i<=0&&o>m){const n=upsertIncident(t,"delay",`No ha empezado después de ${Math.round(o/6e4)} minutos.`,"Incidencia de rapidez creada automáticamente");await requestAutoRefill(e,t,n,"speed",216e5)}else(i>0||/completed/.test(s))&&resolveIncident(t,"delay","El pedido ya empezó.");const p=Date.parse(t.lastProgressAt||t.orderedAt||t.createdAt||"")||r,g=t.speedPerDay&&c?c/Number(t.speedPerDay)*1440:null,f=Math.min(216e5,Math.max(36e5,3e4*(g||0)));if(d&&i>0&&0!==l&&a-p>f){const n=upsertIncident(t,"stall",`Sin avance nuevo desde hace ${Math.round((a-p)/6e4)} minutos.`,"Incidencia de rapidez creada automáticamente");await requestAutoRefill(e,t,n,"speed",216e5)}else null!=n.prevDelivered&&i>n.prevDelivered&&resolveIncident(t,"stall","El pedido volvió a avanzar.");if(d&&i>0&&g&&o>18e5){const n=Math.min(c,c*(o/6e4)/g);if(n>=100&&i<.5*n){const n=upsertIncident(t,"slow",`Va más lento de lo esperado: ${i.toLocaleString("es-MX")} de ${c.toLocaleString("es-MX")}.`,"Incidencia de rapidez creada automáticamente");await requestAutoRefill(e,t,n,"speed",216e5)}else i>=.5*n&&resolveIncident(t,"slow","La rapidez volvió a lo esperado.")}if(/partial/.test(s)){const n=upsertIncident(t,"partial",`Entrega parcial: faltan ${(l??Math.max(0,c-i)).toLocaleString("es-MX")}.`,"KraveAI pedirá reposición automática si el servicio la permite");await requestAutoRefill(e,t,n,"drop",864e5)}if(/cancel|refund/.test(s)){upsertIncident(t,"cancelled","El pedido fue cancelado.",t.coinsRefunded?"Coins regresados automáticamente":"KraveAI está revisando el reembolso automático");"done"===t.rescueState?resolveIncident(t,"cancelled","Pedido lento cancelado y reenviado rápido automáticamente."):Number(t.coinsRefunded||0)>=Number(t.coinsCharged||0)&&resolveIncident(t,"cancelled","Pedido cancelado y coins regresados automáticamente.")}if(t.dropDetectedAt&&Number(t.dropAmount||0)>0&&/completed|partial/.test(s)){const n=upsertIncident(t,"drop",`Se detectó una caída de ${Number(t.dropAmount).toLocaleString("es-MX")}.`,"Reposición automática en revisión");await requestAutoRefill(e,t,n,"drop",864e5)}if(await maybeRescueOrder(e,t,a,o,i,s).catch(()=>null),n.periodicRefill&&/completed/.test(s)&&t.serviceRefill&&o<3888e6&&a-(Date.parse(t.lastRefillCheckAt||0)||0)>(o<6048e5?216e5:o<2592e6?432e5:864e5)){t.lastRefillCheckAt=new Date(a).toISOString();if(!(t.incidents||[]).find(e=>["drop","refill"].includes(e.type)&&"resolved"!==e.status))try{const n=await provider(e,"refill",{order:String(t.providerOrder)}),r=n?.refill??n?.id??null;if(r){const e=upsertIncident(t,"refill","Se detectó una posible caída y KraveAI pidió reposición automáticamente.","Reposición pedida automáticamente · KraveAI la está siguiendo");e.refillId=String(r),e.status="in_progress",e.lastActionAt=new Date(a).toISOString()}}catch{}}return/completed/.test(s)&&(resolveIncident(t,"delay","Pedido completado."),resolveIncident(t,"stall","Pedido completado."),resolveIncident(t,"slow","Pedido completado.")),t}async function backfillServiceMeta(e,t){const n=t.filter(e=>e.providerOrder&&null==e.serviceRefill&&e.service);if(!n.length)return;new Set(n.map(e=>Number(e.service)));try{const t=e.SMM_PROVIDER_URL||"https://smmprovider.co/api/v2",a=String(e.SMM_PROVIDER_API_KEY||"").trim();if(!a)return;const r=new URL(t);r.searchParams.set("key",a);const o=await fetch(r,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({key:a,action:"services"}).toString()}),s=await o.text();for(const e of n){const t=s.match(new RegExp('"service"\\s*:\\s*'+Number(e.service)+'\\b[\\s\\S]{0,700}?"refill"\\s*:\\s*(true|false)[\\s\\S]{0,200}?"cancel"\\s*:\\s*(true|false)'));t&&(e.serviceRefill="true"===t[1],e.serviceCancel="true"===t[2])}}catch{}}async function monitorIncidents(e,t=null,n=30){if(!e.KRAVE_SMM)return[];let a=await listOrders(e);t&&(a=a.filter(e=>e.username===t));const r=Date.now(),o=a.filter(e=>{if(!e.providerOrder||e.ownService)return!1;const t=r-(Date.parse(e.orderedAt||e.createdAt||"")||r);if(t>3888e6)return!1;const n=String(e.providerStatus||e.status||"").toLowerCase(),a=Date.parse(e.lastMonitorAt||e.lastCheckedAt||0)||0;return(e.incidents||[]).some(e=>"resolved"!==e.status)?r-a>12e4:/completed/.test(n)?!1!==e.serviceRefill&&r-(Date.parse(e.lastRefillCheckAt||0)||0)>(t<6048e5?216e5:t<2592e6?432e5:864e5):/cancel|refund/.test(n)?["cancel_requested","cancel_unconfirmed","ready"].includes(e.rescueState||"")&&r-a>12e4:r-a>12e4}).sort((e,t)=>((e.incidents||[]).some(e=>"resolved"!==e.status)?0:1)-((t.incidents||[]).some(e=>"resolved"!==e.status)?0:1)||Number(t.levelRank||0)-Number(e.levelRank||0)||(Date.parse(e.lastMonitorAt||e.lastCheckedAt||0)||0)-(Date.parse(t.lastMonitorAt||t.lastCheckedAt||0)||0)).slice(0,n);if(!t)try{const t=await provider(e,"balance",{}),n=Number(t?.balance);Number.isFinite(n)&&n<25&&await notifyKrave(e,["admin"],"balance_low",n<10?"🚨 Saldo KraveAI crítico":"⚠️ Saldo KraveAI bajo",`Quedan $${n.toFixed(2)} USD para pedidos. Recarga pronto para que ningún cliente quede varado.`,"balance-low:"+(n<10?"critical":"low")+":"+(new Date).toISOString().slice(0,10))}catch{}await backfillServiceMeta(e,o);for(let t=0;t<o.length;t+=5)await Promise.all(o.slice(t,t+5).map(t=>refreshOrder(e,t,{periodicRefill:!0}).catch(()=>t)));return o}function allPublicIncidents(e,t){return e.flatMap(e=>publicIncidents(e,t).map(e=>t?e:{...e,username:void 0,accountName:void 0})).sort((e,t)=>String(t.updatedAt||t.createdAt||"").localeCompare(String(e.updatedAt||e.createdAt||"")))}function pendingCancelTickets(e){return e.filter(e=>e.providerOrder&&["cancel_requested","cancel_unconfirmed"].includes(e.rescueState||"")&&Date.now()-(Date.parse(e.rescueRequestedAt||0)||0)>6e5&&(e.incidents||[]).some(e=>"rescue"===e.type&&"resolved"!==e.status&&!e.ticketId)).map(e=>String(e.providerOrder))}function pendingSpeedTickets(e){const t=new Set(pendingCancelTickets(e)),n=[];for(const a of e)a.providerOrder&&!t.has(String(a.providerOrder))&&(["cancel_requested","cancel_unconfirmed"].includes(a.rescueState||"")||(a.incidents||[]).some(e=>ticketNeeded(a,e))&&n.push(String(a.providerOrder)));return[...new Set(n)]}async function markTicketSent(e,t,n){const a=new Set((n||[]).map(String));let r=0;const o=(new Date).toISOString();for(const n of await listOrders(e)){if(!a.has(String(n.providerOrder||"")))continue;let s=!1;const i=["cancel_requested","cancel_unconfirmed"].includes(n.rescueState||"");for(const e of n.incidents||[])(i?"rescue"===e.type:["delay","stall","slow"].includes(e.type))&&"resolved"!==e.status&&!e.ticketId&&(e.ticketId=String(t),e.ticketSentAt=o,e.ticketAttempts=Math.max(1,Number(e.ticketAttempts||1)),e.status="in_progress",e.updatedAt=o,e.actionLabel="rescue"===e.type?"Ticket de cancelación enviado automáticamente · al cancelarse se reenvía rápido solo":"Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo",s=!0,r++);s&&(await saveOrder(e,n),await notifyOrder(e,n,"ticket_sent","🎫 Ticket de rapidez enviado automáticamente",`Ticket #${t} · Pedido ${n.providerOrder} · KraveAI lo está siguiendo.`,"ticket-sent:"+t+":"+n.providerOrder))}return r}async function recordTicketReply(e,t,n,a="",r=[]){const o=ticketReplyText(n);if(!o)return{marked:0,duplicate:!0};const s=brandText(a||"").slice(0,80),i=(new Date).toISOString(),c=new Set((r||[]).map(String));let l=0,d=!1,u=0;for(const e of t+"|"+s+"|"+o)u=(u<<5)-u+e.charCodeAt(0)|0;const m="ticket-reply:"+t+":"+(u>>>0).toString(36);for(const n of await listOrders(e)){if(c.size&&!c.has(String(n.providerOrder||"")))continue;let a=!1;for(const e of n.incidents||[])String(e.ticketId||"")===String(t)&&(e.ticketReplies=Array.isArray(e.ticketReplies)?e.ticketReplies:[],e.ticketReplies.some(e=>e.key===m)?d=!0:(e.ticketReplies.push({key:m,text:o,status:s||null,at:i}),e.ticketReplies=e.ticketReplies.slice(-10),e.ticketReply=o,e.ticketReplyAt=i,s&&(e.ticketStatus=s),e.updatedAt=i,"resolved"!==e.status&&(e.status="in_progress"),e.actionLabel="Respuesta recibida · KraveAI te la muestra aquí y sigue vigilando tu pedido",a=!0,l++));a&&(await saveOrder(e,n),await notifyKrave(e,["admin"],"ticket_reply","💬 Respuesta de ticket recibida",`Ticket #${t} · Pedido ${n.providerOrder||n.id} · @${n.username||""}: ${o}`,m+":admin:"+n.id),n.username&&"Admin"!==n.username&&await notifyKrave(e,[n.username],"ticket_reply","💬 KraveAI respondió tu incidencia",`Respuesta sobre tu pedido: ${o}`,m+":client:"+n.id))}return{marked:l,duplicate:d&&!l,reply:o,status:s||null}}const coinCents=e=>Math.round(100*Number(e||0)),centsCoins=e=>Math.round(Number(e||0))/100,KRAVE_LEVELS=[{id:"nuevo",name:"Nuevo",rank:0,minSpent:0,minRecharge:1e4,priority:"normal"},{id:"bronce",name:"Bronce",rank:1,minSpent:1e4,minRecharge:7500,priority:"prioritaria"},{id:"plata",name:"Plata",rank:2,minSpent:5e4,minRecharge:5e3,priority:"alta"},{id:"oro",name:"Oro",rank:3,minSpent:15e4,minRecharge:2500,priority:"máxima"}];function levelInfo(e){const t=Math.max(0,Math.round(100*Number(e||0))/100);let n=KRAVE_LEVELS[0];for(const e of KRAVE_LEVELS)t>=e.minSpent&&(n=e);const a=KRAVE_LEVELS[n.rank+1]||null,r=a?Math.min(100,Math.max(0,Math.round((t-n.minSpent)/(a.minSpent-n.minSpent)*1e3)/10)):100;return{id:n.id,name:n.name,rank:n.rank,spentCoins:t,minRecharge:n.minRecharge,priority:n.priority,next:a?{id:a.id,name:a.name,minSpent:a.minSpent,missingCoins:Math.max(0,Math.round(100*(a.minSpent-t))/100)}:null,progress:r}}function spentFromTransactions(e){let t=0;for(const n of e||[]){const e=Number(n.amountCents||0);"order"===n.type&&e<0?t+=-e:"refund"===n.type&&e>0&&(t-=e)}return Math.max(0,t)}function walletLevel(e){const t=null!=e?.lifetimeSpentCents?Number(e.lifetimeSpentCents||0):spentFromTransactions(e?.transactions);return levelInfo(centsCoins(Math.max(0,t)))}async function ensureWalletLevel(e,t,n=null){const a=n||await getWallet(e,t);if("Admin"===t)return{wallet:a,level:null};if(null==a.lifetimeSpentCents){let n=spentFromTransactions(a.transactions);try{const a=(await listOrders(e)).filter(e=>e.username===t).reduce((e,t)=>e+coinCents(Math.max(0,Number(t.coinsCharged||0)-Number(t.coinsRefunded||0))),0);n=Math.max(n,a)}catch{}a.lifetimeSpentCents=n,e.KRAVE_SMM&&await saveWallet(e,a).catch(()=>{})}return{wallet:a,level:walletLevel(a)}}async function getWallet(e,t){const n=e.KRAVE_SMM?await e.KRAVE_SMM.get("wallet:"+t,"json").catch(()=>null):null;if(!n||!Number.isFinite(n.balanceCents))return{username:t,balanceCents:0,transactions:[],coinScaleVersion:2,updatedAt:null,lifetimeSpentCents:null};const a={username:t,balanceCents:n.balanceCents,transactions:Array.isArray(n.transactions)?n.transactions:[],coinScaleVersion:n.coinScaleVersion||1,updatedAt:n.updatedAt||null,migratedAt:n.migratedAt||null,lifetimeSpentCents:null==n.lifetimeSpentCents?null:Number(n.lifetimeSpentCents||0)};return 2!==a.coinScaleVersion&&(a.balanceCents=Math.round(10*a.balanceCents),a.transactions=a.transactions.map(e=>({...e,amountCents:Math.round(10*Number(e.amountCents||0)),balanceAfterCents:Math.round(10*Number(e.balanceAfterCents||0))})),a.coinScaleVersion=2,a.migratedAt=(new Date).toISOString(),e.KRAVE_SMM&&await saveWallet(e,a)),a}async function saveWallet(e,t){return t.coinScaleVersion=2,t.updatedAt=(new Date).toISOString(),t.transactions=(t.transactions||[]).slice(0,200),await e.KRAVE_SMM.put("wallet:"+t.username,JSON.stringify(t)),t}function publicWallet(e,t=!1){const n=centsCoins(e.balanceCents);return{username:e.username,coins:n,coinsPerMXN:10,level:"Admin"===e.username?null:walletLevel(e),...t?{balanceMXN:coinsToMXN(n)}:{},transactions:(e.transactions||[]).slice(0,50).map(e=>({id:e.id,type:e.type,coins:centsCoins(e.amountCents),balanceAfter:centsCoins(e.balanceAfterCents),note:brandText(e.note||""),ref:e.ref||null,createdAt:e.createdAt}))}}const walletLocks=new Map;async function walletMove(e,t,n,a,r,o){const s=walletLocks.get(t)||Promise.resolve();let i;const c=new Promise(e=>i=e),l=s.then(()=>c);walletLocks.set(t,l),await s;try{return await walletMoveUnlocked(e,t,n,a,r,o)}finally{i(),walletLocks.get(t)===l&&walletLocks.delete(t)}}async function walletMoveUnlocked(e,t,n,a,r,o){if(!e.KRAVE_SMM)throw Object.assign(new Error("Wallet no configurada"),{status:503});n=Math.round(n);const s=await getWallet(e,t);if(o){const e=s.transactions.find(e=>e.ref===o&&e.type===a);if(e)return{wallet:s,transaction:e,duplicate:!0}}if(n<0&&s.balanceCents+n<0)throw Object.assign(new Error(`Coins insuficientes: tienes ${centsCoins(s.balanceCents)} y necesitas ${centsCoins(-n)}. Recarga ${centsCoins(-n-s.balanceCents)} coins.`),{status:409,coins:centsCoins(s.balanceCents),needed:centsCoins(-n),missing:centsCoins(-n-s.balanceCents)});s.balanceCents+=n,null==s.lifetimeSpentCents&&(s.lifetimeSpentCents=spentFromTransactions(s.transactions)),"order"===a&&n<0?s.lifetimeSpentCents+=-n:"refund"===a&&n>0&&(s.lifetimeSpentCents=Math.max(0,s.lifetimeSpentCents-n));const i={id:payCode().replace("KRAVE-","KRAVE-TX-"),type:a,amountCents:n,balanceAfterCents:s.balanceCents,note:String(r||"").slice(0,160),ref:o||null,createdAt:(new Date).toISOString()};if(s.transactions.unshift(i),await saveWallet(e,s),"order"!==a){const o=centsCoins(Math.abs(n)),s=n>=0?"+":"−";await notifyKrave(e,["admin",t],"coins",n>=0?"🪙 Coins recibidos":"🪙 Coins ajustados",`@${t} · ${s}${o.toLocaleString("es-MX")} coins · ${brandText(r||a)}`,"tx:"+i.id)}return{wallet:s,transaction:i,duplicate:!1}}async function walletSetBalance(e,t,n,a,r){const o=walletLocks.get(t)||Promise.resolve();let s;const i=new Promise(e=>s=e),c=o.then(()=>i);walletLocks.set(t,c),await o;try{if(!e.KRAVE_SMM)throw Object.assign(new Error("Wallet no configurada"),{status:503});const o=await getWallet(e,t),s=o.balanceCents,i=Math.round(n)-s;if(!i)return{wallet:o,transaction:null,duplicate:!1,beforeCents:s,deltaCents:0};return{...await walletMoveUnlocked(e,t,i,a,r,null),beforeCents:s,deltaCents:i}}finally{s(),walletLocks.get(t)===c&&walletLocks.delete(t)}}function rechargeCode(e){const t="ABCDEFGHJKLMNPQRSTUVWXYZ23456789",n=new Uint8Array(6);return crypto.getRandomValues(n),`KRAVE-${Math.round(Number(e)||0)}-${[...n].map(e=>t[e%32]).join("")}`}async function getRecharge(e,t){return e.KRAVE_SMM?await e.KRAVE_SMM.get("recharge:"+t,"json").catch(()=>null):null}async function saveRecharge(e,t){await e.KRAVE_SMM.put("recharge:"+t.code,JSON.stringify(t),{expirationTtl:15552e3});const n=await e.KRAVE_SMM.get("recharge-index","json").catch(()=>[])||[];return n.includes(t.code)||(n.unshift(t.code),await e.KRAVE_SMM.put("recharge-index",JSON.stringify(n.slice(0,300)))),t}function correspondingCoins(e){return"approved"===e.status&&null!=e.coinsCredited?2===e.coinScaleVersion?Number(e.coinsCredited):mxnToCoins(e.approvedMXN||e.coinsCredited):mxnToCoins(e.amountMXN||coinsToMXN(e.coins||0))}function publicRecharge(e,t=!1){const{receipt:n,...a}=e,r={...a,hasReceipt:!!n,...t&&n?{receipt:n}:{}};return r.coins=correspondingCoins(e),r.coinsToCredit=correspondingCoins(e),r.needsDecision=["pending","receipt_uploaded"].includes(e.status),null!=e.coinsCredited&&(r.coinsCredited=2===e.coinScaleVersion?e.coinsCredited:mxnToCoins(e.approvedMXN||e.coinsCredited)),r.coinsPerMXN=10,t||(delete r.amountMXN,delete r.approvedMXN,delete r.fraud),r}async function listRecharges(e,t=null){const n=await e.KRAVE_SMM.get("recharge-index","json").catch(()=>[])||[],a=[];for(const r of n.slice(0,200)){const n=await getRecharge(e,r);!n||t&&n.username!==t||a.push(n)}return a}function rechargeExpired(e,t=Date.now()){const n=Date.parse(e.expiresAt||"");if(Number.isFinite(n))return n<=t;const a=Date.parse(e.createdAt||"");return Number.isFinite(a)&&t-a>864e5}async function receiptHash(e){try{const t=String(e||"").split(",")[1]||"";if(!t)return"";const n=atob(t),a=new Uint8Array(n.length);for(let e=0;e<n.length;e++)a[e]=n.charCodeAt(e);const r=await crypto.subtle.digest("SHA-256",a);return[...new Uint8Array(r)].map(e=>e.toString(16).padStart(2,"0")).join("")}catch{return""}}async function fraudCheckRecharge(e,t){const n=t.receipt?.hash||(t.receipt?.dataUrl?await receiptHash(t.receipt.dataUrl):"");t.receipt&&n&&!t.receipt.hash&&(t.receipt.hash=n);const a=await listRecharges(e).catch(()=>[]),r=n?a.filter(e=>e.code!==t.code&&e.receipt&&e.receipt.hash===n):[];if(n&&t.receipt?.dataUrl)for(const e of a)e.code===t.code||!e.receipt?.dataUrl||e.receipt.hash||e.receipt.dataUrl!==t.receipt.dataUrl||r.includes(e)||r.push(e);const o=[];let s="ok";r.some(e=>"approved"===e.status)?(s="critical",o.push("Este comprobante ya fue aprobado en otra recarga")):r.length&&(s="high",o.push("Este comprobante ya se usó en otra recarga"));const i=Date.now()-864e5,c=a.filter(e=>e.username===t.username&&e.receipt&&Date.parse(e.receipt.uploadedAt||e.createdAt||0)>=i).length;return c>=3&&("ok"===s&&(s="medium"),o.push(c+" comprobantes de esta cuenta en 24 h")),t.receipt?.uploadedAt&&t.expiresAt&&Date.parse(t.receipt.uploadedAt)>Date.parse(t.expiresAt)&&("ok"===s&&(s="medium"),o.push("Comprobante subido después de vencer el código")),{level:s,reasons:o,duplicates:r.slice(0,5).map(e=>({code:e.code,username:e.username,status:e.status,coins:correspondingCoins(e)})),recentReceipts24h:c,checkedAt:(new Date).toISOString()}}async function intelligenceAudit(e){const[t,n]=await Promise.all([catalog(e).catch(()=>[]),listRecharges(e).catch(()=>[])]),a=t.filter(e=>e._effEnabled&&e._effPrice>0),r=a.filter(e=>e._effPrice+1e-9<(e._minSafePrice||0)),o=a.map(e=>e._marginRatio||0).filter(e=>e>0).sort((e,t)=>e-t),s=[];for(const t of n.filter(e=>e.receipt&&["receipt_uploaded","pending"].includes(e.status)).slice(0,30)){const n=t.fraud?.level&&"ok"!==t.fraud.level?t.fraud:await fraudCheckRecharge(e,t);"ok"!==n.level&&s.push({code:t.code,username:t.username,coins:correspondingCoins(t),level:n.level,reasons:n.reasons,duplicates:n.duplicates})}return{ok:!0,checkedAt:(new Date).toISOString(),price:{rule:"margen mínimo 73.248% en todo",services:t.length,priced:a.length,belowFloor:r.length,belowFloorIds:r.slice(0,10).map(e=>e.id),minMarginRatio:o[0]||null,medianMarginRatio:o.length?o[Math.floor(o.length/2)]:null},fraud:{rule:"huella SHA-256 de comprobante, duplicados bloquean aprobación sin override",pendingWithReceipt:n.filter(e=>"receipt_uploaded"===e.status).length,flagged:s}}}async function cleanupRecharges(e,t,n){const a=Date.now();for(const r of t){if("pending"!==r.status||r.receipt)continue;const t=methodConfigured(n,r.method||"bank")?rechargeExpired(r,a)?"expired":"":"method_unavailable";t&&(r.status="cancelled",r.cancelledAt=new Date(a).toISOString(),r.cancelReason=t,await saveRecharge(e,r))}return t}function visibleClientRecharges(e,t){return e.filter(e=>"receipt_uploaded"===e.status||"pending"===e.status&&methodConfigured(t,e.method||"bank")&&!rechargeExpired(e)).sort((e,t)=>Date.parse(t.createdAt||0)-Date.parse(e.createdAt||0)).slice(0,1)}async function refundOrderCoins(e,t,n,a,r){if(!(n=Math.min(Math.round(n),Math.max(0,coinCents(t.coinsCharged||0)-coinCents(t.coinsRefunded||0))))||!t.username||"Admin"===t.username)return t;const o=await walletMove(e,t.username,n,"refund",a,r);return t.coinsRefunded=centsCoins(coinCents(t.coinsRefunded||0)+n),t.walletBalanceAfter=centsCoins(o.wallet.balanceCents),coinCents(t.coinsRefunded)>=coinCents(t.coinsCharged||0)?t.paymentStatus="refunded":t.paymentStatus="partial_refund",t}async function retryPendingRefunds(e,t){for(const n of t||[]){if(n.providerOrder||!n.username||"Admin"===n.username||!n.coinsCharged)continue;const t=Math.max(0,coinCents(n.coinsCharged)-coinCents(n.coinsRefunded||0));if(t>0&&["send_failed","refund_pending"].includes(n.status))try{await refundOrderCoins(e,n,t,"Reembolso automático: KraveAI no aceptó el pedido","refund:"+n.id),n.status="send_failed",await saveOrder(e,n)}catch{}}return t}const b64uBytes=e=>btoa(String.fromCharCode(...new Uint8Array(e))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),bytesB64u=e=>Uint8Array.from(atob(String(e).replace(/-/g,"+").replace(/_/g,"/")),e=>e.charCodeAt(0)),normUsername=e=>String(e||"").trim().toLowerCase().replace(/^@/,"");async function hashPassword(e,t,n=1e5){const a=await crypto.subtle.importKey("raw",(new TextEncoder).encode(String(e)),"PBKDF2",!1,["deriveBits"]),r=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:bytesB64u(t),iterations:n},a,256);return b64uBytes(r)}async function makePassword(e){const t=b64uBytes(crypto.getRandomValues(new Uint8Array(16)));return{salt:t,iterations:1e5,hash:await hashPassword(e,t,1e5)}}function publicUser(e){return e?{username:e.username,name:e.name||e.username,active:!1!==e.active,createdAt:e.createdAt,lastLoginAt:e.lastLoginAt||null}:null}async function getUser(e,t){return e.KRAVE_SMM?await e.KRAVE_SMM.get("user:"+t,"json").catch(()=>null):null}async function saveUser(e,t){await e.KRAVE_SMM.put("user:"+t.username,JSON.stringify(t));const n=await e.KRAVE_SMM.get("users-index","json").catch(()=>[])||[];n.includes(t.username)||(n.push(t.username),await e.KRAVE_SMM.put("users-index",JSON.stringify(n.slice(0,500))))}async function sessionHash(e){return b64uBytes(await crypto.subtle.digest("SHA-256",(new TextEncoder).encode(String(e||""))))}async function createUserSession(e,t){const n=b64uBytes(crypto.getRandomValues(new Uint8Array(32))),a=new Date(Date.now()+2592e6).toISOString();return await e.KRAVE_SMM.put("session:"+await sessionHash(n),JSON.stringify({username:t.username,expiresAt:a}),{expirationTtl:2592e3}),{token:n,expiresAt:a}}async function sessionUser(e,t){const n=String(t.headers.get("x-krave-user")||"").trim();if(!n||!e.KRAVE_SMM)return null;const a=await e.KRAVE_SMM.get("session:"+await sessionHash(n),"json").catch(()=>null);if(!a||Date.parse(a.expiresAt)<Date.now())return null;const r=await getUser(e,a.username);return r&&!1!==r.active?r:null}function decodeHtmlText(e){return String(e||"").replace(/\\u([0-9a-f]{4})/gi,(e,t)=>String.fromCharCode(parseInt(t,16))).replace(/\\"/g,'"').replace(/\\\//g,"/").replace(/&quot;/g,'"').replace(/&#0?39;|&apos;/g,"'").replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/\s+/g," ").trim()}function visibleMatch(e,t){const n=new RegExp(e.source,"gi");let a;for(;a=n.exec(t);){const e=t.slice(Math.max(0,a.index-34),a.index).toLowerCase().replace(/sin duda|no s[oó]lo/g,"");if(!/(?:^|[\s;:,(])(sin|no|nunca|ningun[ao]?|without|not|never)\s+(?:lleva|trae|usa|tiene|hay|se ve|wearing|has)?\s*[^.;,]{0,18}$/.test(e))return a}return null}const COMMENT_DETAIL_RULES=[[/vestido rojo|\bred dress\b/i,"ese vestido rojo","vestido rojo"],[/vestido|\bdress\b/i,"ese vestido","vestido"],[/\boutfit\b|\blook\b/i,"ese outfit","outfit"],[/ducha|\bshower\b/i,"esa vibra fresca de la ducha","en la ducha"],[/playa|\bbeach\b|bikini|traje de baño/i,"esa vibra de playa","en la playa"],[/piscina|alberca|\bpool\b/i,"esa vibra de alberca","en la alberca"],[/cumpleaños|\bbirthday\b|pastel de cumple/i,"esa celebración","cumpleaños"],[/gimnasio|\bgym\b|\bworkout\b/i,"esa disciplina","en el gimnasio"],[/concierto|\bconcert\b|escenario|\bstage\b|cantando|\bsinging\b/i,"ese momento en el escenario","en el concierto"],[/\bperro\b|\bdog\b/i,"esa compañía tan tierna","con su perro"],[/\bgato\b|\bcat\b/i,"esa compañía tan tierna","con su gato"],[/\bcoche\b|carro|\bcar\b/i,"ese carro","con el carro"],[/espejo|\bmirror\b|\bselfie\b/i,"esa selfie","selfie"],[/sonrisa|sonriendo|\bsmiling\b|\bsmile\b/i,"esa sonrisa","sonriendo"],[/lentes de sol|\bsunglasses\b/i,"esos lentes de sol","con lentes de sol"],[/sombrero|gorra|\bhat\b|\bcap\b/i,"ese sombrero","con sombrero"],[/maquillaje|\bmakeup\b|labial|\blipstick\b/i,"ese maquillaje","maquillaje"],[/cabello|\bpelo\b|\bhair\b/i,"ese cabello","cabello"],[/\bbarba\b|bigote|\bbeard\b/i,"esa barba","barba"],[/\bmar\b|\bocean\b|\bsea\b/i,"ese fondo con el mar","junto al mar"],[/montaña|\bmountain\b/i,"ese paisaje","en la montaña"],[/ciudad|\bcity\b/i,"ese fondo de la ciudad","en la ciudad"],[/\bcalle\b|\bstreet\b/i,"ese fondo de la calle","en la calle"],[/\bnoche\b|\bnight\b|\bluces\b|\blights\b/i,"esas luces de fondo","de noche"],[/flores|\bflowers\b/i,"ese detalle de flores","con flores"],[/guitarra|\bguitar\b/i,"esa vibra musical","música"],[/en familia|\bfamily\b/i,"ese momento en familia","en familia"],[/con amigas|con amigos|\bfriends\b/i,"ese momento con amigas","con amigas"],[/platead|\bsilver\b|dorad|\bgolden\b|lentejuela|\bsequin\b/i,"ese brillo del look","look brillante"],[/\bgala\b|alfombra roja|\bred carpet\b|elegante|\belegant\b/i,"esa elegancia de gala","de gala"],[/árbol|arbol|\btree\b|bosque|\bforest\b/i,"ese fondo natural","fondo natural"],[/vestido largo|\bgown\b|\blong dress\b/i,"ese vestido largo","vestido largo"],[/hombros descubiertos|off[- ]shoulder|\bstrapless\b/i,"ese escote del vestido","hombros descubiertos"]];function commentDetailsFrom(e,t=""){const n=String(e||"")+" "+String(t||""),a=[],r=[],o=[[/negr[oa]|\bblack\b/i,"negro"],[/blanc[oa]|\bwhite\b/i,"blanco"],[/roj[oa]|\bred\b/i,"rojo"],[/rosa|rosad[oa]|\bpink\b/i,"rosa"],[/verde olivo|\bolive\b/i,"verde olivo"],[/verde|\bgreen\b/i,"verde"],[/beige|crema|\bcream\b/i,"beige"],[/azul|\bblue\b/i,"azul"],[/morad[oa]|p[uú]rpura|\bpurple\b/i,"morado"],[/lila|\blilac\b/i,"lila"],[/amarill[oa]|\byellow\b/i,"amarillo"],[/dorad[oa]|\bgold\b/i,"dorado"],[/platead[oa]|\bsilver\b/i,"plateado"],[/marr[oó]n|\bbrown\b/i,"café"],[/gris|\bgray\b|\bgrey\b/i,"gris"],[/naranja|\borange\b/i,"naranja"],[/turquesa|\bteal\b/i,"turquesa"]],s=(e,t)=>{let n=null,a=1e9;for(const[r,s]of o){const o=visibleMatch(r,e);if(!o)continue;const i=Math.abs(o.index-t);i<a&&(a=i,n=s)}return n},i=[[/vestido|\bdress\b/i,"vestido"],[/conjunto|\boutfit\b|\blook\b/i,"outfit"],[/blusa|\bblouse\b/i,"blusa"],[/\btop\b/i,"top"],[/falda|\bskirt\b/i,"falda"],[/pantal[oó]n|\bpants\b|\bjeans\b/i,"pantalón"],[/\bshorts?\b/i,"short"],[/bikini|traje de ba[ñn]o|\bswimsuit\b/i,"traje de baño"],[/camiseta|playera|camisa|\bshirt\b|\bt-shirt\b/i,"camisa"],[/chaqueta|\bjacket\b/i,"chaqueta"],[/sudadera|\bhoodie\b/i,"sudadera"],[/tacones|\bheels\b/i,"tacones"],[/sandalias|\bsandals\b/i,"sandalias"],[/zapatos|\bshoes\b|\bsneakers\b/i,"zapatos"],[/\bmedias\b|\btights\b|\bleggings\b/i,"medias"],[/\btraje\b|\bsuit\b/i,"traje"]],c=n.toLowerCase(),l=new Set(["blusa","falda","camisa","chaqueta","sudadera"]);for(const[e,t]of i){const n=visibleMatch(e,c);if(!n)continue;const o=Math.max(0,n.index-30),i=s(c.slice(o,n.index+45),n.index-o),d=l.has(t),u=i?d?i.replace(/o$/,"a"):i:"",m=/s$/.test(t)?`ese detalle de ${t}${i?" "+i+"s":""}`:i?`${d?"esa":"ese"} ${t} ${u}`:`${d?"esa":"ese"} ${t}`;if(a.includes(m)||(a.push(m),r.push(i?`${t} ${u}`:t)),a.length>=3)break}const d=c.match(/fondo[^.;]{0,60}|background[^.;]{0,60}/);if(d&&!/fondo\s*:\s*(no se ve|ninguno)/.test(d[0])){const e=o.find(([e])=>visibleMatch(e,d[0]));e&&(a.push(`ese fondo ${e[1]}`),r.push(`fondo ${e[1]}`))}const u=[[/agachad|\bcrouch/i,"esa pose agachada","pose agachada"],[/sentad|\bsitting\b/i,"esa pose sentada","pose sentada"],[/de pie|\bstanding\b/i,"esa pose de pie","pose de pie"],[/acostad|\blying\b/i,"esa pose acostada","pose acostada"],[/primer plano|close[- ]up/i,"ese primer plano","primer plano"],[/mirando a la c[aá]mara|looking at (the )?camera/i,"esa mirada a la cámara","mirada a cámara"],[/de espaldas|back to/i,"esa pose de espaldas","de espaldas"],[/de perfil|\bprofile\b/i,"esa pose de perfil","de perfil"],[/\bselfie\b/i,"esa selfie","selfie"],[/al rev[eé]s|upside down/i,"esa foto al revés","foto al revés"]];for(const[e,t,o]of u)visibleMatch(e,n)&&!a.includes(t)&&(a.push(t),r.push(o));const m=[[/flores rosas|\bpink flowers\b/i,"ese detalle de flores rosas","flores rosas"],[/flores|\bflowers\b/i,"ese detalle de flores","flores"],[/tel[eé]fono|celular|\bphone\b/i,"ese celular en la foto","celular"],[/espejo|\bmirror\b/i,"ese espejo","espejo"],[/\bsilla\b|\bchair\b/i,"esa silla","silla"],[/bolso|bolsa|\bbag\b/i,"ese bolso","bolso"],[/gafas|lentes|\bsunglasses\b|\bglasses\b/i,"ese detalle de lentes","lentes"],[/sombrero|gorra|\bhat\b|\bcap\b/i,"ese sombrero","sombrero"],[/\blibro\b|\bbook\b/i,"ese libro","libro"],[/caf[eé](?![a-záéíóúñ])|\bcoffee\b/i,"ese café","café"],[/\bcollar\b|\bnecklace\b/i,"ese collar","collar"],[/aretes|\bearrings\b/i,"ese detalle de aretes","aretes"]];for(const[e,t,o]of m)visibleMatch(e,n)&&!a.includes(t)&&(a.push(t),r.push(o));for(const[e,t,o]of COMMENT_DETAIL_RULES)visibleMatch(e,n)&&(a.includes(t)||a.push(t),r.includes(o)||r.push(o));const p=String(t||"").trim();p&&!a.some(e=>e.toLowerCase().includes(p.toLowerCase()))&&a.unshift(p.length<42?"eso de "+p:p);let g="";const f=c.match(/persona\s*:\s*(hombre|mujer|grupo|no se distingue)/);if(f&&(g="hombre"===f[1]?"hombre":"mujer"===f[1]?"mujer":""),!g){const e=!!visibleMatch(/\b(hombre|chico|masculino|barba|bigote)\b/i,c),t=!!visibleMatch(/\b(mujer|chica|femenina)\b|vestido|falda|tacones|bikini|maquillaje/i,c);e&&!t?g="hombre":t&&!e&&(g="mujer")}return{details:a.filter(e=>!a.some(t=>t!==e&&t.includes(e.replace(/^(ese|esa) /,"")))).slice(0,8),labels:[...new Set(r)].slice(0,6),gender:g}}async function fetchTextTimeout(e,t=9e3){const n=new AbortController,a=setTimeout(()=>n.abort(),t);try{const t=await fetch(e,{signal:n.signal,redirect:"follow",headers:{"user-agent":"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",accept:"text/html,application/json","accept-language":"es-MX,es;q=0.9,en;q=0.5"}});return{status:t.status,text:(await t.text()).slice(0,12e5)}}catch(e){return{status:0,text:""}}finally{clearTimeout(a)}}function igField(e,t){const n=[new RegExp('"'+t+'"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"'),new RegExp('\\\\"'+t+'\\\\"\\s*:\\s*\\\\"((?:\\\\\\\\.|[^\\\\"])*)\\\\"')];for(const t of n){const n=e.match(t);if(n&&n[1]&&"null"!==n[1]){let e=n[1];try{e=JSON.parse('"'+e.replace(/\\\\"/g,'\\"')+'"')}catch(e){}if(e=decodeHtmlText(String(e).replace(/\\u0026/g,"&").replace(/\\\//g,"/")),e)return e}}return""}async function visionDescribe(e,t){if(!(e&&e.AI&&t&&t.length))return"";const n="Describe en español, en una sola línea, SOLO lo que se ve claramente en la imagen. Regla dura: si algo no se ve claramente, escribe no se ve; nunca supongas ni completes. No menciones sombrero, gorra, lentes ni ningún accesorio u objeto si no se ve claramente en la foto. PRIMERO identifica a la persona principal: mira cara, cabello, barba/bigote, maquillaje, cuerpo y ropa, y di si es hombre o mujer; si hay varias personas di grupo; si de verdad no se distingue di no se distingue. Formato exacto: persona: hombre|mujer|grupo|no se distingue; ropa: prenda y color exacto o no se ve; fondo: color o no se ve; pose: ... o no se ve; expresion: sonriendo|serio|no se ve; objetos: solo objetos claramente visibles o ninguno; ambiente: ... o no se ve.";try{let a="";for(let e=0;e<t.length;e+=32768)a+=String.fromCharCode(...t.subarray(e,e+32768));const r=await e.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{messages:[{role:"user",content:[{type:"text",text:n},{type:"image_url",image_url:{url:"data:image/jpeg;base64,"+btoa(a)}}]}],max_tokens:180}),o=decodeHtmlText(r?.response||r?.description||"");if(o)return o}catch(e){}for(const a of["@cf/meta/llama-3.2-11b-vision-instruct","@cf/llava-hf/llava-1.5-7b-hf","@cf/unum/uform-gen2-qwen-500m"])try{const r=await e.AI.run(a,{image:[...t],prompt:n,max_tokens:180}),o=decodeHtmlText(r?.response||r?.description||"");if(o)return o}catch(e){}return""}async function verifyVisibleObjects(e,t,n){const a=[["sombrero","un sombrero o gorra"],["lentes","unos lentes o gafas"],["bolso","un bolso o bolsa"],["espejo","un espejo"],["silla","una silla"],["libro","un libro"],["café","una taza o vaso de café"],["celular","un celular o teléfono"],["flores","flores"],["flores rosas","flores rosas"]].filter(([e])=>n.labels.includes(e)).slice(0,3);if(!(a.length&&e&&e.AI&&t&&t.length))return n;let r="";for(let e=0;e<t.length;e+=32768)r+=String.fromCharCode(...t.subarray(e,e+32768));const o="data:image/jpeg;base64,"+btoa(r),s=await Promise.all(a.map(async([t,n])=>{try{const a=await e.AI.run("@cf/meta/llama-3.2-11b-vision-instruct",{messages:[{role:"user",content:[{type:"text",text:`Mira la foto con cuidado. ¿Se ve claramente ${n} en la imagen? Responde solo sí o no. Si no estás seguro, responde no.`},{type:"image_url",image_url:{url:o}}]}],max_tokens:8}),r=decodeHtmlText(a?.response||a?.description||"").toLowerCase();return[t,/^\s*s[ií]\b/.test(r)]}catch(e){return[t,!1]}}));for(const[e,t]of s)t||(n.labels=n.labels.filter(t=>t!==e),n.details=n.details.filter(t=>!t.toLowerCase().includes(e)));return n}async function analyzeIgLink(e,t){let n="",a="",r="",o="",s="",i="",c="";const l=String(t||"").trim(),d={read:!1,name:n,username:a,context:r,details:[],caption:o,image:s,alt:i,location:c,detected:"",source:"",reason:"link",gender:""};if(!l)return d;let u;try{u=new URL(l.startsWith("@")?"https://www.instagram.com/"+l.slice(1)+"/":/^https?:\/\//i.test(l)?l:"https://"+l)}catch{return d}if(!/(^|\.)instagram\.com$/i.test(u.hostname))return d;const m=await resolveIgExactLink(u.toString());m&&(u=new URL(m));const p=u.origin+u.pathname.replace(/\/?$/,"/"),g=[p];/\/(p|reel|tv)\//.test(u.pathname)&&(g.push(p+"embed/captioned/"),g.push("https://www.instagram.com/api/v1/oembed/?url="+encodeURIComponent(p)));const f=(await Promise.all(g.map(e=>fetchTextTimeout(e)))).map(e=>e.text).join("\n"),h=e=>{const t=f.match(new RegExp("<meta[^>]+(?:property|name)=[\"']"+e+"[\"'][^>]+content=[\"']([^\"']+)","i"))||f.match(new RegExp("<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+(?:property|name)=[\"']"+e+"[\"']","i"));return decodeHtmlText(t?.[1]||"")},w=h("og:title"),b=h("og:description");s=h("og:image")||h("twitter:image")||igField(f,"display_url")||igField(f,"thumbnail_src")||igField(f,"thumbnail_url"),i=igField(f,"accessibility_caption")||h("og:image:alt");const S=igField(f,"full_name")||igField(f,"author_name");if(a=igField(f,"username")||(w.match(/\(@([\w.]+)\)/)||[])[1]||(b.match(/@([\w.]+)/)||[])[1]||"",c=igField(f,"location_name"),o=(igField(f,"text")&&igField(f,"text").length>10?igField(f,"text"):"")||b.replace(/^[\d.,]+\s*(likes?|me gusta)[^:]*:\s*/i,"").replace(/^.*?on Instagram:\s*/i,"").replace(/^.*?en Instagram:\s*/i,"").replace(/^["“]|["”]$/g,"").trim(),n=(S||(w.match(/^([^(@]+?)\s*\(@/)||[])[1]||"").trim().split(/\s+/)[0].replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g,"$1 $2").split(/\s+/)[0]||"",!n&&a){const e=a.replace(/[._]+/g," ").replace(/\d+/g,"").trim().split(/\s+/)[0];e&&e.length>2&&(n=e[0].toUpperCase()+e.slice(1))}let v=commentDetailsFrom(i||""),y=v.gender||"";r=v.labels.join(" · ");let A=i?"descripción de la imagen de Instagram":o?"texto de la publicación":s?"foto de la publicación":"";if(e&&e.AI&&s)try{const t=new AbortController,n=setTimeout(()=>t.abort(),9e3),a=await fetch(s,{signal:t.signal,headers:{"user-agent":"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",accept:"image/avif,image/webp,image/jpeg,image/png,*/*",referer:"https://www.instagram.com/"}});clearTimeout(n);const o=new Uint8Array(await a.arrayBuffer()),c=o.length&&o.length<4e6?await visionDescribe(e,o):"";if(c){let t=commentDetailsFrom(c);t=await verifyVisibleObjects(e,o,t),t.gender&&(y=t.gender),v=t,r=t.labels.join(" · "),i=c,A="visión de la imagen"}}catch(e){}if(v.details.includes("ese vestido rojo")){v.details=v.details.filter(e=>"ese vestido"!==e);const e=v.labels.indexOf("vestido");e>-1&&v.labels.splice(e,1),r=v.labels.join(" · ")}const k=!!(s||o||i||n);return{read:k,name:n,username:a,context:r,details:v.details.slice(0,8),caption:o.slice(0,280),image:s,alt:i.slice(0,280),location:c,detected:[n,"hombre"===y?"👨 hombre":"mujer"===y?"👩 mujer":"",r].filter(Boolean).join(" · "),gender:y,source:A,reason:k?"":"instagram_bloqueo",ai:!(!e||!e.AI),resolvedLink:m||"",shortcode:igShortcode(m||p)}}async function analyzeUploadedPhoto(e,t){const n=String(t||"").match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);if(!n||n[2].length>24e5)return{read:!1,reason:"foto_invalida",details:[],context:"",detected:"",source:"",ai:!(!e||!e.AI)};if(!e||!e.AI)return{read:!1,reason:"sin_vision",details:[],context:"",detected:"",source:"",ai:!1};const a=atob(n[2]),r=new Uint8Array(a.length);for(let e=0;e<a.length;e++)r[e]=a.charCodeAt(e);const o=await visionDescribe(e,r);if(!o)return{read:!1,reason:"vision_fallo",details:[],context:"",detected:"",source:"",ai:!0};let s=commentDetailsFrom(o);return s=await verifyVisibleObjects(e,r,s),{read:!0,name:"",username:"",context:s.labels.join(" · "),details:s.details.slice(0,8),caption:"",image:"",alt:o.slice(0,280),location:"",gender:s.gender||"",detected:["hombre"===s.gender?"👨 hombre":"mujer"===s.gender?"👩 mujer":"",s.labels.join(" · ")].filter(Boolean).join(" · "),source:"visión de la foto subida",reason:"",ai:!0}}const commentCoreKey=e=>{const t=String(e||"").trim().toLowerCase();return t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,"").replace(/[^a-z0-9ñ ]/g," ").replace(/\s+/g," ").trim()||t.replace(/\s+/g," ")};function naturalComments(e,t,n,a=[],r=1,o="",s=""){const i=String(o||"").trim().replace(/^@/,"").toLowerCase(),c=/^[a-z0-9._]{2,30}$/.test(i)?"@"+i:"",l="hombre"===s?"m":"mujer"===s?"f":"n";let d=String(e||"").trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,"");d&&(d===i||/\d/.test(String(e||"")))&&(d="");const u=d&&d.length>2&&"n"!==l?d.replace(/[ao]$/,"")+("m"===l?"ito":"ita"):"";let m=[...new Set((a||[]).map(e=>String(e||"").trim().toLowerCase()).filter(e=>e&&e.length<60))].slice(0,8);const p=String(t||"").trim().toLowerCase();!m.length&&p&&p.length<60&&!p.includes("·")&&(m=[p]);const g=m.join(" "),f=/sonrisa|sonriendo/.test(g),h=/cabello|\bpelo\b/.test(g),w=/maquillaje/.test(g),b=/barba|bigote/.test(g),S=/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|camisa|chaqueta|sudadera|traje|\blook\b/.test(g),v=/gala|elegante|traje|vestido largo/.test(g),y=new Set(([]||[]).map(commentCoreKey)),A={fan:[],short:[],detail:[],emoji:[],extra:[]},k=(e,t)=>{const n=(e=>{if("f"===l)return e;let t=" "+e+" ";if("m"===l){const e=[["mi reina hermosa","mi rey"],["hermosa de mi corazon","de mi corazon"],["pelo y maquillaje de diez","ese pelo de diez"],["q bonito maquillaje","q bien te ves"],["obsesionada con","obsesionado con"]];for(const[n,a]of e)t=t.split(n).join(a);const n={favorita:"favorito",bonita:"guapo",linda:"guapo",hermosa:"guapisimo",guapa:"guapo",preciosa:"guapo",divina:"crack",bella:"guapo",lindisima:"guapisimo",guapisima:"guapisimo",hermosaa:"guapoo",bonitaa:"guapoo",reina:"rey",diosa:"crack",unica:"unico",obsesionada:"obsesionado"};t=t.replace(/[a-záéíóúñ]+/g,e=>n[e]||e)}else{const e=[["eres mi favorita","eres lo mejor"],["mi favorita por siempre","siempre lo mejor"],["mi reina hermosa","q nivel el tuyo"],["hermosa de mi corazon","de mi corazon"],["pelo y maquillaje de diez","ese pelo de diez"],["q bonito maquillaje","q bien te ves"],["obsesionada con","me encanta"],["eres unica","eres sin igual"]];for(const[n,a]of e)t=t.split(n).join(a);const n={favorita:"lo mejor",bonita:"increible",linda:"increible",hermosa:"increible",guapa:"increible",preciosa:"increible",divina:"increible",bella:"increible",lindisima:"increible",guapisima:"increible",hermosaa:"increiblee",bonitaa:"increiblee",reina:"q nivel",diosa:"q nivel",unica:"sin igual",obsesionada:"me encanta"};t=t.replace(/[a-záéíóúñ]+/g,e=>n[e]||e)}return t.replace(/\s+/g," ").trim()})(t),a=commentCoreKey(n);a&&!y.has(a)&&(y.add(a),A[e].push(n))};["te amo mucho","te amo","te quiero mucho","te adoro","eres mi favorita","mi favorita por siempre","gracias por existir","dios te bendiga","te debo tanto","siempre tan bonita","tan bonita como siempre","siempre hermosa","q linda eres","mi reina hermosa","hermosa de mi corazon","eres un sol","eres lo mejor","todo que ver contigo","gracias por tanto","q dios te cuide siempre","bendiciones para ti","te admiro mucho","eres mi ejemplo","gracias por esta foto","gracias por compartir esto","siempre me encantan tus fotos","esta foto me hizo el dia","q bonita energia tienes","sigue brillando","eres unica","te mereces todo lo bonito","q sigan las bendiciones","siempre apoyandote","aqui estoy siempre","tu fan numero uno","desde siempre tu fan","me inspiras mucho","q bonito verte asi"].forEach(e=>k("fan",e));const M=[u,d,c].filter(Boolean);for(const e of M)[`te amo ${e}`,`hola ${e}`,`tan bonita ${e}`,`${e} eres mi favorita`,`${e} siempre tan bonita`,`gracias ${e}`,`dios te bendiga ${e}`,`${e} te debo tanto`,`q linda ${e}`,`${e} hermosa como siempre`,`mi ${e} hermosa`,`${e} de mi corazon`,`te quiero ${e}`,`${e} tu siempre tan bonita`,`bendiciones ${e}`,`${e} eres un sol`].forEach(e=>k("fan",e));c&&[`${c} q bonitaaa`,`${c} te amo`,`ame esta foto ${c}`,`${c} siempre hermosa`,`q linda ${c}`,`${c} eres mi favorita`,`gracias por existir ${c}`,`${c} q hermosa`,`${c} ame tu foto`,`q guapa ${c}`,`${c} mi favorita`,`te quiero ${c}`,`${c} bendiciones`,`hola ${c} q bonita`,`ame ${c}`].forEach(e=>k("fan",e));const _=["bonita","linda","hermosa","guapa","preciosa","radiante","divina","bella","lindisima","guapisima","hermosaa","bonitaa"],C=[e=>`q ${e}`,e=>`q ${e} te ves`,e=>`te ves muy ${e}`,e=>`saliste ${e}`,e=>`siempre ${e}`,e=>`tan ${e} siempre`,e=>`${e} como siempre`,e=>`q ${e} estas`,e=>`super ${e}`,e=>`muy ${e}`,e=>`${e} siempre`,e=>`q ${e} saliste`];for(const e of _)for(const t of C)k("short",t(e));["ame esta foto","me encanto esta foto","esta foto me encanto","esa foto 10 de 10","te ves super bien","q hermosa foto","amoo","ameee","wow q guapa","amamos","reina","diosa","uff q guapa","ok pero q guapa","no inventes q linda","nooo q bonita","q nivel","hermosa","preciosa","q bonita foto","me encanta esta foto","q buena foto","foto perfecta","q bonito momento","se te ve feliz","ame","amando esta foto","q linda te ves hoy","hoy te ves hermosa","siempre tan guapa","q guapa por dios","wow","woow q linda","q preciosa","bellisima","divina siempre","q porte","todo de diez","ese glow","como le haces para verte asi"].forEach(e=>k("short",e)),"m"===l&&["q guapo","guapo como siempre","rey","crack","idolo","q nivel rey","ese flow","q buen flow","papi chulo","q estilo tienes","q porte tienes","q facha","facha de diez","brutal esa foto","q duro","duroo","maquina","q maquina eres","grande rey","eres grande","mi favorito siempre","q guapo saliste hoy","saliste de diez","foto de diez rey"].forEach(e=>k("short",e)),"n"===l&&["q bien sales","sales de diez","esa energia","q buena energia","me encanta esta foto","foto perfecta","q momento","ese momento todooo","q vibra","buena vibra siempre","q nivel","esa foto esta brutal","esa foto esta brutal","brutal","q bien te ves","saliste de diez","foto de diez","ese flow","q estilo","q porte","todo de diez","ame esta foto","q buena foto"].forEach(e=>k("short",e)),"n"===l&&["q foto tan buena","esta foto es otro nivel","otro nivel esta foto","q buena vibra","esa vibra siempre","me encanta verte asi","verte asi me alegra","q momento tan bonito","momento perfecto","q bonito momento","esta foto me hizo el dia","me hizo el dia esta foto","q energia tan bonita","energia de diez","siempre con buena energia","q bien sales siempre","sales increible","increible como siempre","q estilo tan bueno","estilo de diez","q porte tan bueno","porte de diez","q clase","clase de diez","q presencia","presencia de diez","esa presencia siempre","q carisma","carisma de diez","siempre con carisma","q buena foto en serio","foto de otro nivel","nivel de diez","de diez siempre","todo de diez siempre","q bien todo","todo perfecto aqui","perfecto este momento"].forEach(e=>k("short",e)),f&&["esa sonrisaaa","q linda sonrisa","esa sonrisa","tu sonrisa","q bonita sonrisa tienes","tu sonrisa me alegra el dia","se te ve feliz","q feliz te ves"].forEach(e=>k("short",e)),h&&["q bonito pelo","ame tu pelo","ese pelo de diez"].forEach(e=>k("short",e)),w&&["q bonito maquillaje","pelo y maquillaje de diez"].forEach(e=>k("short",e)),b&&"m"===l&&["la barba te queda de diez","esa barba todooo"].forEach(e=>k("short",e)),S&&["ese outfit esta brutal","q bonito te queda todo","todo te queda bien","pasame el tip","necesito ese tip"].forEach(e=>k("short",e)),v&&["elegante como siempre","q elegante","elegancia total","q elegancia"].forEach(e=>k("short",e));for(const e of m)[`ame ${e}`,`me encanta ${e}`,`me encanto ${e}`,`q bonito ${e}`,`${e} todooo`,`${e} te queda hermoso`,`${e} te queda super bien`,`${e} 10 de 10`,`q bien se te ve ${e}`,`obsesionada con ${e}`,`ame ${e} en serio`,`${e} todo que ver`,`q bonito se ve ${e}`,`con ${e} te ves hermosa`,`${e} en esta foto todooo`,`ame como se ve ${e}`,`${e} de diez`,`q bien luce ${e}`,`${e} y tu, combinacion perfecta`,`en serio ame ${e}`].forEach(e=>k("detail",e));for(const e of m)/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|look/.test(e)&&k("detail",`de donde es ${e}?`);m.length||["ame esta foto en serio","q bonita foto en serio"].forEach(e=>k("detail",e)),["❤️❤️❤️","😍😍","✨💕","🥹❤️","💖💖💖","😍😍😍","❤️","💕💕","🥰🥰","🔥🔥","✨✨✨","🫶🫶","💗💗💗","😍❤️"].forEach(e=>{const t=e;y.has(t)||(y.add(t),A.emoji.push(e))});const I=[...A.short];for(const e of I)for(const t of["en serio","de verdad","hoy","siempre","con todo","por siempre"])e.includes(t)||k("extra",e+" "+t);const O=[...A.fan];for(const e of O)for(const t of["siempre","con todo mi corazon","de verdad","hoy","con todo","por siempre"])e.includes(t)||k("extra",e+" "+t);const x=[...A.detail];for(const e of x)for(const t of["en serio","de verdad","hoy"])e.includes(t)||k("extra",e+" "+t);for(const e of _)for(const t of["muy","super","tan"])for(const n of["te ves","saliste","estas"])k("extra",`${n} ${t} ${e}`);let R=(Number(r)||1)>>>0||1;const N=()=>(R=1664525*R+1013904223>>>0,R/4294967296),E=e=>{for(let t=e.length-1;t>0;t--){const n=Math.floor(N()*(t+1));[e[t],e[n]]=[e[n],e[t]]}return e};Object.values(A).forEach(E);const j=m.length>=3?.32:2===m.length?.24:1===m.length?.15:.13,P={fan:.44-j/2,short:.36-j/2,detail:j,emoji:.07},D=[];for(const[e,t]of Object.entries(P))D.push(...A[e].slice(0,Math.round(n*t)));const T=E([...A.fan.slice(Math.round(n*P.fan)),...A.short.slice(Math.round(n*P.short)),...A.detail.slice(Math.round(n*P.detail)),...A.emoji.slice(Math.round(n*P.emoji))]);T.push(...A.extra);for(const e of T){if(D.length>=n)break;D.push(e)}E(D);const K=["😍","✨","❤️","🥹","💖","💕","🫶","🥰","🔥"],q=e=>{if(/^[\p{Extended_Pictographic}\uFE0F\s]+$/u.test(e))return e;let t=e;N()<.5&&(t=t.replace(/ñ/g,"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\uE000/g,"ñ")),N()<.2&&(t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|guapo|guapisimo|amo|ame|wow|reina|rey|crack|sonrisa|favorita|favorito)\b/i,e=>e+e.slice(-1).repeat(2)));const n=N();if(t+=n<.08?"!!":n<.14?"...":n<.24?"!":"",N()<.42){const e=K[Math.floor(N()*K.length)];t=N()<.1?e+" "+t:t+" "+(N()<.12?e+e:e)}return t=N()<.82?t.charAt(0).toLowerCase()+t.slice(1):t.charAt(0).toUpperCase()+t.slice(1),i&&(t=t.replace(new RegExp("(^|\\s)"+i.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"(?=\\s|$)","g"),"$1"+c)),t.replace(/\s+/g," ").trim()},L=new Set,$=[],U=new Set(D),V=[...D,...T.filter(e=>!U.has(e))];for(const e of V){let t=q(e),a=0;const r=e=>commentCoreKey(e)||e;for(;L.has(r(t))&&a++<8;)t=q(e);if(!L.has(r(t))&&(L.add(r(t)),$.push(t),$.length>=n))break}return $}const OWN_IG_DAILY_DEFAULT=8,OWN_IG_COOLDOWN_MIN_DEFAULT=18,OWN_IG_SERVICE_ID=-1001,OWN_IG_PRICE_COINS=500,OWN_IG_MAX_COMMENTS=200,MUSE_IG_PROCESSOR_HASH="b8821f16816e9845091415936f823f5efe81b3d885fe185144838c03a9e03368",igSleep=e=>new Promise(t=>setTimeout(t,e)),igRandMs=(e,t)=>Math.round(e+Math.random()*(t-e));function igMexicoParts(e=Date.now()){try{const t=new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(e)),n={};for(const e of t)n[e.type]=e.value;return{date:n.year+"-"+n.month+"-"+n.day,hour:Number(n.hour)%24,minute:Number(n.minute)}}catch{const t=new Date(e);return{date:t.toISOString().slice(0,10),hour:t.getUTCHours(),minute:t.getUTCMinutes()}}}function igQuietWaitMs(e=Date.now()){const{hour:t,minute:n}=igMexicoParts(e);if(t>=7&&t<23)return 0;return(420-(60*t+n)+1440)%1440*6e4+igRandMs(0,12e5)}function ownIgHumanNextAt(e,t,n=null){const a=Date.now();let r=a+(null==n?igRandMs(45e3,18e4):n);e.nextAllowedAt&&(r=Math.max(r,Date.parse(e.nextAllowedAt)||0));const o=t.filter(t=>t.accountId===e.id&&"done"===t.status),s=o.reduce((e,t)=>Math.max(e,Date.parse(t.completedAt||t.createdAt||0)||0),0);s&&(r=Math.max(r,s+72e4));const i=igMexicoParts(a).date;if(o.filter(e=>igMexicoParts(Date.parse(e.completedAt||e.createdAt||a)).date===i).length>=8){const{hour:e}=igMexicoParts(a);r=Math.max(r,a+36e5*((7-e+24)%24||24))}return r+=igQuietWaitMs(r),new Date(r).toISOString()}function ownIgReady(e){const t="muse"===e.mode,n=!!(e.museLastSeenAt&&Date.now()-Date.parse(e.museLastSeenAt)<936e5);return!(!1===e.active||!1===e.autoComment||!(t?n&&"activa"===e.museStatus:e.sessionEnc&&"verified"===e.sessionStatus))}function ownIgServiceBase(e,t){let n=Date.now()+igRandMs(45e3,18e4);e.nextAllowedAt&&(n=Math.max(n,Date.parse(e.nextAllowedAt)||0)),e.museBlockedUntil&&(n=Math.max(n,Date.parse(e.museBlockedUntil)||0));const a=t.filter(t=>t.accountId===e.id&&"done"===t.status).reduce((e,t)=>Math.max(e,Date.parse(t.completedAt||t.createdAt||0)||0),0);return a&&(n=Math.max(n,a+72e4)),n}function ownIgServiceNextAt(e,t,n,a){const r=Date.now(),o=igMexicoParts(r).date,s=t.filter(t=>t.accountId===e.id&&"done"===t.status&&igMexicoParts(Date.parse(t.completedAt||t.createdAt||r)).date===o).length+t.filter(t=>t.accountId===e.id&&["queued","posting"].includes(t.status)).length+n,i=Math.floor(s/8),c=s%8;let l=(a||ownIgServiceBase(e,t))+24*i*36e5+19*c*6e4;return l+=igQuietWaitMs(l),new Date(l).toISOString()}function ownIgMarkCommented(e,t){e.tasksDone=Number(e.tasksDone||0)+1,e.lastCommentAt=t,e.lastTaskAt=t,e.nextAllowedAt=new Date(Date.parse(t)+igRandMs(72e4,15e5)).toISOString()}async function museProcessorOk(e){const t=String(e.headers.get("x-krave-processor")||"").trim();if(!t)return!1;const n=await crypto.subtle.digest("SHA-256",(new TextEncoder).encode(t));return timingSafe([...new Uint8Array(n)].map(e=>e.toString(16).padStart(2,"0")).join(""),MUSE_IG_PROCESSOR_HASH)}let ownIgChain=Promise.resolve();function ownIgSerial(e){const t=ownIgChain.then(e,e);return ownIgChain=t.catch(()=>{}),t}const b64uDecode=e=>{for(e=String(e||"").replace(/-/g,"+").replace(/_/g,"/");e.length%4;)e+="=";return Uint8Array.from(atob(e),e=>e.charCodeAt(0))};async function ownIgKey(e){const t=await crypto.subtle.importKey("raw",(new TextEncoder).encode(String(e.KRAVE_ADMIN_TOKEN||"")),{name:"HKDF"},!1,["deriveKey"]);return crypto.subtle.deriveKey({name:"HKDF",hash:"SHA-256",salt:(new TextEncoder).encode("kraveai-own-ig-v1"),info:(new TextEncoder).encode("sesion-instagram-propia")},t,{name:"AES-GCM",length:256},!1,["encrypt","decrypt"])}async function ownIgEncrypt(e,t){const n=crypto.getRandomValues(new Uint8Array(12)),a=await crypto.subtle.encrypt({name:"AES-GCM",iv:n},await ownIgKey(e),(new TextEncoder).encode(String(t)));return{iv:b64uBytes(n),data:b64uBytes(a)}}async function ownIgDecrypt(e,t){if(!t?.iv||!t?.data)return"";try{const n=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64uDecode(t.iv)},await ownIgKey(e),b64uDecode(t.data));return(new TextDecoder).decode(n)}catch{return""}}function igCookiePairs(e){const t={};for(const n of String(e||"").split(";")){const e=n.indexOf("=");if(e<1)continue;const a=n.slice(0,e).trim(),r=n.slice(e+1).trim();a&&r&&(t[a]=r)}return t}function igCookieString(e){return["sessionid","csrftoken","ds_user_id","mid","ig_did","rur","ig_nrcb","datr","shbid","shbts","ps_l","ps_n","wd","dpr"].filter(t=>e[t]).map(t=>t+"="+e[t]).join("; ")}function igParseSessionInput(e){let t=String(e||"").trim().replace(/^cookie:\s*/i,"").replace(/^["']|["']$/g,"");if(!t)return null;let n={};if(t.startsWith("[")||t.startsWith("{"))try{const e=JSON.parse(t);if(Array.isArray(e)||Array.isArray(e?.cookies))for(const t of Array.isArray(e)?e:e.cookies)t&&t.name&&t.value&&(n[String(t.name).trim()]=String(t.value).trim());else if(e&&"object"==typeof e)for(const[t,a]of Object.entries(e))"string"==typeof a&&(n[t.trim()]=a.trim())}catch{}if(!n.sessionid&&t.includes("\t"))for(const e of t.split(/\r?\n/)){const t=e.replace(/^#HttpOnly_/,"").split("\t");t.length>=7&&/instagram/i.test(t[0])&&(n[t[5].trim()]=t[6].trim())}if(n.sessionid||(n={...n,...igCookiePairs(t.replace(/\n/g,";"))}),!n.sessionid){const e=t.match(/sessionid["']?\s*[:=]\s*["']?([^"'\s;,}]+)/i);e&&(n.sessionid=e[1])}if(n.sessionid)try{n.sessionid=decodeURIComponent(n.sessionid)}catch{}if(!n.sessionid&&!/[\s;=]/.test(t)&&t.length>=10&&(n={sessionid:t}),!n.sessionid||n.sessionid.length<10)return null;if(!n.ds_user_id){const e=String(n.sessionid).match(/^(\d+)(?::|%3A)/i);e&&(n.ds_user_id=e[1])}return igCookieString(n)}function igSetCookies(e){let t=[];try{t=e.headers.getSetCookie?e.headers.getSetCookie():[]}catch{}if(!t.length){const n=e.headers.get("set-cookie");n&&(t=[n])}const n={};for(const e of t){const t=String(e).split(";")[0],a=t.indexOf("=");if(a>0){const e=t.slice(0,a).trim(),r=t.slice(a+1).trim();e&&r&&"deleted"!==r&&(n[e]=r)}}return n}async function igFetch(e,t,n={},a=12e3){const r=new AbortController,o=setTimeout(()=>r.abort(),a),s=igCookiePairs(e).csrftoken||"";try{return await fetch(t,{...n,signal:r.signal,redirect:"manual",headers:{"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",Accept:"*/*","Accept-Language":"es-MX,es;q=0.9,en;q=0.5",Origin:"https://www.instagram.com","x-ig-app-id":"936619743392459","x-requested-with":"XMLHttpRequest","x-instagram-ajax":"1","x-asbd-id":"129477","x-ig-www-claim":"0","sec-fetch-site":"same-origin","sec-fetch-mode":"cors","sec-fetch-dest":"empty",...s?{"x-csrftoken":s}:{},...e?{Cookie:e}:{},...n.headers||{}}})}finally{clearTimeout(o)}}async function igEnrichSession(e){const t=igCookiePairs(e);try{const n=await igFetch(e,"https://www.instagram.com/",{headers:{Accept:"text/html,application/xhtml+xml"}}),a=(await n.text().catch(()=>"")).slice(0,6e5);Object.assign(t,igSetCookies(n));const r=(a.match(/"csrf_token"\s*:\s*"([^"]+)"/)||[])[1];r&&(t.csrftoken=r)}catch{}if(!t.ds_user_id&&t.sessionid){const e=String(t.sessionid).match(/^(\d+)(?::|%3A)/i);e&&(t.ds_user_id=e[1])}return t.csrftoken||(t.csrftoken=b64uBytes(crypto.getRandomValues(new Uint8Array(24))).replace(/[^A-Za-z0-9]/g,"").slice(0,32)),t.ig_did||(t.ig_did=crypto.randomUUID()),t.ig_nrcb="1",igCookieString(t)}async function igVerifySession(e){const t=["https://www.instagram.com/api/v1/accounts/current_user/?edit=true","https://www.instagram.com/api/v1/accounts/edit/web_form_data/"];let n=0,a="";const r=igCookiePairs(e);for(const o of t)try{const t=await igFetch(e,o);n=t.status,Object.assign(r,igSetCookies(t));const s=await t.json().catch(()=>null),i=s?.user||s?.data?.user||s?.form_data||null,c=String(i?.username||"").toLowerCase();if(t.ok&&c)return{ok:!0,username:c,igUserId:String(i.pk||i.id||igCookiePairs(e).ds_user_id||""),cookie:igCookieString(r)};if(a=String(s?.message||s?.error||""),401===t.status||/login_required|checkpoint/i.test(a))return{ok:!1,expired:!0,error:"La sesión venció o Instagram pide verificación. Conecta una sesión nueva de tu navegador (sin reintentar la contraseña)."}}catch{}return 429===n||/feedback_required/i.test(a)?{ok:!1,error:"Instagram frenó la verificación por actividad (429). La sesión quedó guardada; espera unas horas y toca Verificar sesión. No reintentes la contraseña."}:{ok:!1,error:"Instagram no confirmó la sesión (HTTP "+(n||"sin respuesta")+"). Revisa que pegaste el sessionid completo de la cuenta correcta."}}async function igLogin(e,t){const n=await igFetch("","https://www.instagram.com/accounts/login/",{headers:{Accept:"text/html,application/xhtml+xml"}}),a=(await n.text().catch(()=>"")).slice(0,6e5),r=igSetCookies(n),o=(a.match(/"csrf_token"\s*:\s*"([^"]+)"/)||[])[1];o&&(r.csrftoken=o),r.csrftoken||(r.csrftoken=b64uBytes(crypto.getRandomValues(new Uint8Array(24))).replace(/[^A-Za-z0-9]/g,"").slice(0,32)),r.ig_did||(r.ig_did=crypto.randomUUID()),r.mid||(r.mid=b64uBytes(crypto.getRandomValues(new Uint8Array(18))).replace(/[^A-Za-z0-9]/g,"").slice(0,26)),r.ig_nrcb="1";const s=igCookieString(r),i="#PWD_INSTAGRAM_BROWSER:0:"+Math.floor(Date.now()/1e3)+":"+t,c=[{url:"https://www.instagram.com/api/v1/web/accounts/login/ajax/",form:new URLSearchParams({username:e,enc_password:i,queryParams:"{}",optIntoOneTap:"false",trustedDeviceRecords:"{}"})}];let l="",d=0;for(const t of c){await igSleep(igRandMs(1500,3500));const n=await igFetch(s,t.url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Referer:"https://www.instagram.com/accounts/login/"},body:t.form.toString()}),a=await n.json().catch(()=>null),o={...r,...igSetCookies(n)};if(d=n.status,l=String(a?.message||""),a?.two_factor_required&&a?.two_factor_info?.two_factor_identifier)return{twoFactor:{username:e,identifier:String(a.two_factor_info.two_factor_identifier),cookie:igCookieString(o),methods:(a.two_factor_info.totp_two_factor_on?"app de códigos ":"")+(a.two_factor_info.sms_two_factor_on?"SMS":"")}};if(a?.checkpoint_url||/checkpoint|challenge/i.test(l)){const t=a?.checkpoint_url?"https://www.instagram.com"+String(a.checkpoint_url):"https://www.instagram.com/accounts/login/";throw Object.assign(new Error("Instagram pidió confirmar que fuiste tú para @"+e+". Toca el botón para abrir Instagram, confirma el inicio de sesión y vuelve a tocar Iniciar sesión aquí."),{status:422,checkpointUrl:t})}if((a?.authenticated||a?.userId)&&o.sessionid)return o.csrftoken||(o.csrftoken=r.csrftoken),{cookie:igCookieString(o)};if(429===n.status||/feedback_required|rate|too many|action blocked/i.test(l))throw Object.assign(new Error("Instagram frenó el inicio con contraseña (feedback_required, HTTP 429). NO reintentes la contraseña: usa abajo la alternativa que sí funciona, conectar la sesión ya iniciada de tu navegador."),{status:429,needSession:!0,retryAfterMinutes:180});if(/password|contrase|incorrect/i.test(l))break}throw Object.assign(new Error(l?"Instagram no dejó iniciar sesión: "+l.slice(0,160)+(d?" (HTTP "+d+")":""):"Instagram bloqueó el inicio desde el servidor. Confirma en la app de Instagram que fuiste tú y reintenta; si sigue, conecta pegando las cookies/sessionid de tu navegador."),{status:422})}async function igLoginTwoFactor(e,t,n,a){const r=new URLSearchParams({username:e,verificationCode:String(n||"").replace(/\D/g,""),identifier:t,queryParams:"{}",trustThisDevice:"1"}),o=await igFetch(a,"https://www.instagram.com/api/v1/web/accounts/login/ajax/two_factor/",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Referer:"https://www.instagram.com/accounts/login/two_factor/"},body:r.toString()}),s=await o.json().catch(()=>null),i={...igCookiePairs(a),...igSetCookies(o)};if((s?.authenticated||s?.userId)&&i.sessionid)return igCookieString(i);throw Object.assign(new Error(s?.message?"Código no aceptado: "+String(s.message).slice(0,140):"Código incorrecto o vencido. Pide uno nuevo en Instagram y reintenta."),{status:422})}function igShortcode(e){try{const t=new URL(String(e||"")).pathname.match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);return t?t[1]:""}catch{return""}}function igCanonicalLink(e){try{const t=new URL(String(e||"")).pathname.match(/\/(p|reel|tv)\/([A-Za-z0-9_-]+)/);return t?"https://www.instagram.com/"+("reel"===t[1]?"reel":"p")+"/"+t[2]+"/":""}catch{return""}}function igLinkFromRedirect(e,t){try{const n=new URL(String(e||""),t),a=igCanonicalLink(n.toString());if(a)return a;for(const e of["next","url","u","redirect","redirect_uri"]){const t=n.searchParams.get(e);if(!t)continue;const a=igCanonicalLink(new URL(t,n).toString());if(a)return a}}catch{}return""}function igLinkFromHtml(e){const t=String(e||""),n=[/<meta[^>]+(?:property|name)=["']og:url["'][^>]+content=["']([^"']+)["']/i,/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:url["']/i,/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i,/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i];for(const e of n){const n=t.match(e),a=n&&igLinkFromRedirect(decodeHtmlText(n[1]),"https://www.instagram.com/");if(a)return a}const a=igField(t,"shortcode");if(a&&/^[A-Za-z0-9_-]+$/.test(a)){const e=igField(t,"product_type");return"https://www.instagram.com/"+(/clips|reel/i.test(e)?"reel":"p")+"/"+a+"/"}return""}async function resolveIgExactLink(e){const t=String(e||"").trim();if(!t)return"";let n;try{n=new URL(/^https?:\/\//i.test(t)?t:"https://"+t)}catch{return""}if(!/(^|\.)instagram\.com$/i.test(n.hostname))return"";const a=igCanonicalLink(n.toString());if(a)return a;if(!/^\/share(?:\/|$)/i.test(n.pathname))return"";n.protocol="https:",n.hostname="www.instagram.com";const r=[n.toString()];if(!n.pathname.endsWith("/")){const e=new URL(n);e.pathname+="/",r.push(e.toString())}const o=[{"user-agent":"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",accept:"text/html,application/xhtml+xml","accept-language":"es-MX,es;q=0.9,en;q=0.5"},{"user-agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",accept:"text/html,application/xhtml+xml","accept-language":"es-MX,es;q=0.9,en;q=0.5"}];for(const e of r)for(const t of o){let n=e;for(let e=0;e<7;e++){const e=new AbortController,a=setTimeout(()=>e.abort(),7e3);let r;try{r=await fetch(n,{signal:e.signal,redirect:"manual",headers:t})}catch{clearTimeout(a);break}clearTimeout(a);const o=igLinkFromRedirect(r.url||"",n);if(o)return o;const s=r.headers.get("location")||"";if(s){const e=igLinkFromRedirect(s,n);if(e)return e;let t;try{t=new URL(s,n)}catch{break}if(!/(^|\.)instagram\.com$/i.test(t.hostname))break;n=t.toString();continue}if(r.status>=200&&r.status<300){const e=igLinkFromHtml((await r.text().catch(()=>"")).slice(0,12e5));if(e)return e}break}}return""}function igMediaIdFromShortcode(e){let t=0n;for(const n of String(e||"")){const e="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".indexOf(n);if(e<0)return"";t=64n*t+BigInt(e)}return t>0n?t.toString():""}async function igResolveMediaId(e,t){const n=igShortcode(t);return n?igMediaIdFromShortcode(n):""}async function igPostComment(e,t,n){const a=await igResolveMediaId(e,t);if(!a)throw Object.assign(new Error("No se encontró la publicación de ese enlace"),{status:422});const r=new URLSearchParams({comment_text:n,replied_to_comment_id:""});await igSleep(igRandMs(2500,6e3));const o=await igFetch(e,"https://www.instagram.com/api/v1/web/comments/"+encodeURIComponent(a)+"/add/",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",Referer:String(t)},body:r.toString()}),s=await o.json().catch(()=>null);if(o.ok&&("ok"===s?.status||s?.comment))return{commentId:String(s.comment?.pk||s.comment?.id||""),mediaId:a,cookie:igCookieString({...igCookiePairs(e),...igSetCookies(o)})};const i=String(s?.message||s?.feedback_message||s?.error||"");if(401===o.status||403===o.status||/login_required|checkpoint/i.test(i))throw Object.assign(new Error("La sesión venció o Instagram pide verificación. Reconecta la cuenta."),{status:401,expired:!0});if(/feedback_required|spam|rate|too many|action blocked/i.test(i))throw Object.assign(new Error("Instagram frenó el comentario por actividad (límite temporal). La cuenta queda en pausa de comentarios unas horas."),{status:429,blocked:!0});throw Object.assign(new Error(i?"Instagram rechazó el comentario: "+i.slice(0,180):"Instagram rechazó el comentario (HTTP "+o.status+")"),{status:502})}async function loadOwnIg(e){const t=async t=>await e.KRAVE_SMM.get(t,"json").catch(()=>[])||[];return{accounts:await t("own-ig-accounts"),tasks:await t("own-ig-tasks")}}async function saveOwnIg(e,t,n){await e.KRAVE_SMM.put("own-ig-accounts",JSON.stringify(t.slice(0,50))),await e.KRAVE_SMM.put("own-ig-tasks",JSON.stringify(n.slice(0,1e3)))}async function syncOwnServiceOrders(e,t){const n=(t||[]).filter(e=>e&&e.ownService);if(!n.length||!e.KRAVE_SMM)return t;const{tasks:a}=await loadOwnIg(e);for(const t of n){const n=a.filter(e=>e.orderId===t.id),r=n.filter(e=>"done"===e.status).length,o=n.filter(e=>"failed"===e.status).length,s=n.filter(e=>["queued","posting"].includes(e.status)).length;if(t.delivered=r,t.remains=Math.max(0,Number(t.quantity||0)-r),t.ownTasks={done:r,failed:o,queued:s,nextAttemptAt:n.filter(e=>"queued"===e.status&&e.nextAttemptAt).map(e=>e.nextAttemptAt).sort()[0]||null},r>=Number(t.quantity||0)?(t.status="Completed",t.providerStatus="Completed"):o&&!s?(t.status=r?"Partial":"send_failed",t.providerStatus=r?"Partial":"No se envió"):r?(t.status="In progress",t.providerStatus="In progress"):(t.status="queued",t.providerStatus="En cola · cuentas propias"),o&&t.coinsCharged&&t.username&&"Admin"!==t.username){const n=coinCents(500*o),a=coinCents(t.coinsRefunded||0);if(n>a)try{await refundOrderCoins(e,t,n-a,"Reembolso automático: comentario de cuenta propia no publicado","own-failed:"+t.id+":"+n)}catch{}}await saveOrder(e,t).catch(()=>{})}return t}function publicOwnIg(e,t){return{ok:!0,accounts:e.map(e=>{const t="muse"===e.mode,n=!!(e.museLastSeenAt&&Date.now()-Date.parse(e.museLastSeenAt)<936e5),a=!(!1===e.active||!1===e.autoComment||!(t?n&&"activa"===e.museStatus:e.sessionEnc&&"verified"===e.sessionStatus));return{id:e.id,username:e.username,label:e.label||"",mode:t?"muse":"session",active:!1!==e.active,autoComment:!1!==e.autoComment,hasSession:!!e.sessionEnc,sessionStatus:t?e.museStatus||"esperando_navegador":e.sessionEnc?e.sessionStatus||"verified":"sin_sesion",ready:a,statusText:!1===e.active?"Pausada":!1===e.autoComment?"Automático apagado":t?"vencida"===e.museStatus?"Sesión vencida en navegador Muse":n&&"activa"===e.museStatus?"Activa en navegador Muse · esperando orden":"esperando_login"===e.museStatus?"Esperando inicio de sesión en Instagram":"Esperando navegador Muse":e.sessionEnc?"vencida"===e.sessionStatus?"Sesión vencida":"verified"!==e.sessionStatus?"Sin verificar":"Activa · esperando orden":"Sin sesión conectada en el panel",verifiedAt:e.verifiedAt||null,museLastSeenAt:e.museLastSeenAt||null,loginRequestedAt:e.loginRequestedAt||null,nextAllowedAt:e.nextAllowedAt||null,lastError:e.lastError||null,tasksDone:Number(e.tasksDone||0),dailyLimit:Math.min(8,Number(e.dailyLimit||8)),cooldownMinutes:18,lastCommentAt:e.lastCommentAt||null,createdAt:e.createdAt||null}}),tasks:t.slice(0,50).map(e=>({id:e.id,accountId:e.accountId,username:e.username,link:igCanonicalLink(e.link)||e.link,shortcode:e.shortcode||igShortcode(e.link),comment:e.comment,status:e.status,processor:e.processor||"session",claimedAt:e.claimedAt||null,source:e.source||"manual",orderId:e.orderId||null,client:e.client||null,error:e.error||null,commentId:e.commentId||null,createdAt:e.createdAt,completedAt:e.completedAt||null,nextAttemptAt:e.nextAttemptAt||null})),queue:{waiting:t.filter(e=>"queued"===e.status).length,museWaiting:t.filter(e=>"queued"===e.status&&"muse"===e.processor).length,nextAttemptAt:t.filter(e=>"queued"===e.status&&e.nextAttemptAt).map(e=>e.nextAttemptAt).sort()[0]||null,readyAccounts:e.filter(e=>!1!==e.active&&!1!==e.autoComment&&("muse"===e.mode&&e.museLastSeenAt&&Date.now()-Date.parse(e.museLastSeenAt)<936e5&&"activa"===e.museStatus||"muse"!==e.mode&&e.sessionEnc&&"verified"===e.sessionStatus)).length},limits:{perAccountPerDay:8,cooldownMinutes:"12-25 aleatorio",quietHours:"23:00-07:00 America/Mexico_City",mode:"gratis_navegador_muse_sin_proxy_ritmo_humano"}}}function ownIgLimits(e){return{daily:Math.min(8,Math.max(1,Number(e.dailyLimit||8))),cooldownMs:72e4}}function ownIgWaitMs(e,t,n=Date.now()){const a=t.filter(t=>t.accountId===e.id&&"done"===t.status),r=igMexicoParts(n).date;if(a.filter(e=>igMexicoParts(Date.parse(e.completedAt||e.createdAt||n)).date===r).length>=ownIgLimits(e).daily){const{hour:e}=igMexicoParts(n);return 36e5*((7-e+24)%24||24)}let o=igQuietWaitMs(n);e.nextAllowedAt&&(o=Math.max(o,(Date.parse(e.nextAllowedAt)||0)-n)),e.museBlockedUntil&&(o=Math.max(o,(Date.parse(e.museBlockedUntil)||0)-n));const s=a.reduce((e,t)=>Math.max(e,Date.parse(t.completedAt||t.createdAt||0)||0),0);return s&&(o=Math.max(o,s+72e4-n)),Math.max(0,o)}async function ownIgPostWithAccount(e,t,n,a,r,{force:o=!1}={}){const s=await ownIgDecrypt(e,a.sessionEnc);if(!s)return a.sessionStatus="vencida",a.lastError="Sesión no legible: vuelve a iniciar sesión con la cuenta.",r.status="failed",r.error=a.lastError,await saveOwnIg(e,t,n),r;const i=igCookiePairs(s),c=!a.verifiedAt||Date.now()-Date.parse(a.verifiedAt)>72e5;let l=s;i.csrftoken&&i.ds_user_id&&i.mid&&a.verifiedAt&&!(Date.now()-Date.parse(a.verifiedAt)>432e5)||(l=await igEnrichSession(s),l!==s&&(a.sessionEnc=await ownIgEncrypt(e,l)));const d=c||"verified"!==a.sessionStatus?await igVerifySession(l):{ok:!0,username:a.username,igUserId:a.igUserId||"",cookie:l};if(d.ok&&d.cookie&&d.cookie!==l&&(l=d.cookie,a.sessionEnc=await ownIgEncrypt(e,l)),!d.ok)return a.sessionStatus=d.expired?"vencida":"sin_verificar",a.lastError=d.error,r.status=d.expired?"failed":"queued",r.error=d.error,"queued"===r.status&&(r.nextAttemptAt=new Date(Date.now()+igRandMs(108e5,216e5)).toISOString()),await saveOwnIg(e,t,n),r;a.username=d.username,a.igUserId=d.igUserId||a.igUserId||"",a.sessionStatus="verified",a.verifiedAt=(new Date).toISOString(),a.lastError=null,r.username=a.username;const u=igCanonicalLink(r.link);if(!u||r.shortcode&&r.shortcode!==igShortcode(u))return r.status="failed",r.error="El enlace no coincide exactamente con la publicación pedida; no se comentó.",await saveOwnIg(e,t,n),r;r.link=u,r.shortcode=igShortcode(u),r.status="posting",await saveOwnIg(e,t,n);try{const t=await igPostComment(l,r.link,r.comment);r.status="done",r.commentId=t.commentId||null,r.completedAt=(new Date).toISOString(),r.error=null,r.nextAttemptAt=null,t.cookie&&t.cookie!==l&&(a.sessionEnc=await ownIgEncrypt(e,t.cookie)),ownIgMarkCommented(a,r.completedAt)}catch(e){r.error=e.message||"No se pudo comentar",e.expired?(a.sessionStatus="vencida",a.lastError=r.error,r.status="failed"):e.blocked?(a.lastError=r.error,r.status="queued",r.nextAttemptAt=new Date(Date.now()+igRandMs(216e5,432e5)).toISOString(),a.nextAllowedAt=r.nextAttemptAt):r.status="failed"}return await saveOwnIg(e,t,n),r}async function processOwnIgQueue(e,{forceTaskId:t=null}={}){return e.KRAVE_SMM?ownIgSerial(async()=>{const{accounts:n,tasks:a}=await loadOwnIg(e),r=Date.now(),o=a.filter(e=>"queued"===e.status&&"muse"!==e.processor&&(t?e.id===t:!e.nextAttemptAt||Date.parse(e.nextAttemptAt)<=r)).sort((e,t)=>String(e.createdAt).localeCompare(String(t.createdAt)));let s=0;for(const i of o.slice(0,1)){const o=n.find(e=>e.id===i.accountId);if(!o||!1===o.active||"muse"===o.mode||!o.sessionEnc){i.status="failed",i.error="Cuenta pausada o sin sesión conectada";continue}const c=t?0:ownIgWaitMs(o,a);c>0?i.nextAttemptAt=new Date(r+c).toISOString():(await ownIgPostWithAccount(e,n,a,o,i,{force:!!t}),s++)}await saveOwnIg(e,n,a);const i=[...new Set(o.filter(e=>"own_service"===e.source&&e.orderId).map(e=>e.orderId))];if(i.length){const t=[];for(const n of i){const a=await getOrder(e,n);a&&t.push(a)}await syncOwnServiceOrders(e,t).catch(()=>null)}return{accounts:n,tasks:a,processed:s}}):null}async function ownIgAutoCommentForOrder(e,t){try{return e.KRAVE_SMM&&t&&"instagram"===t.network&&igShortcode(t.link)?await ownIgSerial(async()=>{const{accounts:n,tasks:a}=await loadOwnIg(e);if(a.some(e=>e.orderId===t.id&&["done","posting","queued","failed"].includes(e.status)))return null;const r=n.filter(e=>!1!==e.active&&!1!==e.autoComment&&("muse"===e.mode||e.sessionEnc)).sort((e,t)=>("muse"===t.mode)-("muse"===e.mode)||Number(e.tasksDone||0)-Number(t.tasksDone||0)||String(e.lastCommentAt||"").localeCompare(String(t.lastCommentAt||"")));if(!r.length)return null;const o=await analyzeIgLink(e,t.link).catch(()=>null),s=[...String(t.id||"")].reduce((e,t)=>e+t.charCodeAt(0),7);for(const i of r){if(o?.username&&o.username.toLowerCase()===i.username)continue;let r="";for(let e=s;e<s+6&&!r;e++){const n=naturalComments(o?.name||"",o?.context||"",1,o?.details||[],e,o?.username||"",o?.gender||"")[0]||"q buena foto 😍";a.some(e=>e.accountId===i.id&&igShortcode(e.link)===igShortcode(t.link)&&commentCoreKey(e.comment)===commentCoreKey(n))||(r=n)}if(!r)continue;const c={id:crypto.randomUUID(),accountId:i.id,username:i.username,link:igCanonicalLink(t.link),shortcode:igShortcode(t.link),comment:r,status:"queued",processor:"muse"===i.mode?"muse":"session",source:"pedido",orderId:t.id,client:t.username||null,createdAt:(new Date).toISOString(),completedAt:null,nextAttemptAt:ownIgHumanNextAt(i,a),error:null};return a.unshift(c),await saveOwnIg(e,n,a),c}return await saveOwnIg(e,n,a),null}):null}catch{return null}}async function ownIgKeepAlive(e){return!e.KRAVE_SMM||igQuietWaitMs()>0?null:ownIgSerial(async()=>{const{accounts:t,tasks:n}=await loadOwnIg(e),a=t.filter(e=>!1!==e.active&&"muse"!==e.mode&&e.sessionEnc&&(!e.verifiedAt||Date.now()-Date.parse(e.verifiedAt)>432e5)&&(!e.keepAliveRetryAt||Date.parse(e.keepAliveRetryAt)<=Date.now())).sort((e,t)=>String(e.verifiedAt||"").localeCompare(String(t.verifiedAt||"")))[0];if(!a)return null;const r=await ownIgDecrypt(e,a.sessionEnc);if(!r)return a.sessionStatus="vencida",a.lastError="Sesión no legible: vuelve a conectar la cuenta.",await saveOwnIg(e,t,n),a;const o=await igEnrichSession(r);o!==r&&(a.sessionEnc=await ownIgEncrypt(e,o));const s=await igVerifySession(o);return s.ok?(s.cookie&&s.cookie!==o&&(a.sessionEnc=await ownIgEncrypt(e,s.cookie)),a.sessionStatus="verified",a.verifiedAt=(new Date).toISOString(),a.lastError=null,a.keepAliveRetryAt=new Date(Date.now()+igRandMs(432e5,72e6)).toISOString(),a.username=s.username,a.igUserId=s.igUserId||a.igUserId||""):s.expired?(a.sessionStatus="vencida",a.lastError=s.error):(a.keepAliveRetryAt=new Date(Date.now()+432e5).toISOString(),a.lastError=s.error),await saveOwnIg(e,t,n),a})}function scheduleOwnIgAutoComment(e,t,n){const a=ownIgAutoCommentForOrder(e,n).catch(()=>null);return t?.waitUntil&&t.waitUntil(a),a}function supabaseStore(e){const t=String(e.SUPABASE_URL||"").replace(/\/$/,""),n=String(e.SUPABASE_SERVICE_ROLE_KEY||"");if(!t||!n)return null;const a=e.KRAVE_SMM||null,r={apikey:n,Authorization:"Bearer "+n,"Content-Type":"application/json"},o=e=>t+"/rest/v1/krave_kv?key=eq."+encodeURIComponent(e);async function s(e,n,a){const o={key:e,value:String(n),expires_at:a?new Date(Date.now()+1e3*a).toISOString():null,updated_at:(new Date).toISOString()},s=await fetch(t+"/rest/v1/krave_kv",{method:"POST",headers:{...r,Prefer:"resolution=merge-duplicates"},body:JSON.stringify(o)});if(!s.ok)throw new Error("supabase put "+s.status)}async function i(e){const t=await fetch(o(e),{method:"DELETE",headers:r});if(!t.ok)throw new Error("supabase delete "+t.status)}return{async get(e,t){let n=null;try{n=await async function(e){const t=await fetch(o(e)+"&select=value,expires_at",{headers:r});if(!t.ok)throw new Error("supabase get "+t.status);const n=await t.json().catch(()=>[]),a=Array.isArray(n)?n[0]:null;return a?a.expires_at&&Date.parse(a.expires_at)<Date.now()?(await i(e).catch(()=>{}),null):a.value:null}(e)}catch(e){n=null}if(null==n&&a&&(n=await a.get(e).catch(()=>null),null!=n&&await s(e,n).catch(()=>{})),null==n)return null;if("json"===t)try{return JSON.parse(n)}catch(e){return null}return n},async put(e,t,n){const r=n&&n.expirationTtl?Number(n.expirationTtl):0;try{await s(e,t,r)}catch(r){if(!a)throw r;await a.put(e,t,n)}},async delete(e){await i(e).catch(()=>{}),a&&await a.delete(e).catch(()=>{})}}}function withStore(e){const t=supabaseStore(e);return t?new Proxy(e,{get:(e,n)=>"KRAVE_SMM"===n?t:e[n]}):e}export default{async scheduled(e,t,n){t=withStore(t),n.waitUntil((async()=>{await processOwnIgQueue(t).catch(()=>null),await ownIgKeepAlive(t).catch(()=>null),await monitorIncidents(t,null,30).catch(()=>null),await catalogUpdates(t,!1).catch(()=>null),await clientsSnapshotRefresh(t).catch(()=>null)})())},async fetch(e,t,n){if(t=withStore(t),"OPTIONS"===e.method)return new Response(null,{status:204,headers:cors(t,e)});if("GET"===e.method)return json(t,e,200,{ok:!0,service:"kraveai",providerConfigured:!!t.SMM_PROVIDER_API_KEY,adminConfigured:!!String(t.KRAVE_ADMIN_TOKEN||"").trim(),pricesStore:!!t.KRAVE_SMM,coinsPerMXN:10});if("POST"!==e.method)return json(t,e,405,{error:"Método no permitido"});let a;try{a=await e.json()}catch{return json(t,e,400,{error:"JSON inválido"})}const r=String(a.action||""),o=await timingSafe(String(e.headers.get("x-krave-admin")||"").trim(),String(t.KRAVE_ADMIN_TOKEN||"").trim());try{if("auth"===r)return o?json(t,e,200,{ok:!0,admin:!0}):json(t,e,401,{error:"Contraseña Admin incorrecta"});if("admin-create-user"===r||"admin-list-users"===r||"admin-update-user"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"KraveAI no configurado"});if("admin-list-users"===r){const n=await t.KRAVE_SMM.get("users-index","json").catch(()=>[])||[],a=[];for(const e of n){const n=await getUser(t,e);if(n){const r=await ensureWalletLevel(t,e);a.push({...publicUser(n),coins:centsCoins(r.wallet.balanceCents),level:r.level})}}return json(t,e,200,{users:a})}const n=normUsername(a.username);if(!/^[a-z0-9._-]{3,32}$/.test(n)||"admin"===n)return json(t,e,400,{error:"Usuario inválido: 3 a 32 letras, números, punto, guión o _"});let s=await getUser(t,n);if("admin-create-user"===r){if(s)return json(t,e,409,{error:"Ese usuario ya existe"});const r=String(a.password||"");return r.length<6?json(t,e,400,{error:"La contraseña debe tener mínimo 6 caracteres"}):(s={username:n,name:String(a.name||n).trim().slice(0,80)||n,active:!0,createdAt:(new Date).toISOString(),password:await makePassword(r)},await saveUser(t,s),json(t,e,200,{ok:!0,user:publicUser(s)}))}if(!s)return json(t,e,404,{error:"Usuario no existe"});if(a.delete){await t.KRAVE_SMM.delete("user:"+n);const a=(await t.KRAVE_SMM.get("users-index","json").catch(()=>[])||[]).filter(e=>e!==n);return await t.KRAVE_SMM.put("users-index",JSON.stringify(a)),json(t,e,200,{ok:!0,deleted:n})}if(null!=a.name&&(s.name=String(a.name).trim().slice(0,80)||n),null!=a.active&&(s.active=!!a.active),a.password){const n=String(a.password);if(n.length<6)return json(t,e,400,{error:"La contraseña debe tener mínimo 6 caracteres"});s.password=await makePassword(n)}return s.updatedAt=(new Date).toISOString(),await saveUser(t,s),json(t,e,200,{ok:!0,user:publicUser(s)})}if("ig-muse-heartbeat"===r||"ig-muse-peek"===r||"ig-muse-claim"===r||"ig-muse-complete"===r)return await museProcessorOk(e)?t.KRAVE_SMM?ownIgSerial(async()=>{const{accounts:n,tasks:o}=await loadOwnIg(t),s=String(a.username||"").trim().replace(/^@/,"").toLowerCase();let i=s?n.find(e=>e.username===s):null;const c=Date.now();if("ig-muse-heartbeat"===r&&s){if(!/^[a-z0-9._]{1,30}$/.test(s)||s.startsWith(".")||s.endsWith(".")||s.includes(".."))return json(t,e,400,{error:"Usuario de Instagram inválido",username:s});i||(i={id:crypto.randomUUID(),username:s,createdAt:new Date(c).toISOString(),tasksDone:0},n.unshift(i)),i.mode="muse",i.active=!0,i.autoComment=!0}if(i&&"muse"===i.mode&&(i.museLastSeenAt=new Date(c).toISOString(),i.museStatus="activa",i.loginRequestedAt=null,i.lastError=null),"ig-muse-heartbeat"===r){if(i)for(const e of o)"muse"===e.processor&&"queued"===e.status&&e.accountId===i.id&&e.nextAttemptAt&&Date.parse(e.nextAttemptAt)>c&&(e.nextAttemptAt=new Date(c).toISOString());return await saveOwnIg(t,n,o),json(t,e,200,{ok:!0,username:s||null,registered:!!i,ready:!!i,statusText:i?"Activa en navegador Muse · esperando orden":null,waiting:o.filter(e=>"queued"===e.status&&"muse"===e.processor).length})}if("ig-muse-peek"===r){let a=!1;for(const e of o)"muse"===e.processor&&"queued"===e.status&&e.nextAttemptAt&&Date.parse(e.nextAttemptAt)>c&&/Sesión vencida/.test(e.error||"")&&(e.nextAttemptAt=new Date(c).toISOString(),a=!0);a&&await saveOwnIg(t,n,o);const r=o.filter(e=>{if("muse"!==e.processor||"queued"!==e.status||e.nextAttemptAt&&!(Date.parse(e.nextAttemptAt)<=c))return!1;const t=n.find(t=>t.id===e.accountId);return!(!t||"muse"!==t.mode||!1===t.active||!1===t.autoComment||"activa"!==t.museStatus)}).sort((e,t)=>String(e.nextAttemptAt||e.createdAt).localeCompare(String(t.nextAttemptAt||t.createdAt)))[0],s=o.filter(e=>"muse"===e.processor&&"queued"===e.status&&e.nextAttemptAt).map(e=>e.nextAttemptAt).sort()[0]||null,i=n.filter(e=>!1!==e.active&&!1!==e.autoComment&&("muse"===e.mode&&["esperando_login","esperando_navegador","vencida"].includes(e.museStatus||"esperando_navegador")||"muse"!==e.mode&&!e.sessionEnc)).map(e=>({username:e.username,museStatus:"muse"===e.mode?e.museStatus||"esperando_navegador":"esperando_login",loginRequestedAt:e.loginRequestedAt||null}));return json(t,e,200,{ok:!0,task:r?{id:r.id,username:r.username,link:igCanonicalLink(r.link)||r.link,shortcode:r.shortcode||igShortcode(r.link),comment:r.comment,orderId:r.orderId||null}:null,nextAttemptAt:s,waiting:o.filter(e=>"queued"===e.status&&"muse"===e.processor).length,pendingAccounts:i})}if("ig-muse-claim"===r){for(const e of o)"muse"===e.processor&&"posting"===e.status&&e.leaseUntil&&Date.parse(e.leaseUntil)<=c&&(e.status="queued",e.claimedAt=null,e.leaseUntil=null,e.nextAttemptAt=new Date(c).toISOString());const a=o.filter(e=>"muse"===e.processor&&"queued"===e.status&&(!e.nextAttemptAt||Date.parse(e.nextAttemptAt)<=c)).sort((e,t)=>String(e.nextAttemptAt||e.createdAt).localeCompare(String(t.nextAttemptAt||t.createdAt)));for(const r of a){const a=n.find(e=>e.id===r.accountId);if(!a||"muse"!==a.mode||!1===a.active||!1===a.autoComment||"vencida"===a.museStatus)continue;if(s&&a.username!==s)continue;const i=ownIgWaitMs(a,o,c);if(!(i>0))return r.status="posting",r.claimedAt=new Date(c).toISOString(),r.leaseUntil=new Date(c+9e5).toISOString(),r.error=null,a.museLastSeenAt=new Date(c).toISOString(),"vencida"!==a.museStatus&&(a.museStatus="activa"),await saveOwnIg(t,n,o),json(t,e,200,{ok:!0,task:{id:r.id,username:a.username,link:igCanonicalLink(r.link)||r.link,shortcode:r.shortcode||igShortcode(r.link),comment:r.comment,orderId:r.orderId||null,source:r.source||"manual"}});r.nextAttemptAt=new Date(c+i).toISOString()}await saveOwnIg(t,n,o);const r=o.filter(e=>"muse"===e.processor&&"queued"===e.status&&e.nextAttemptAt).map(e=>e.nextAttemptAt).sort()[0]||null;return json(t,e,200,{ok:!0,task:null,nextAttemptAt:r,waiting:o.filter(e=>"queued"===e.status&&"muse"===e.processor).length})}const l=o.find(e=>e.id===a.taskId&&"muse"===e.processor);if(!l)return json(t,e,404,{error:"Tarea no encontrada"});const d=n.find(e=>e.id===l.accountId),u=String(a.result||"");if(l.claimedAt=null,l.leaseUntil=null,d&&"session_expired"!==u&&(d.museLastSeenAt=new Date(c).toISOString()),"done"===u?(l.status="done",l.completedAt=new Date(c).toISOString(),l.error=null,l.nextAttemptAt=null,l.commentId=String(a.commentId||"").slice(0,80)||null,d&&(ownIgMarkCommented(d,l.completedAt),d.museStatus="activa",d.lastError=null)):"blocked"===u?(l.status="queued",l.error=String(a.error||"Instagram frenó el comentario por actividad").slice(0,300),l.nextAttemptAt=new Date(c+igRandMs(216e5,432e5)).toISOString(),d&&(d.museBlockedUntil=l.nextAttemptAt,d.nextAllowedAt=l.nextAttemptAt,d.lastError=l.error)):"session_expired"===u?(l.status="queued",l.error="Sesión vencida en el navegador de Muse: hay que volver a iniciar sesión ahí.",l.nextAttemptAt=new Date(c).toISOString(),d&&(d.museStatus="vencida",d.museLastSeenAt=null,d.loginRequestedAt=new Date(c).toISOString(),d.lastError=l.error)):(l.status="failed",l.error=String(a.error||"No se pudo comentar").slice(0,300),l.nextAttemptAt=null,d&&(d.lastError=l.error)),await saveOwnIg(t,n,o),l.orderId){const e=await getOrder(t,l.orderId);e&&await syncOwnServiceOrders(t,[e]).catch(()=>null)}return json(t,e,200,{ok:!0,task:{id:l.id,status:l.status,nextAttemptAt:l.nextAttemptAt||null}})}):json(t,e,503,{error:"KraveAI no configurado"}):json(t,e,401,{error:"Procesador no autorizado"});if(r.startsWith("admin-ig-own-")){if(!o)return json(t,e,401,{error:"Admin requerido"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"KraveAI no configurado"});if("admin-ig-own-list"===r){const n=await processOwnIgQueue(t).catch(()=>null)||await loadOwnIg(t);return json(t,e,200,publicOwnIg(n.accounts,n.tasks))}if("admin-ig-own-run-queue"===r){const n=await processOwnIgQueue(t);return json(t,e,200,{...publicOwnIg(n.accounts,n.tasks),processed:n.processed})}const{accounts:n,tasks:s}=await loadOwnIg(t),i=()=>saveOwnIg(t,n,s),c=()=>publicOwnIg(n,s),l=async(e,a)=>{const r=await igEnrichSession(e),o=await igVerifySession(r);if(!o.ok)throw Object.assign(new Error(o.error),{status:422});let s=n.find(e=>e.username===o.username);return s||(s={id:crypto.randomUUID(),username:o.username,createdAt:(new Date).toISOString(),tasksDone:0},n.unshift(s)),s.label=String(a||s.label||"").trim().slice(0,60),s.active=!0,s.autoComment=!1!==s.autoComment,s.mode||(s.mode="session"),s.sessionEnc=await ownIgEncrypt(t,r),s.sessionStatus="verified",s.verifiedAt=(new Date).toISOString(),s.igUserId=o.igUserId||"",s.lastError=null,await i(),s};try{if("admin-ig-own-login"===r){const r=String(a.username||"").trim().replace(/^@/,"").toLowerCase(),o=String(a.password||"");if(!/^[a-z0-9._]{1,30}$/.test(r))return json(t,e,400,{error:"Escribe el usuario de Instagram de tu cuenta"});if(o.length<6)return json(t,e,400,{error:"Escribe la contraseña de esa cuenta (solo se usa para iniciar sesión, no se guarda)"});let s=n.find(e=>e.username===r);s||(s={id:crypto.randomUUID(),username:r,label:String(a.label||"").trim().slice(0,60),active:!0,autoComment:!0,sessionEnc:null,sessionStatus:"sin_sesion",createdAt:(new Date).toISOString(),tasksDone:0},n.unshift(s)),a.label&&(s.label=String(a.label).trim().slice(0,60)),await i();const d=await t.KRAVE_SMM.get("own-ig-login-cooldowns","json").catch(()=>null)||{},u=Number(d[r]||0)-Date.now();if(u>0)return s.lastError="Instagram frenó el inicio con contraseña de @"+r+". Solo esta cuenta está en enfriamiento; conecta su sesión ya iniciada o prueba otra cuenta.",await i(),json(t,e,429,{...c(),error:s.lastError,needSession:!0,username:r,retryAfterMinutes:Math.max(1,Math.ceil(u/6e4))});let m,p;try{m=await igLogin(r,o)}catch(n){return s.lastError=n.message,s.sessionEnc||(s.sessionStatus="sin_sesion"),await i(),n.needSession?(d[r]=Date.now()+6e4*(n.retryAfterMinutes||180),Object.keys(d).forEach(e=>{Number(d[e])>Date.now()||delete d[e]}),await t.KRAVE_SMM.put("own-ig-login-cooldowns",JSON.stringify(d)),json(t,e,429,{...c(),error:n.message,needSession:!0,username:r,retryAfterMinutes:n.retryAfterMinutes||180})):json(t,e,n.status||422,{...c(),error:n.message,username:r,...n.checkpointUrl?{checkpointUrl:n.checkpointUrl}:{}})}if(d[r]&&(delete d[r],await t.KRAVE_SMM.put("own-ig-login-cooldowns",JSON.stringify(d))),m.twoFactor){const n=crypto.randomUUID();return await t.KRAVE_SMM.put("own-ig-2fa:"+n,JSON.stringify({username:r,identifier:m.twoFactor.identifier,cookieEnc:await ownIgEncrypt(t,m.twoFactor.cookie),label:String(a.label||"").slice(0,60)}),{expirationTtl:600}),json(t,e,200,{...c(),twoFactor:!0,pendingId:n,username:r,message:"📲 Instagram envió un código de verificación"+(m.twoFactor.methods?" ("+m.twoFactor.methods.trim()+")":"")+" para @"+r+". Escríbelo abajo y toca Confirmar código."})}try{p=await l(m.cookie,a.label)}catch(n){return s.lastError=n.message,await i(),json(t,e,n.status||422,{...c(),error:n.message,username:r})}return json(t,e,200,{...c(),connected:p.username,message:"✅ @"+p.username+" inició sesión y quedó activa y verificada. Comentará sola los pedidos de foto/reel."})}if("admin-ig-own-login-2fa"===r){const n=String(a.pendingId||""),r=n?await t.KRAVE_SMM.get("own-ig-2fa:"+n,"json").catch(()=>null):null;if(!r)return json(t,e,410,{error:"El código venció (10 minutos). Vuelve a iniciar sesión."});const o=await ownIgDecrypt(t,r.cookieEnc),s=await igLoginTwoFactor(r.username,r.identifier,a.code,o);await t.KRAVE_SMM.delete("own-ig-2fa:"+n).catch(()=>{});const i=await l(s,r.label);return json(t,e,200,{...c(),connected:i.username,message:"✅ @"+i.username+" inició sesión y quedó activa y verificada. Comentará sola los pedidos de foto/reel."})}if("admin-ig-own-connect"===r){const n=igParseSessionInput(a.session||a.sessionid||"");if(!n)return json(t,e,400,{error:"No encontré el sessionid en lo pegado. Pega el sessionid suelto, el JSON de cookies o el archivo cookies.txt de tu cuenta."});const r=await l(n,a.label);return json(t,e,200,{...c(),connected:r.username,message:"✅ @"+r.username+" quedó activa y verificada. Comentará sola los pedidos de foto/reel."})}if("admin-ig-own-muse-enable"===r){const r=String(a.username||"").trim().replace(/^@/,"").toLowerCase();if(!/^[a-z0-9._]{1,30}$/.test(r)||r.startsWith(".")||r.endsWith(".")||r.includes(".."))return json(t,e,400,{error:"Usuario de Instagram inválido"});let o=n.find(e=>e.username===r);o||(o={id:crypto.randomUUID(),username:r,createdAt:(new Date).toISOString(),tasksDone:0},n.unshift(o)),o.mode="muse",o.active=!0,o.autoComment=!0,a.label&&(o.label=String(a.label).trim().slice(0,60));const s=!!(o.museLastSeenAt&&Date.now()-Date.parse(o.museLastSeenAt)<936e5&&"activa"===o.museStatus);return a.loginRequested&&!s?(o.museStatus="esperando_login",o.loginRequestedAt=(new Date).toISOString()):"vencida"!==o.museStatus&&o.museStatus||(o.museStatus="esperando_navegador"),o.lastError=null,await i(),json(t,e,200,{...c(),connected:o.username,instagramUrl:"https://www.instagram.com/accounts/login/",message:s?"🟢 @"+o.username+" ya está ACTIVA en el navegador de Muse · esperando orden.":"📸 @"+o.username+" añadida a la cola. Inicia sesión normal en Instagram; la sesión queda en el navegador de Muse y al confirmarse verás 🟢 ACTIVA · esperando orden."})}if("admin-ig-own-add"===r){const r=String(a.username||"").trim().replace(/^@/,"").toLowerCase();return!/^[a-z0-9._]{1,30}$/.test(r)||r.startsWith(".")||r.endsWith(".")||r.includes("..")?json(t,e,400,{error:"Usuario de Instagram inválido"}):n.some(e=>e.username===r)?json(t,e,409,{error:"Esa cuenta ya está agregada"}):(n.unshift({id:crypto.randomUUID(),username:r,label:String(a.label||"").trim().slice(0,60),active:!0,autoComment:!0,sessionEnc:null,sessionStatus:"sin_sesion",createdAt:(new Date).toISOString(),lastTaskAt:null,tasksDone:0}),await i(),json(t,e,200,c()))}if("admin-ig-own-update"===r){const r=n.find(e=>e.id===a.id);if(!r)return json(t,e,404,{error:"Cuenta no encontrada"});if(a.delete){const a=n.filter(e=>e.id!==r.id);return await saveOwnIg(t,a,s.filter(e=>e.accountId!==r.id)),json(t,e,200,publicOwnIg(a,s.filter(e=>e.accountId!==r.id)))}return a.disconnect&&(r.sessionEnc=null,r.sessionStatus="sin_sesion",r.verifiedAt=null,r.lastError=null,r.mode="session",r.museStatus=null,r.museLastSeenAt=null),null!=a.active&&(r.active=!!a.active),null!=a.autoComment&&(r.autoComment=!!a.autoComment),null!=a.dailyLimit&&(r.dailyLimit=Math.min(30,Math.max(1,Math.round(Number(a.dailyLimit)||8)))),null!=a.cooldownMinutes&&(r.cooldownMinutes=Math.min(120,Math.max(1,Math.round(Number(a.cooldownMinutes)||18)))),null!=a.label&&(r.label=String(a.label).trim().slice(0,60)),await i(),json(t,e,200,c())}if("admin-ig-own-verify"===r){const r=n.find(e=>e.id===a.id);if(!r)return json(t,e,404,{error:"Cuenta no encontrada"});if(!r.sessionEnc)return json(t,e,409,{error:"@"+r.username+" no tiene sesión conectada. Inicia sesión con la cuenta primero."});const o=await ownIgDecrypt(t,r.sessionEnc),s=o?await igVerifySession(o):{ok:!1,expired:!0,error:"Sesión no legible: vuelve a iniciar sesión."};return r.sessionStatus=s.ok?"verified":s.expired?"vencida":"sin_verificar",r.verifiedAt=s.ok?(new Date).toISOString():r.verifiedAt,r.lastError=s.ok?null:s.error,s.ok&&(r.username=s.username),await i(),json(t,e,s.ok?200:422,{...c(),verified:s.ok,...s.ok?{message:"✅ @"+r.username+" está activa y verificada"}:{error:s.error}})}if("admin-ig-own-test"===r||"admin-ig-own-task-create"===r){const o=n.find(e=>e.id===a.accountId)||n.find(e=>!1!==e.active&&("muse"===e.mode||e.sessionEnc));if(!o)return json(t,e,404,{error:"Primero conecta una cuenta propia e inicia sesión"});if(!1===o.active)return json(t,e,409,{error:"Esa cuenta está pausada"});const l=await resolveIgExactLink(String(a.link||"").trim());if(!l)return json(t,e,400,{error:"El enlace debe ser una foto o reel de Instagram, o un enlace /share/ que Instagram deje resolver"});const d=new URL(l);let u=String(a.comment||"").trim().replace(/\s+/g," ");if(!u){const e=await analyzeIgLink(t,d.toString()).catch(()=>null);u=naturalComments(e?.name||"",e?.context||"",1,e?.details||[],Date.now()%1e5,e?.username||"",e?.gender||"")[0]||"q buena foto 😍"}if(u.length<2||u.length>220)return json(t,e,400,{error:"Escribe un comentario de 2 a 220 caracteres"});const m={id:crypto.randomUUID(),accountId:o.id,username:o.username,link:igCanonicalLink(d.toString()),shortcode:igShortcode(d.toString()),comment:u,status:o.sessionEnc||"muse"===o.mode?"queued":"ready",processor:"muse"===o.mode?"muse":"session",source:"admin-ig-own-test"===r?"prueba":"manual",orderId:null,client:null,createdAt:(new Date).toISOString(),completedAt:null,nextAttemptAt:"muse"===o.mode?ownIgHumanNextAt(o,s,igRandMs(2e4,6e4)):null,error:null};if(s.unshift(m),await i(),"muse"===o.mode)return json(t,e,200,{...c(),task:publicOwnIg(n,[m]).tasks[0],message:"🆓 En cola para el navegador de Muse: @"+o.username+" comentará en el enlace exacto con ritmo humano (siguiente intento "+m.nextAttemptAt+")."});if(!o.sessionEnc)return json(t,e,200,{...c(),task:publicOwnIg(n,[m]).tasks[0],message:"🟠 @"+o.username+" no tiene sesión: tarea lista para copiar y pegar. Inicia sesión con la cuenta para que comente sola."});const p=await ownIgSerial(async()=>{const e=await loadOwnIg(t),n=e.accounts.find(e=>e.id===o.id),a=e.tasks.find(e=>e.id===m.id);return await ownIgPostWithAccount(t,e.accounts,e.tasks,n,a,{force:!0}),e}),g=p.tasks.find(e=>e.id===m.id);return json(t,e,"done"===g.status?200:422,{...publicOwnIg(p.accounts,p.tasks),task:publicOwnIg(p.accounts,[g]).tasks[0],..."done"===g.status?{message:"✅ @"+o.username+" comentó sola: “"+u+"”"}:{error:g.error||"No se pudo comentar"}})}if("admin-ig-own-task-retry"===r){const r=s.find(e=>e.id===a.id);if(!r)return json(t,e,404,{error:"Tarea no encontrada"});if("muse"===r.processor){const a=n.find(e=>e.id===r.accountId);return r.status="queued",r.error=null,r.claimedAt=null,r.leaseUntil=null,r.nextAttemptAt=a?ownIgHumanNextAt(a,s,igRandMs(6e4,18e4)):new Date(Date.now()+12e4).toISOString(),await i(),json(t,e,200,{...c(),message:"🆓 De vuelta en la cola del navegador de Muse · siguiente intento "+r.nextAttemptAt})}r.status="queued",r.nextAttemptAt=null,r.error=null,await i();const o=await processOwnIgQueue(t,{forceTaskId:r.id}),l=o.tasks.find(e=>e.id===r.id);return json(t,e,"done"===l.status?200:422,{...publicOwnIg(o.accounts,o.tasks),task:publicOwnIg(o.accounts,[l]).tasks[0],..."done"===l.status?{message:"✅ Comentario publicado"}:{error:l.error||"Sigue en cola"}})}if("admin-ig-own-task-complete"===r){const r=s.find(e=>e.id===a.id);if(!r)return json(t,e,404,{error:"Tarea no encontrada"});if("ready"!==r.status&&"queued"!==r.status)return json(t,e,200,c());if(r.status="skipped"===a.result?"skipped":"done",r.completedAt=(new Date).toISOString(),"done"===r.status){const e=n.find(e=>e.id===r.accountId);e&&(e.tasksDone=Number(e.tasksDone||0)+1,e.lastCommentAt=r.completedAt)}return await i(),json(t,e,200,c())}return json(t,e,400,{error:"Acción no permitida"})}catch(n){return json(t,e,n.status||502,{error:n.message||"No se pudo completar la acción de Instagram"})}}if("user-login"===r){if(!t.KRAVE_SMM)return json(t,e,503,{error:"Cuentas no configuradas"});const n=normUsername(a.username),r=await getUser(t,n);if(!r||!1===r.active||!r.password)return json(t,e,401,{error:"Usuario o contraseña incorrectos"});const o=await hashPassword(String(a.password||""),r.password.salt,Math.min(r.password.iterations||1e5,1e5));if(!await timingSafe(o,r.password.hash))return json(t,e,401,{error:"Usuario o contraseña incorrectos"});r.lastLoginAt=(new Date).toISOString(),await saveUser(t,r);const s=await createUserSession(t,r),i=await ensureWalletLevel(t,r.username);return json(t,e,200,{ok:!0,user:{...publicUser(r),coins:centsCoins(i.wallet.balanceCents),level:i.level},wallet:publicWallet(i.wallet),level:i.level,sessionToken:s.token,expiresAt:s.expiresAt})}if("user-me"===r){const n=await sessionUser(t,e);if(!n)return json(t,e,401,{error:"Sesión vencida"});const a=await ensureWalletLevel(t,n.username);return json(t,e,200,{ok:!0,user:{...publicUser(n),coins:centsCoins(a.wallet.balanceCents),level:a.level},wallet:publicWallet(a.wallet),level:a.level})}if("user-logout"===r){const n=String(e.headers.get("x-krave-user")||"").trim();return n&&t.KRAVE_SMM&&await t.KRAVE_SMM.delete("session:"+await sessionHash(n)),json(t,e,200,{ok:!0})}if("clients-refresh"===r)return json(t,e,200,await clientsRefresh(t,a.users));if("clients-snapshot"===r){const a=await clientsSnapshot(t,n);return a?json(t,e,200,a):json(t,e,503,{error:"Clientes no disponibles"})}if("clients-stats"===r){const r=await clientsStats(t,a.username,n);return r?json(t,e,200,r):json(t,e,404,{error:"Artista no encontrado"})}if("clients-snapshot-ingest"===r){if(!(t.KRAVE_INGEST_TOKEN&&await timingSafe(String(e.headers.get("x-krave-ingest")||"").trim(),String(t.KRAVE_INGEST_TOKEN).trim())))return json(t,e,401,{error:"No autorizado"});const n=a.usuarios&&"object"==typeof a.usuarios?a.usuarios:{},r=await clientsSnapshotStored(t),o={...r&&r.usuarios||{}};let s=0;for(const e of CLIENTS_IG){const t=n[e];t&&"object"==typeof t&&null!=t.follower_count&&Number.isFinite(Number(t.follower_count))&&(o[e]={username:e,full_name:String(t.full_name||""),follower_count:Number(t.follower_count),following_count:null==t.following_count?null:Number(t.following_count),media_count:null==t.media_count?null:Number(t.media_count),biography:String(t.biography||""),is_verified:!!t.is_verified,is_private:!!t.is_private,profile_pic_url:String(t.profile_pic_url||""),updatedAt:String(t.updatedAt||(new Date).toISOString()),source:"kraveai-interno"},s++)}const i={usuarios:o,total:CLIENTS_IG.length,updated:s,updatedAt:s?(new Date).toISOString():r&&r.updatedAt||(new Date).toISOString(),checkedAt:(new Date).toISOString(),source:"kraveai-interno"};return t.KRAVE_SMM&&await t.KRAVE_SMM.put(CLIENTS_SNAP_KEY,JSON.stringify(i)).catch(()=>{}),await clientsHistoryRecord(t,o).catch(()=>null),json(t,e,200,{ok:!0,total:i.total,updated:s,updatedAt:i.updatedAt})}if("wallet"===r||"create-recharge"===r||"upload-recharge-receipt"===r||"recharges"===r||"approve-recharge"===r||"reject-recharge"===r||"admin-adjust-coins"===r||"admin-set-coins"===r){if(!t.KRAVE_SMM)return json(t,e,503,{error:"Wallet no configurada"});const n=o?{username:"Admin",name:"Admin"}:await sessionUser(t,e);if("wallet"===r){if(!n)return json(t,e,401,{error:"Inicia sesión con tu cuenta"});const r=o&&a.username?normUsername(a.username):n.username;if("Admin"===r)return json(t,e,200,{ok:!0,wallet:{username:"Admin",coins:null,coinsPerMXN:10,transactions:[]},bank:await paymentConfig(t),recharges:[]});const[s,i,c]=await Promise.all([ensureWalletLevel(t,r),listRecharges(t,r),paymentConfig(t)]),l=s.wallet;return await cleanupRecharges(t,i,c),json(t,e,200,{ok:!0,wallet:publicWallet(l,o),level:s.level,bank:c,bankConfigured:Object.keys(RECHARGE_METHODS).some(e=>methodConfigured(c,e)),methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(e=>[e,methodConfigured(c,e)])),recharges:(o?i.filter(e=>"cancelled"!==e.status).slice(0,30):visibleClientRecharges(i,c)).map(e=>{const t=publicRecharge(e,o);return o&&e.username===r&&(t.accountCoins=centsCoins(l.balanceCents),t.balanceAfterCoins=t.accountCoins+t.coinsToCredit),t})})}if("create-recharge"===r){if(o)return json(t,e,400,{error:"Admin no recarga coins: entra como cliente"});if(!n)return json(t,e,401,{error:"Inicia sesión con tu cuenta para recargar"});const r=Math.round(Number(null!=a.coins?a.coins:mxnToCoins(a.amountMXN||0))),s=await ensureWalletLevel(t,n.username),i=s.level?.minRecharge||1e4;if(!(r>=i)||r>1e6)return json(t,e,400,{error:`Recarga mínima ${i.toLocaleString("es-MX")} coins para tu nivel ${s.level?.name||"Nuevo"} y máxima 1,000,000 coins`,level:s.level});const c=Math.round(100*coinsToMXN(r))/100,l=RECHARGE_METHODS[a.method]?a.method:"",d=await paymentConfig(t),u=!!l&&methodConfigured(d,l);if(!u)return json(t,e,409,{error:"Ese método de recarga no está disponible",methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(e=>[e,methodConfigured(d,e)])),bank:d});for(const e of await listRecharges(t,n.username))"pending"!==e.status||e.receipt||(e.status="cancelled",e.cancelledAt=(new Date).toISOString(),e.cancelReason="superseded",await saveRecharge(t,e));let m=rechargeCode(r);for(;await getRecharge(t,m);)m=rechargeCode(r);const p=rechargeDue(d,l,c),g={code:m,username:n.username,accountName:n.name||n.username,level:s.level,method:l,methodLabel:RECHARGE_METHODS[l],amountMXN:c,...p,coins:r,coinScaleVersion:2,concept:m,status:"pending",createdAt:(new Date).toISOString(),expiresAt:new Date(Date.now()+864e5).toISOString()};await saveRecharge(t,g),await notifyKrave(t,["admin",n.username],"recharge_created","🧾 Recarga creada",`@${n.username} · ${r.toLocaleString("es-MX")} coins · código ${m}`,"recharge-created:"+m);const f="bank"===l?`${d.bank||"la cuenta indicada"}${d.clabe?" CLABE "+d.clabe:d.account?" cuenta "+d.account:""}`:"card"===l?"el enlace de pago con tarjeta":"binance"===l?`Binance Pay ID ${d.binancePayId}`:`la wallet USDT ${d.usdtAddress}${d.usdtNetwork?" ("+d.usdtNetwork+")":""}`;return json(t,e,200,{ok:!0,recharge:publicRecharge(g),bank:d,bankConfigured:u,methodConfigured:u,instructions:`Paga exactamente ${p.amountDue} ${p.currencyDue} por ${RECHARGE_METHODS[l]} a ${f} y pon como concepto/nota ${m}. Sube tu comprobante; al aprobar Admin recibes ${r.toLocaleString("es-MX")} coins.`})}if("upload-recharge-receipt"===r){if(!n)return json(t,e,401,{error:"Inicia sesión con tu cuenta"});const r=await getRecharge(t,String(a.code||"").toUpperCase());if(!r)return json(t,e,404,{error:"Recarga no encontrada"});if(!o&&r.username!==n.username)return json(t,e,404,{error:"Recarga no encontrada"});if("approved"===r.status)return json(t,e,409,{error:"Recarga ya aprobada"});if("cancelled"===r.status||"rejected"===r.status)return json(t,e,409,{error:"Esta recarga ya no está activa; genera una nueva"});const s=String(a.dataUrl||"");if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(s)||s.length>18e5)return json(t,e,400,{error:"Comprobante inválido o mayor a 1.3 MB"});if(!r.receipt&&rechargeExpired(r))return json(t,e,410,{error:"Este código venció; genera una recarga nueva y paga con el código nuevo"});r.receipt={name:String(a.name||"comprobante").slice(0,120),dataUrl:s,uploadedAt:(new Date).toISOString(),hash:await receiptHash(s)},r.status="receipt_uploaded",r.adminNotice={type:"recharge_receipt",seen:!1,at:(new Date).toISOString()},r.fraud=await fraudCheckRecharge(t,r),await saveRecharge(t,r);const i="critical"===r.fraud.level||"high"===r.fraud.level;return await notifyKrave(t,["admin",r.username],"recharge_receipt",i?"⚠️ Comprobante repetido":"📎 Comprobante recibido",`@${r.username} subió comprobante · ${correspondingCoins(r).toLocaleString("es-MX")} coins · código ${r.code}`+(i?" · ⚠️ "+r.fraud.reasons.join("; "):""),"recharge-receipt:"+r.code+":"+r.receipt.uploadedAt),json(t,e,200,{ok:!0,recharge:publicRecharge(r,o)})}if("recharges"===r){if(!n)return json(t,e,401,{error:"Inicia sesión con tu cuenta"});const a=await listRecharges(t,o?null:n.username),r=await paymentConfig(t);await cleanupRecharges(t,a,r);const s=o?a.filter(e=>"cancelled"!==e.status).slice(0,100):visibleClientRecharges(a,r),i=new Map;if(o)for(const e of[...new Set(s.map(e=>e.username).filter(Boolean))])i.set(e,centsCoins((await getWallet(t,e)).balanceCents));const c=a.filter(e=>["pending","receipt_uploaded"].includes(e.status));return json(t,e,200,{ok:!0,recharges:s.map(e=>{const t=publicRecharge(e,o);return o&&(t.accountCoins=i.get(e.username)??0,t.balanceAfterCoins=t.accountCoins+t.coinsToCredit),t}),bank:r,pendingReceipts:o?a.filter(e=>"receipt_uploaded"===e.status).length:0,pendingRecharges:o?c.length:0,pendingCoins:o?c.reduce((e,t)=>e+correspondingCoins(t),0):0})}if("approve-recharge"===r||"reject-recharge"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});const n=await getRecharge(t,String(a.code||"").toUpperCase());if(!n)return json(t,e,404,{error:"Recarga no encontrada"});if(!0!==a.confirm)return json(t,e,400,{error:"Confirma Sí o No antes de decidir este pago"});if("reject-recharge"===r)return"approved"===n.status?json(t,e,409,{error:"Recarga ya aprobada"}):"cancelled"===n.status||"rejected"===n.status?json(t,e,200,{ok:!0,duplicate:!0,recharge:publicRecharge(n,!0),wallet:publicWallet(await getWallet(t,n.username),!0)}):(n.status="rejected",n.rejectedAt=(new Date).toISOString(),n.rejectedBy="Admin",await saveRecharge(t,n),await notifyKrave(t,["admin",n.username],"recharge_rejected","❌ Recarga rechazada",`@${n.username} · código ${n.code}`,"recharge-rejected:"+n.code),json(t,e,200,{ok:!0,recharge:publicRecharge(n,!0),wallet:publicWallet(await getWallet(t,n.username),!0)}));if("approved"===n.status)return json(t,e,200,{ok:!0,duplicate:!0,recharge:publicRecharge(n,!0),wallet:publicWallet(await getWallet(t,n.username),!0)});if("cancelled"===n.status||"rejected"===n.status)return json(t,e,409,{error:"Esta recarga ya no está activa"});if(n.receipt){if(n.fraud=await fraudCheckRecharge(t,n),await saveRecharge(t,n),("critical"===n.fraud.level||"high"===n.fraud.level)&&!0!==a.fraudOverride)return json(t,e,409,{error:"⚠️ Antifraude: "+n.fraud.reasons.join("; ")+". Revisa el comprobante; si de verdad llegó otro pago, aprueba de nuevo confirmando la alerta.",fraud:n.fraud,needsFraudOverride:!0});!0===a.fraudOverride&&(n.fraudOverride={at:(new Date).toISOString(),by:"Admin",level:n.fraud.level})}const s=correspondingCoins(n),i=Math.round(100*Number(n.amountMXN||coinsToMXN(s)))/100;if(!(s>0)||s>1e6)return json(t,e,400,{error:"Coins de la recarga inválidos"});const c=await walletMove(t,n.username,coinCents(s),"recharge",`Recarga aprobada ${n.code}`,"recharge:"+n.code);return n.status="approved",n.approvedMXN=i,n.coins=s,n.coinsCredited=s,n.coinScaleVersion=2,n.approvedAt=(new Date).toISOString(),n.approvedBy="Admin",n.confirmedByAdmin=!0,await saveRecharge(t,n),json(t,e,200,{ok:!0,recharge:publicRecharge(n,!0),wallet:publicWallet(c.wallet,!0)})}if("admin-set-coins"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});if(!0!==a.confirm)return json(t,e,400,{error:"Confirma Sí antes de cambiar el saldo"});const n=normUsername(a.username),r=await getUser(t,n);if(!r)return json(t,e,404,{error:"Usuario no existe"});const s="cancel"===a.mode,i=s?0:Math.round(100*Number(a.balanceCoins))/100;if(!Number.isFinite(i)||i<0||i>1e6)return json(t,e,400,{error:"Saldo exacto inválido: escribe de 0 a 1,000,000 coins"});const c=await walletSetBalance(t,n,coinCents(i),s?"admin_cancel_coins":"admin_set_balance",String(a.note||(s?"Coins cancelados por Admin desde Cuentas":"Saldo exacto fijado por Admin desde Cuentas")).slice(0,160));return json(t,e,200,{ok:!0,mode:s?"cancel":"set",beforeCoins:centsCoins(c.beforeCents),deltaCoins:centsCoins(c.deltaCents),user:{...publicUser(r),coins:centsCoins(c.wallet.balanceCents)},wallet:publicWallet(c.wallet,!0)})}if("admin-adjust-coins"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});if(!0!==a.confirm)return json(t,e,400,{error:"Confirma Sí antes de ajustar coins"});const n=normUsername(a.username),r=await getUser(t,n);if(!r)return json(t,e,404,{error:"Usuario no existe"});const s=Math.round(100*Number(a.coins||0))/100;if(!s||Math.abs(s)>1e6)return json(t,e,400,{error:"Cantidad de coins inválida"});const i=await walletMove(t,n,coinCents(s),"admin_adjust",String(a.note||"Ajuste Admin").slice(0,160),null);return json(t,e,200,{ok:!0,user:{...publicUser(r),coins:centsCoins(i.wallet.balanceCents)},wallet:publicWallet(i.wallet,!0)})}}if("own-ig-service-accounts"===r){if(!(o?{username:"Admin",name:"Admin"}:await sessionUser(t,e)))return json(t,e,401,{error:"Inicia sesión para ver las cuentas propias activas"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"KraveAI no configurado"});const{accounts:n,tasks:a}=await loadOwnIg(t),r=publicOwnIg(n,a).accounts.filter(e=>o||e.ready).map(e=>({id:e.id,username:e.username,ready:e.ready,statusText:e.statusText,mode:e.mode,tasksDone:e.tasksDone,nextAllowedAt:e.nextAllowedAt}));return json(t,e,200,{ok:!0,accounts:r,readyAccounts:r.filter(e=>e.ready).length,priceCoins:500,maxComments:200,limits:{perAccountPerDay:8,cooldownMinutes:"12-25 aleatorio",quietHours:"23:00-07:00 America/Mexico_City"}})}if("catalog"===r){const r=await snapshotCatalog(t,e,a,o,n);if(r)return r;const s=await preparedCatalog(t,!!a.refresh&&o),i=String(a.sort||"recommended");let c=s.sorted[i]||s.sorted.recommended;if(a.network||a.type||a.category||a.q){const e=a.q?norm(a.q):"";c=c.filter(t=>(!a.network||t.network===a.network)&&(!a.type||t.type===a.type)&&(!a.category||brandText(t.category)===brandText(a.category))&&(!e||(t._search||norm(`${t.id} ${t.category} ${t.name}`)).includes(e)))}const l=c.length,d=Math.max(0,Number(a.offset||0)),u=Math.min(500,Math.max(1,Number(a.limit||100))),m=a.network||a.type||a.category||a.q?null:`${o?1:0}|${i}|${d}|${u}`;if(m&&s.pageCache.has(m))return jsonRaw(t,e,200,s.pageCache.get(m));const p={total:l,totalCatalog:s.services.length,pricing:{coinsPerMXN:10,anchorCoins:mxnToCoins(s.cfg.anchorMXN),anchor:"Instagram Seguidores 100,000 = "+(100*mxnToCoins(s.cfg.anchorMXN)).toLocaleString("es-MX")+" coins"},categories:s.categories,syncedAt:new Date(s.at).toISOString(),services:c.slice(d,d+u).map(e=>publicService(e,s.prices,o))},g=JSON.stringify(p);return m&&s.pageCache.set(m,g),jsonRaw(t,e,200,g)}if("analyze-link"===r||"generate-comments"===r||"analyze-photo"===r){const n=String(a.link||"").trim();if(!n&&"analyze-photo"!==r)return json(t,e,400,{error:"Pega primero el enlace de la foto: KraveAI lo lee antes de generar los comentarios."});const o="analyze-photo"===r?await analyzeUploadedPhoto(t,a.image):await analyzeIgLink(t,n),s=String(a.name||"").trim().slice(0,60),i=String(a.context||"").trim().slice(0,160),c=s||o.name||"",l=commentDetailsFrom("",i),d=[...new Set([...o.details||[],...l.details])].slice(0,8),u=i||o.context||l.labels.join(" · "),m=o.gender||l.gender||a.gender||"";if("analyze-link"===r||"analyze-photo"===r){const n=Math.max(1,Math.min(1e3,Math.round(Number(a.count||100)||100))),r=o.read||i?naturalComments(c,u,n,d,Number(a.seed||Date.now()),o.username||a.username||"",m):[];return json(t,e,200,{ok:!0,...o,name:c,context:u,details:d,gender:m,comments:r,unique:new Set(r.map(commentCoreKey)).size})}if(!o.read&&!i)return json(t,e,422,{error:"No pude leer esa foto desde el link (puede ser privada o Instagram bloqueó la lectura). Escribe qué se ve en la foto y genero los comentarios sobre eso, sin inventar.",analysis:o});const p=naturalComments(c,u,Math.max(1,Math.min(1e3,Math.round(Number(a.count||100)||100))),d,Number(a.seed||Date.now()),o.username||a.username||"",m),g=new Set(p.map(commentCoreKey)).size;return json(t,e,200,{ok:!0,name:c,context:u,details:d,gender:m,detected:o.detected,analysis:{...o,name:c,context:u,details:d,gender:m},comments:p,unique:g})}if("intelligence-audit"===r)return o?json(t,e,200,await intelligenceAudit(t)):json(t,e,401,{error:"Admin requerido"});if("pricing-config"===r){const n=await pricingConfig(t);return json(t,e,200,o?{ok:!0,...n,coinsPerMXN:10,anchorCoins:mxnToCoins(n.anchorMXN)}:{ok:!0,coinsPerMXN:10,anchorCoins:mxnToCoins(n.anchorMXN)})}if("set-pricing-config"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"KraveAI no configurado"});const n=mergePricing({...await pricingConfig(t),anchorMXN:a.anchorMXN,fxMXN:a.fxMXN,minMargin:a.minMargin,floors:a.floors});return await t.KRAVE_SMM.put("pricing-config",JSON.stringify(n)),invalidateCatalog(),json(t,e,200,{ok:!0,...n})}if("payment-config"===r)return json(t,e,200,await paymentConfig(t));if("set-payment-config"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});const n=await paymentConfig(t),r=(...e)=>{for(const t of e)if(null!=a[t])return a[t]},s={...n},i={bank:r("bank"),holder:r("holder","cardHolder"),clabe:r("clabe"),account:r("account"),cardLink:r("cardLink","card"),binancePayId:r("binancePayId","binanceId"),usdtAddress:r("usdtAddress"),usdtNetwork:r("usdtNetwork"),usdtRateMXN:r("usdtRateMXN","usdtRate")};for(const[e,t]of Object.entries(i))void 0!==t&&(s[e]=t);s.clabe=String(s.clabe||"").replace(/\D/g,"").slice(0,18),s.account=String(s.account||"").replace(/[^\d-]/g,"").slice(0,30),s.bank=String(s.bank||"").slice(0,80),s.holder=String(s.holder||"").slice(0,120),s.cardLink=String(s.cardLink||"").slice(0,300),s.binancePayId=String(s.binancePayId||"").trim().slice(0,80),s.usdtAddress=String(s.usdtAddress||"").trim().slice(0,120),s.usdtNetwork=String(s.usdtNetwork||"").slice(0,30);const c=normalizePaymentConfig(s);if(c.cardLink&&!/^https:\/\//.test(c.cardLink))return json(t,e,400,{error:"El enlace de tarjeta debe empezar con https://"});if(c.clabe&&18!==c.clabe.length)return json(t,e,400,{error:"La CLABE debe tener 18 dígitos"});await t.KRAVE_SMM.put("payment-config",JSON.stringify(c));const l=await paymentConfig(t);return await cleanupRecharges(t,await listRecharges(t),l),json(t,e,200,{ok:!0,...l,methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(e=>[e,methodConfigured(l,e)]))})}if("create-payment"===r){const n=o?{username:"Admin",name:"Admin"}:await sessionUser(t,e);if(!n)return json(t,e,401,{error:"Inicia sesión con tu cuenta para pedir"});const r=await preparedCatalog(t),s=r.byId.get(Number(a.service));if(!s)return json(t,e,400,{error:"Servicio no existe"});const i=effectivePrice(s,r.prices);if(!(i.enabled&&i.price>0))return json(t,e,409,{error:"Precio a consultar"});if(i.price<s._minSafePrice)return json(t,e,409,{error:"Precio bajo costo seguro: no se cobra para no perder"});let c;try{c=parseCustomComments(s,a)}catch(n){return json(t,e,n.status||400,{error:n.message})}const l=c?c.length:Number(a.quantity),d=String(a.link||"").trim();if(!Number.isInteger(l)||l<s.min||s.max&&l>s.max)return json(t,e,400,{error:`Cantidad debe estar entre ${s.min} y ${s.max}`});let u;try{u=new URL(d.startsWith("http")?d:`https://${d}`)}catch{return json(t,e,400,{error:"Enlace inválido"})}const m=await paymentConfig(t),p=!(!m.clabe&&!m.account);let g=payCode();for(;await getPayment(t,g);)g=payCode();const f={code:g,username:n.username,accountName:n.name||n.username,service:s.id,serviceName:brandText(s.name),network:s.network,type:s.type,link:u.toString(),quantity:l,...c?{comments:c.join("\n"),customComments:c.length}:{},amountMXN:orderAmountMXN(s,i.price,l),amountCoins:mxnToCoins(orderAmountMXN(s,i.price,l)),coinScaleVersion:2,concept:g,status:"pending",createdAt:(new Date).toISOString(),expiresAt:new Date(Date.now()+864e5).toISOString()};await savePayment(t,f);const h=await syncPaymentOrder(t,f,s);return json(t,e,200,{ok:!0,payment:publicPayment(f,o),order:publicOrder(h,o),bank:m,bankConfigured:p,instructions:p?`Transfiere exactamente $${f.amountMXN.toFixed(2)} MXN (pesos mexicanos) a ${m.bank||"la cuenta indicada"}${m.clabe?" CLABE "+m.clabe:m.account?" cuenta "+m.account:""} y pon como concepto ${g}. Total: ${mxnToCoins(f.amountMXN).toLocaleString("es-MX")} coins.`:"Pedido registrado. Admin aún debe configurar la cuenta bancaria para pagar."})}if("upload-receipt"===r){const n=String(a.code||"").toUpperCase(),r=await getPayment(t,n);if(!r)return json(t,e,404,{error:"Código no encontrado"});if("paid"===r.status)return json(t,e,409,{error:"Pago ya confirmado"});const s=String(a.dataUrl||"");if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(s)||s.length>18e5)return json(t,e,400,{error:"Comprobante inválido o mayor a 1.3 MB"});r.receipt={name:String(a.name||"comprobante").slice(0,120),dataUrl:s,uploadedAt:(new Date).toISOString()},r.status="receipt_uploaded",await savePayment(t,r);const i=await syncPaymentOrder(t,r);return json(t,e,200,{ok:!0,payment:publicPayment(r,o),order:publicOrder(i,o)})}if("payment-status"===r){const n=await getPayment(t,String(a.code||"").toUpperCase());return n?json(t,e,200,{payment:publicPayment(n,o),bank:await paymentConfig(t)}):json(t,e,404,{error:"Código no encontrado"})}if("payments"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});const n=await t.KRAVE_SMM.get("payment-index","json").catch(()=>[])||[],r=[];for(const e of n.slice(0,100)){const n=await getPayment(t,e);n&&r.push(o&&a.includeReceipt?{...n,amountCoins:mxnToCoins(n.amountMXN)}:publicPayment(n,!0))}return json(t,e,200,{payments:r})}if("confirm-payment"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});const r=await getPayment(t,String(a.code||"").toUpperCase());if(!r)return json(t,e,404,{error:"Código no encontrado"});if("paid"!==r.status&&!1!==a.createOrder&&!r.order){const n=(await preparedCatalog(t)).byId.get(r.service);if(!n)return json(t,e,409,{error:"Servicio ya no existe: no se ordenó"});const a=n._minSafePrice*r.quantity/1e3;if(r.amountMXN<a)return json(t,e,409,{error:"El costo subió y el pago ya no deja ganancia mínima: no se ordenó, revisar con Admin",minTotalMXN:+a.toFixed(2)})}if("paid"!==r.status){if(!1!==a.createOrder&&!r.order)try{const e=await provider(t,"add",{service:String(r.service),link:r.link,quantity:String(r.quantity),...r.comments?{comments:String(r.comments)}:{}});if(!e.order)throw Object.assign(new Error("KraveAI no devolvió número de pedido"),{status:502});r.order=e.order,r.orderedAt=(new Date).toISOString()}catch(e){r.lastError=e.message||"No se pudo enviar con KraveAI",await savePayment(t,r);const n=await syncPaymentOrder(t,r);throw n.status="send_failed",n.lastError=r.lastError,await saveOrder(t,n),e}r.status="paid",r.paidAt=(new Date).toISOString(),r.confirmedBy="Admin",r.lastError=null,await savePayment(t,r)}let s=await syncPaymentOrder(t,r);return s?.providerOrder&&(s=await refreshOrder(t,s),scheduleOwnIgAutoComment(t,n,s)),json(t,e,200,{ok:!0,payment:publicPayment(r,!0),order:s?publicOrder(s,!0):null})}if("reject-payment"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});const n=await getPayment(t,String(a.code||"").toUpperCase());if(!n)return json(t,e,404,{error:"Código no encontrado"});if("paid"===n.status)return json(t,e,409,{error:"Pago ya confirmado"});n.status="rejected",n.rejectedAt=(new Date).toISOString(),await savePayment(t,n);const r=await syncPaymentOrder(t,n);return json(t,e,200,{ok:!0,payment:publicPayment(n,!0),order:publicOrder(r,o)})}if("ticket-queue"===r||"ticket-sent"===r||"ticket-reply"===r||"ticket-open"===r||"rescue-status"===r||"avg-times"===r){if(!o&&!await museProcessorOk(e))return json(t,e,401,{error:"Procesador no autorizado"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"Incidencias no configuradas"});if("ticket-queue"===r){await monitorIncidents(t,null,30).catch(()=>null);const n=await listOrders(t),a=pendingSpeedTickets(n),r=pendingCancelTickets(n),o=[];r.length&&o.push({request:"Cancel",ids:r,message:`Please cancel these orders, they have not delivered anything after speed up and we will reorder with a faster service: ${r.join(", ")}. Thank you.`}),a.length&&o.push({request:"Speed Up",ids:a,message:`Please speed up these orders, they have not started or are moving too slowly: ${a.join(", ")}. Thank you.`});const s=[...new Set([...r,...a])];return s.length&&await notifyKrave(t,["admin"],"ticket_pending","🎫 Ticket automático en proceso",`Estoy enviando ticket para ${s.length} pedido(s): ${s.join(", ")}`,"ticket-queue:"+s.join(",")),json(t,e,200,{ok:!0,pending:s,speedPending:a,cancelPending:r,tickets:o,subject:"Order",request:o[0]?.request||"Speed Up",message:o[0]?.message||null,checkedAt:(new Date).toISOString()})}if("avg-times"===r){const n=a.times&&"object"==typeof a.times?a.times:{},r={};for(const[e,t]of Object.entries(n)){const n=String(e).replace(/\D/g,""),a=Number(t);n&&a>0&&a<1e5&&(r[n]=Math.round(a))}const o={...(await t.KRAVE_SMM.get("service-avg-times","json").catch(()=>null)||{}).times||{},...r};return await t.KRAVE_SMM.put("service-avg-times",JSON.stringify({times:o,updatedAt:(new Date).toISOString()})),json(t,e,200,{ok:!0,saved:Object.keys(r).length,total:Object.keys(o).length})}if("rescue-status"===r){const n=new Set((a.providerOrders||[]).map(String));let r=(await listOrders(t)).filter(e=>!n.size||n.has(String(e.providerOrder||"")));if(a.refresh)for(const e of r)await refreshOrder(t,e).catch(()=>e);return r=(await listOrders(t)).filter(e=>!n.size||n.has(String(e.providerOrder||""))),json(t,e,200,{ok:!0,orders:r.map(e=>({id:e.id,providerOrder:e.providerOrder,username:e.username,service:e.service,type:e.type,quantity:e.quantity,delivered:e.delivered,remains:e.remains,status:e.providerStatus||e.status,orderedAt:e.orderedAt||e.createdAt,serviceCancel:e.serviceCancel,rescueState:e.rescueState||null,rescueCheckedAt:e.rescueCheckedAt||null,replacementProviderOrder:e.replacementProviderOrder||null,rescueCandidates:(e.rescuePlan?.candidates||[]).map(e=>({id:e.id,avgMins:e.avgMins||null,estMins:e.estMins||null,minsSource:e.minsSource||null,costMXN:e.costMXN})),incidents:(e.incidents||[]).map(e=>({type:e.type,status:e.status,ticketId:e.ticketId||null,ticketSentAt:e.ticketSentAt||null,ticketReplyAt:e.ticketReplyAt||null,ticketAttempts:e.ticketAttempts||null,actionLabel:e.actionLabel}))})),checkedAt:(new Date).toISOString()})}if("ticket-open"===r){const n=[];for(const e of await listOrders(t))for(const t of e.incidents||[])t.ticketId&&"resolved"!==t.status&&n.push({ticketId:String(t.ticketId),providerOrder:String(e.providerOrder||""),username:e.username||"",lastReplyAt:t.ticketReplyAt||null,lastReply:t.ticketReply?ticketReplyText(t.ticketReply):null});return json(t,e,200,{ok:!0,open:n,checkedAt:(new Date).toISOString()})}const n=String(a.ticketId||"").replace(/\D/g,"").slice(0,20);if("ticket-reply"===r){if(!n||!String(a.text||"").trim())return json(t,e,400,{error:"Falta número de ticket o respuesta"});const r=Array.isArray(a.providerOrders)?a.providerOrders.map(e=>String(e).replace(/\D/g,"")).filter(Boolean).slice(0,50):[],o=await recordTicketReply(t,n,a.text,a.status||"",r);return json(t,e,200,{ok:!0,ticketId:n,...o})}const s=Array.isArray(a.providerOrders)?a.providerOrders.map(e=>String(e).replace(/\D/g,"")).filter(Boolean).slice(0,50):[];if(!n||!s.length)return json(t,e,400,{error:"Falta número de ticket o pedidos"});const i=await markTicketSent(t,n,s);return json(t,e,200,{ok:!0,ticketId:n,providerOrders:s,marked:i})}if("support-history"===r||"support-send"===r||"support-admin-list"===r||"support-admin-reply"===r||"support-admin-agent"===r){if(!t.KRAVE_SMM)return json(t,e,503,{error:"Soporte no configurado"});if("support-admin-list"===r||"support-admin-reply"===r||"support-admin-agent"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});if("support-admin-agent"===r)return json(t,e,200,await kravionAgentData(t));if("support-admin-list"===r){const n=await t.KRAVE_SMM.get("support-index","json").catch(()=>[])||[],a=[];for(const e of n.slice(0,50)){const n=await supportThread(t,e);if(n.messages.length){const r=await ensureWalletLevel(t,e).catch(()=>({level:null}));a.push({username:e,level:r.level,updatedAt:n.updatedAt,last:n.messages[n.messages.length-1],messages:n.messages.slice(-20)})}}return a.sort((e,t)=>Number(t.level?.rank||0)-Number(e.level?.rank||0)||String(t.updatedAt||"").localeCompare(String(e.updatedAt||""))),a.sort((e,t)=>String(t.updatedAt||"").localeCompare(String(e.updatedAt||""))),json(t,e,200,{ok:!0,threads:a})}const n=String(a.username||"").trim().toLowerCase().replace(/^@/,""),s=brandText(String(a.text||"").slice(0,1200));if(!n||!s)return json(t,e,400,{error:"Falta cliente o mensaje"});const i=await supportThread(t,n);return i.messages.push({from:"admin",text:s,at:(new Date).toISOString()}),await saveSupportThread(t,i),await notifyKrave(t,[n],"support_reply","💬 Karmean te respondió en KraveAI",s.slice(0,180),"support-admin:"+n+":"+Date.now()),json(t,e,200,{ok:!0,messages:i.messages.slice(-30)})}const n=o?{username:"Admin",name:"Admin"}:await sessionUser(t,e);if(!n)return json(t,e,401,{error:"Inicia sesión para hablar con Kravion"});const s=await supportThread(t,n.username);if("support-history"===r)return json(t,e,200,{ok:!0,messages:s.messages.slice(-30),greeting:"Karmean está ocupado o durmiendo, pero yo puedo resolver: soy Kravion, el Supremo, guardián de KraveAI 🛡️ Cuéntame el problema y lo reviso en vivo."});const i=String(a.text||"").trim().slice(0,1e3);if(!i)return json(t,e,400,{error:"Escribe tu problema"});if(s.messages.filter(e=>"client"===e.from&&Date.now()-Date.parse(e.at||0)<36e5).length>=30)return json(t,e,429,{error:"Kravion ya tiene tu caso. Espera un poco antes de escribir más."});s.messages.push({from:"client",text:brandText(i),at:(new Date).toISOString()});const c=await supportResolve(t,n,i,o);return s.messages.push({from:"kravion",text:brandText(c.reply),action:c.action,agent:c.agent||null,at:(new Date).toISOString()}),await saveSupportThread(t,s),await notifyKrave(t,["admin"],"support_client","🛡️ Kravion atendió a @"+n.username,`${c.level&&c.level.rank>0?"◆ "+c.level.name+" VIP · prioridad "+c.level.priority+" · ":""}${brandText(i).slice(0,140)} → ${c.action}${c.escalate?" · necesita a Karmean":""}`,"support:"+n.username+":"+Date.now()),await notifyKrave(t,[n.username],"support_reply","💬 Kravion te respondió",brandText(c.reply).slice(0,180),"support-reply:"+n.username+":"+Date.now()),json(t,e,200,{ok:!0,messages:s.messages.slice(-30),reply:brandText(c.reply),action:c.action,agent:c.agent||null})}if("catalog-updates"===r||"catalog-update-post"===r){return(o?{username:"Admin",name:"Admin"}:await sessionUser(t,e))?"catalog-update-post"===r?o?json(t,e,200,await postCreatorUpdate(t,a)):json(t,e,401,{error:"Admin requerido"}):json(t,e,200,publicUpdates(await catalogUpdates(t,!!a.refresh))):json(t,e,401,{error:"Inicia sesión para ver las actualizaciones"})}if("notifications"===r){const n=o?{username:"Admin",name:"Admin"}:await sessionUser(t,e);if(!n)return json(t,e,401,{error:"Inicia sesión para ver notificaciones"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"Notificaciones no configuradas"});const r=String(a.since||""),s=(await t.KRAVE_SMM.get("notifications","json").catch(()=>[])||[]).filter(e=>(e.audiences||[]).includes(o?"admin":n.username)&&(!r||String(e.createdAt)>r)).slice(0,100);return json(t,e,200,{ok:!0,notifications:s,latest:s[0]?.createdAt||r||null,checkedAt:(new Date).toISOString(),admin:o})}if("incidents"===r){const n=o?{username:"Admin",name:"Admin"}:await sessionUser(t,e);if(!n)return json(t,e,401,{error:"Inicia sesión para ver tus incidencias"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"Incidencias no configuradas"});await monitorIncidents(t,o?null:n.username,30).catch(()=>null);let a=await listOrders(t);o||(a=a.filter(e=>e.username===n.username));const r=allPublicIncidents(a,o),s=a.filter(e=>e.providerOrder&&!e.ownService);return json(t,e,200,{ok:!0,incidents:r,open:r.filter(e=>"resolved"!==e.status).length,monitoring:{orders:s.length,refillProtected:s.filter(e=>e.serviceRefill).length,active:s.filter(e=>/pending|processing|progress/i.test(e.providerStatus||e.status||"")).length},checkedAt:(new Date).toISOString(),admin:o,automatic:!0})}if("orders"===r||"order-status"===r){const s=o?{username:"Admin",name:"Admin"}:await sessionUser(t,e);if(!s)return json(t,e,401,{error:"Inicia sesión para ver tus pedidos"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"Pedidos no configurados"});let i=await listOrders(t);if(o||(i=i.filter(e=>e.username===s.username)),i=await syncOwnServiceOrders(t,i),await retryPendingRefunds(t,i),"order-status"===r){const n=String(a.id||a.code||a.order||"");let r=i.find(e=>e.id===n||String(e.providerOrder||"")===n||e.paymentCode===n);return r?(r.ownService?r=(await syncOwnServiceOrders(t,[r]))[0]:r.providerOrder&&(r=await refreshOrder(t,r)),json(t,e,200,{ok:!0,order:publicOrder(r,o),checkedAt:(new Date).toISOString()})):json(t,e,404,{error:"Pedido no encontrado"})}if(o&&n?.waitUntil&&n.waitUntil(processOwnIgQueue(t).catch(()=>null)),!1!==a.refresh){const e=i.filter(e=>e.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(e.providerStatus||e.status||"")&&(!e.lastCheckedAt||Date.now()-Date.parse(e.lastCheckedAt)>15e3)).slice(0,30);for(let n=0;n<e.length;n+=5)await Promise.all(e.slice(n,n+5).map(e=>refreshOrder(t,e)));i=await listOrders(t),o||(i=i.filter(e=>e.username===s.username))}const c=allPublicIncidents(i,o);return json(t,e,200,{ok:!0,orders:i.slice(0,100).map(e=>publicOrder(e,o)),incidents:c,openIncidents:c.filter(e=>"resolved"!==e.status).length,checkedAt:(new Date).toISOString(),admin:o})}if("set-price"===r){if(!o)return json(t,e,401,{error:"Admin requerido"});if(!t.KRAVE_SMM)return json(t,e,503,{error:"KraveAI no configurado"});const n=String(Number(a.service));if(!(Number(n)>0))return json(t,e,400,{error:"Servicio inválido"});const r=await prices(t);if(null===a.price||""===a.price)delete r[n];else{const o=null!=a.priceCoins?coinsToMXN(a.priceCoins):Number(a.price);if(!(o>0))return json(t,e,400,{error:"Precio inválido"});const s=(await preparedCatalog(t)).byId.get(Number(n));if(!s)return json(t,e,400,{error:"Servicio no existe"});if(o<s._minSafePrice)return json(t,e,409,{error:`Precio bajo costo seguro: mínimo ${mxnToCoins(s._minSafePrice).toLocaleString("es-MX")} coins / 1,000 ($${s._minSafePrice.toFixed(2)} MXN) para no perder`,minSafePricePer1000:s._minSafePrice,minSafeCoinsPer1000:mxnToCoins(s._minSafePrice),autoPricePer1000:s._autoPrice,autoPriceCoinsPer1000:mxnToCoins(s._autoPrice)});r[n]={price:o,priceCoins:mxnToCoins(o),currency:"MXN",enabled:!1!==a.enabled,updatedAt:(new Date).toISOString()}}return await t.KRAVE_SMM.put("sale-prices",JSON.stringify(r)),invalidateCatalog(),json(t,e,200,{ok:!0,service:Number(n),sale:r[n]||null})}if("balance"===r)return o?json(t,e,200,await provider(t,"balance")):json(t,e,401,{error:"Admin requerido"});if("add"===r){const r=o?{username:"Admin",name:"Admin"}:await sessionUser(t,e);if(!r)return json(t,e,401,{error:"Inicia sesión con tu cuenta para pedir"});if(-1001===Number(a.service)){if(!t.KRAVE_SMM)return json(t,e,503,{error:"KraveAI no configurado"});const n=String(a.requestId||"").slice(0,80);if(!o&&!n)return json(t,e,400,{error:"Falta identificador del pedido"});if(n){const a=(await listOrders(t)).find(e=>e.requestId===n&&e.username===r.username);if(a)return await syncOwnServiceOrders(t,[a]),json(t,e,200,{ok:!0,order:a.id,record:publicOrder(a,o),duplicate:!0,coinsCharged:a.coinsCharged||0,wallet:o?null:publicWallet(await getWallet(t,r.username))})}const s=String(a.comments||"").split(/\r?\n/).map(e=>e.trim()).filter(Boolean),i=Number(a.quantity);if(!Number.isInteger(i)||i<1||i>200||s.length!==i)return json(t,e,400,{error:`Cuentas propias: escribe de 1 a 200 comentarios, uno por línea, y que la cantidad coincida. Llevas ${s.length}. No se descontó nada.`});if(new Set(s.map(commentCoreKey)).size!==s.length)return json(t,e,400,{error:"Hay comentarios repetidos: cada uno debe ser diferente. No se descontó nada."});if(s.some(e=>e.length>500)||s.join("\n").length>5e4)return json(t,e,400,{error:"Cada comentario puede tener máximo 500 caracteres. No se descontó nada."});const c=String(a.link||"").trim(),l=await resolveIgExactLink(c),d=igShortcode(l);if(!l||!d)return json(t,e,400,{error:/instagram\.com\/share\//i.test(c)?"Instagram no dejó resolver ese enlace compartido a la foto o reel exacto. Pega de nuevo el enlace de Compartir o el URL /p/ o /reel/. No se descontó nada.":"Pega el URL exacto de una foto o reel de Instagram. No se descontó nada."});const u=[...new Set((Array.isArray(a.ownAccountIds)?a.ownAccountIds:[]).map(e=>String(e)).filter(Boolean))].slice(0,50);if(!u.length)return json(t,e,400,{error:"Selecciona al menos una cuenta propia activa. No se descontó nada."});const m=await loadOwnIg(t),p=u.map(e=>m.accounts.find(t=>t.id===e));if(p.some(e=>!e||!ownIgReady(e)))return json(t,e,409,{error:"Una cuenta seleccionada ya no está activa. Recarga la lista y elige una cuenta 🟢 ACTIVA. No se descontó nada."});if(p.some(e=>String(a.link||"").toLowerCase().includes("/"+e.username+"/")))return json(t,e,400,{error:"Una cuenta propia no puede comentar su propia foto. Elige otra cuenta o otro enlace. No se descontó nada."});const g=500*i,f=coinsToMXN(g);let h={id:orderId(),requestId:n||null,username:r.username,accountName:r.name||r.username,service:-1001,serviceName:"Instagram Comentarios · Cuentas propias",network:"instagram",type:"comments",link:l,shortcode:d,quantity:i,customComments:i,ownService:!0,ownAccountIds:u,ownUsernames:p.map(e=>e.username),amountMXN:f,amountCoins:g,coinScaleVersion:2,coinsCharged:o?0:g,coinsRefunded:0,paymentStatus:o?"admin_direct":"coins_paid",status:"queued",providerStatus:"En cola · cuentas propias",providerOrder:null,delivered:0,remains:i,createdAt:(new Date).toISOString()},w=null;if(!o){const a=await getWallet(t,r.username);if(a.balanceCents<coinCents(g))return json(t,e,409,{error:`Coins insuficientes: tienes ${centsCoins(a.balanceCents)} y necesitas ${g}. Recarga ${Math.round(100*(g-centsCoins(a.balanceCents)))/100} coins. No se creó ningún pedido.`,coins:centsCoins(a.balanceCents),needed:g,missing:Math.round(100*(g-centsCoins(a.balanceCents)))/100});try{w=await walletMove(t,r.username,-coinCents(g),"order",`Pedido ${h.id} · Comentarios cuentas propias`,"order:"+n)}catch(n){return json(t,e,n.status||409,{error:n.message,coins:n.coins??null,needed:n.needed??g,missing:n.missing??null})}if(w.duplicate)return json(t,e,409,{error:"Este pedido ya se está procesando. Revisa Pedidos.",wallet:publicWallet(w.wallet)});h.walletBalanceAfter=centsCoins(w.wallet.balanceCents),h.level=walletLevel(w.wallet),h.levelRank=h.level.rank}try{h=await saveOrder(t,h);const n=await ownIgSerial(async()=>{const{accounts:e,tasks:n}=await loadOwnIg(t),a=u.map(t=>e.find(e=>e.id===t));if(a.some(e=>!e||!ownIgReady(e)))throw Object.assign(new Error("Una cuenta seleccionada dejó de estar activa antes de encolar"),{status:409});const o=new Map,i=[],c=[...n],m=new Map(a.map(e=>[e.id,ownIgServiceBase(e,c)]));return s.forEach((e,t)=>{const s=a[t%a.length],u=o.get(s.id)||0;o.set(s.id,u+1);const p={id:crypto.randomUUID(),accountId:s.id,username:s.username,link:l,shortcode:d,comment:e,status:"queued",processor:"muse"===s.mode?"muse":"session",source:"own_service",orderId:h.id,client:r.username,createdAt:(new Date).toISOString(),completedAt:null,nextAttemptAt:ownIgServiceNextAt(s,c,u,m.get(s.id)),error:null};n.push(p),i.push(p)}),await saveOwnIg(t,e,n),i}),a=p.map(e=>({id:e.id,username:e.username,count:n.filter(t=>t.accountId===e.id).length})).filter(e=>e.count>0);return h.ownAccounts=a,h.ownTaskIds=n.map(e=>e.id),h.ownTasks={done:0,failed:0,queued:n.length,nextAttemptAt:n.map(e=>e.nextAttemptAt).sort()[0]||null},h=await saveOrder(t,h),await notifyOrder(t,h,"order_created","📦 Pedido en cola",`Comentarios cuentas propias · ${i} · @${r.username}`,"order-created:"+h.id),json(t,e,200,{ok:!0,order:h.id,record:publicOrder(h,o),service:-1001,quantity:i,saleTotalCoins:g,...o?{saleTotalMXN:f}:{},coinsCharged:h.coinsCharged||0,queued:n.length,accounts:a,nextAttemptAt:h.ownTasks.nextAttemptAt,wallet:o?null:publicWallet(await getWallet(t,r.username))})}catch(e){h.status="send_failed",h.providerStatus="No se envió",h.lastError=e.message||"No se pudo encolar";let n=!1;if(w)try{await refundOrderCoins(t,h,coinCents(h.coinsCharged),"Reembolso automático: no se pudo encolar en cuentas propias","refund:"+h.id),n=coinCents(h.coinsRefunded)>=coinCents(h.coinsCharged)}catch{h.status="refund_pending",h.paymentStatus="refund_pending"}throw await saveOrder(t,h).catch(()=>{}),Object.assign(new Error("No se encoló: "+(e.message||"error")+(w?n?` · Se te regresaron ${h.coinsCharged} coins.`:" · Tus coins quedaron en reembolso automático, revisa Pedidos.":"")),{status:e.status||502,orderRecord:publicOrder(h,o),wallet:w?publicWallet(await getWallet(t,r.username)):null})}}const s=await preparedCatalog(t),i=s.byId.get(Number(a.service));if(!i)return json(t,e,400,{error:"Servicio no existe en catálogo sincronizado"});const c=effectivePrice(i,s.prices);if(!(c.enabled&&c.price>0))return json(t,e,409,{error:"Precio a consultar"});if(c.price<i._minSafePrice)return json(t,e,409,{error:"Precio bajo costo seguro: no se ordena para no perder"});let l;try{l=parseCustomComments(i,a)}catch(n){return json(t,e,n.status||400,{error:n.message})}const d=l?l.length:Number(a.quantity),u=String(a.link||"").trim();if(!Number.isInteger(d)||d<i.min||i.max&&d>i.max)return json(t,e,400,{error:`Cantidad debe estar entre ${i.min} y ${i.max}`});let m;try{m=new URL(u.startsWith("http")?u:`https://${u}`)}catch{return json(t,e,400,{error:"Enlace inválido"})}if(!["http:","https:"].includes(m.protocol))return json(t,e,400,{error:"Enlace inválido"});const p={service:String(i.id),link:m.toString(),quantity:String(d)};l&&(p.comments=l.join("\n")),a.runs&&i.dripfeed&&(p.runs=String(Math.max(1,Number(a.runs))),p.interval=String(Math.max(1,Number(a.interval||60))));const g=String(a.requestId||"").slice(0,80);if(!o&&!g)return json(t,e,400,{error:"Falta identificador del pedido"});if(g&&t.KRAVE_SMM){const n=(await listOrders(t)).find(e=>e.requestId===g&&e.username===r.username);if(n)return await retryPendingRefunds(t,[n]),json(t,e,200,{ok:!0,order:n.providerOrder,record:publicOrder(n,o),duplicate:!0,wallet:o?null:publicWallet(await getWallet(t,r.username))})}const f=!0===a.combo&&"instagram"===i.network&&["likes","views","comments","saves","shares"].includes(i.type)&&/instagram\.com\/(p|reel|tv|share)\//i.test(u),h=/instagram\.com\/p\//i.test(u),w={likes:5e3,views:1e5,comments:100,saves:1e3,shares:1e3},b=h?{likes:4800,comments:100,saves:70,shares:30}:{likes:2400,views:2400,comments:100,saves:70,shares:30},S=f&&5e3===Number(a.comboSize)&&null!=b[i.type]&&d===w[i.type];if(f&&5e3===Number(a.comboSize)&&!S)return json(t,e,400,{error:"El Servicio Premium Artista Pequeño tiene cantidades fijas. Recarga la app e inténtalo otra vez. No se descontó nada."});const v=f&&!S,y=orderAmountMXN(i,c.price,d),A=S?coinsToMXN(b[i.type]):v?Math.round(y/2*100)/100:y,k=S?b[i.type]:mxnToCoins(A);if(S&&i._rate>0&&A<i._rate*(s.cfg?.fxMXN||19)*d/1e3*2)return json(t,e,409,{error:"Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada."});let M,_={id:orderId(),requestId:g||null,username:r.username,accountName:r.name||r.username,service:i.id,serviceName:brandText(i.name),network:i.network,type:i.type,link:m.toString(),quantity:d,...l?{customComments:l.length,commentsText:l.join("\n")}:{},amountMXN:A,amountCoins:k,...f?{combo:!0,comboSize:Number(a.comboSize)||null,comboDiscount:S?"precio fijo 5,000 coins":"-50%",fullAmountCoins:mxnToCoins(y)}:{},serviceRefill:!!i.refill,serviceCancel:!!i.cancel,expectedStartHours:i._stats?.startHours??null,speedPerDay:i._stats?.speedMax??null,coinScaleVersion:2,coinsCharged:o?0:k,coinsRefunded:0,paymentStatus:o?"admin_direct":"coins_paid",status:"sending",providerStatus:null,providerOrder:null,createdAt:(new Date).toISOString()},C=null;if(!o){if(!(k>0))return json(t,e,409,{error:"Cargo en coins inválido: no se creó el pedido"});const n=await getWallet(t,r.username);if(n.balanceCents<coinCents(k))return json(t,e,409,{error:`Coins insuficientes: tienes ${centsCoins(n.balanceCents)} y necesitas ${k}. Recarga ${Math.round(100*(k-centsCoins(n.balanceCents)))/100} coins. No se creó ningún pedido.`,coins:centsCoins(n.balanceCents),needed:k,missing:Math.round(100*(k-centsCoins(n.balanceCents)))/100});try{C=await walletMove(t,r.username,-coinCents(k),"order",`Pedido ${_.id} · ${i.name}`,"order:"+g)}catch(n){return json(t,e,n.status||409,{error:n.message,coins:n.coins??null,needed:n.needed??k,missing:n.missing??null})}if(C.duplicate)return json(t,e,409,{error:"Este pedido ya se está procesando. Revisa Pedidos.",wallet:publicWallet(C.wallet)});_.walletBalanceAfter=centsCoins(C.wallet.balanceCents),_.level=walletLevel(C.wallet),_.levelRank=_.level.rank}try{_=await saveOrder(t,_)}catch(e){if(C)try{await refundOrderCoins(t,_,coinCents(k),"Reembolso automático: no se pudo registrar el pedido","refund:"+_.id)}catch{_.status="refund_pending",await saveOrder(t,_).catch(()=>{})}throw e}try{if(M=await provider(t,"add",p),!M.order)throw Object.assign(new Error("KraveAI no devolvió número de pedido"),{status:502})}catch(e){_.status="send_failed",_.lastError=e.message||"No se pudo enviar con KraveAI";let n=!1;if(C)try{await refundOrderCoins(t,_,coinCents(_.coinsCharged),"Reembolso automático: KraveAI no aceptó el pedido","refund:"+_.id),n=coinCents(_.coinsRefunded)>=coinCents(_.coinsCharged)}catch{_.status="refund_pending",_.paymentStatus="refund_pending"}throw await saveOrder(t,_).catch(()=>{}),Object.assign(new Error("No se envió con KraveAI: "+(e.message||"error de KraveAI")+(C?n?` · Se te regresaron ${_.coinsCharged} coins.`:" · Tus coins quedaron en reembolso automático, revisa Pedidos.":"")),{status:e.status||502,orderRecord:publicOrder(_,o),wallet:C?publicWallet(await getWallet(t,r.username)):null})}_.providerOrder=M.order,_.orderedAt=(new Date).toISOString(),_.status="Pending",_.providerStatus="Pending",_.lastError=null;try{_=await saveOrder(t,_),_=await refreshOrder(t,_)}catch{await saveOrder(t,_).catch(()=>{})}return await notifyOrder(t,_,"order_created","📦 Pedido enviado",`${brandText(_.serviceName||i.name||"Pedido KraveAI")} · ${Number(d||_.quantity||0).toLocaleString("es-MX")} · @${_.username||r.username}`,"order-created:"+_.id),scheduleOwnIgAutoComment(t,n,_),json(t,e,200,{ok:!0,order:M.order,record:publicOrder(_,o),service:i.id,quantity:d,saleTotalCoins:_.amountCoins,...o?{saleTotalMXN:_.amountMXN}:{},coinsCharged:_.coinsCharged||0,wallet:o?null:publicWallet(await getWallet(t,r.username))})}if("status"===r){const n=o?{username:"Admin"}:await sessionUser(t,e);if(!n)return json(t,e,401,{error:"Inicia sesión"});const r=String(a.order||a.id||""),s=t.KRAVE_SMM?(await listOrders(t)).find(e=>e.id===r||String(e.providerOrder||"")===r):null;if(s&&!o&&s.username!==n.username)return json(t,e,404,{error:"Pedido no encontrado"});if(s?.providerOrder){const n=await refreshOrder(t,s);return json(t,e,200,{ok:!0,order:publicOrder(n,o)})}return o?json(t,e,200,await provider(t,"status",{order:r})):json(t,e,404,{error:"Pedido no encontrado"})}return json(t,e,400,{error:"Acción no permitida"})}catch(n){return json(t,e,n.status||502,{error:brandText(n.message||"Error de KraveAI"),...n.orderRecord?{order:n.orderRecord}:{},...null!=n.coins?{coins:n.coins,needed:n.needed,missing:n.missing}:{}})}}};
+// KraveAI SMM backend on Cloudflare Workers.
+// Secrets: SMM_PROVIDER_API_KEY, KRAVE_ADMIN_TOKEN
+// Vars: SMM_PROVIDER_URL (default https://smmprovider.co/api/v2), ALLOWED_ORIGINS
+// KV binding: KRAVE_SMM (sale prices set by Karmean; provider cost stays hidden)
+/* Caché en memoria del isolate: catálogo preparado una sola vez por
+   huella (precios manuales + config premium). El camino rápido de
+   catálogo sirve páginas precomputadas (snapshot) sin recalcular:
+   el plan gratuito de Workers solo da ~10 ms CPU por petición y
+   preparar 4,259 servicios en cada página causaba error 1102/503. */
+let cache = { at: 0, services: null, byId: null, categories: [], sorted: null, fingerprint: null, prices: {}, cfg: null, pageCache: new Map() };
+let snapshotMeta = { at: 0, meta: null };
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const brandText = s => String(s ?? '').normalize('NFKC')
+ .replace(/https?:\/\/[^\s)]+/gi,'KraveAI').replace(/\b[\w.-]*smm[\w.-]*\.(?:co|com|net|io|org)\b/gi,'KraveAI')
+ .replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI')
+ .replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI')
+ .replace(/(KraveAI[\s,·-]*){2,}/g,'KraveAI ').replace(/\s{2,}/g,' ').trim();
+const ticketReplyText = s => brandText(String(s||'').slice(0,2000)).slice(0,1200);
+function cors(env, req) {
+  const allowed = String(env.ALLOWED_ORIGINS || 'https://kraveai.netlify.app').split(',').map(x => x.trim());
+  const origin = req.headers.get('Origin') || '';
+  return {
+    'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0],
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, x-krave-admin, x-krave-user',
+    'Vary': 'Origin'
+  };
+}
+const json = (env, req, status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
+const jsonRaw = (env, req, status, text) => new Response(text, { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...cors(env, req) } });
+async function timingSafe(a, b) {
+  const enc = new TextEncoder();
+  const [x, y] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(String(a || ''))), crypto.subtle.digest('SHA-256', enc.encode(String(b || '')))]);
+  const xv = new Uint8Array(x), yv = new Uint8Array(y);
+  let diff = String(a || '').length ^ String(b || '').length;
+  for (let i = 0; i < xv.length; i++) diff |= xv[i] ^ yv[i];
+  return diff === 0 && String(b || '').length > 0;
+}
+async function prices(env) {
+  if (!env.KRAVE_SMM) return {};
+  return (await env.KRAVE_SMM.get('sale-prices', 'json')) || {};
+}
+async function provider(env, action, extra = {}) {
+  const base = env.SMM_PROVIDER_URL || 'https://smmprovider.co/api/v2';
+  const key = String(env.SMM_PROVIDER_API_KEY || '').trim();
+  if (!key) throw Object.assign(new Error('KraveAI no configurado'), { status: 503 });
+  const url = new URL(base);
+  url.searchParams.set('key', key);
+  // SMMProvider: balance/services/add aceptan key en query, pero status la exige
+  // en el cuerpo POST (si no: "Invalid API key"). Se manda en ambos lugares.
+  const form = new URLSearchParams({ key, action, ...extra });
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+  const data = await r.json().catch(() => null);
+  if (!data) throw Object.assign(new Error('Respuesta inválida de KraveAI'), { status: 502 });
+  if (data.error) { const msg=brandText(data.error); throw Object.assign(new Error(/api key|invalid key|unauthorized/i.test(msg)?'KraveAI no pudo completar la acción. Inténtalo de nuevo.':msg), { status: 502 }); }
+  return data;
+}
+const NETWORKS = [['instagram',/\binstagram\b|\big\b/],['tiktok',/\btiktok\b|\btk\b/],['youtube',/\byoutube\b|\byt\b/],['threads',/\bthreads\b/],['x',/\btwitter\b|\(x\)|\bx -/],['facebook',/\bfacebook\b|\bfb\b/],['linkedin',/\blinkedin\b/],['spotify',/\bspotify\b/],['telegram',/\btelegram\b|\btg\b/],['kick',/\bkick\b/]];
+const TYPES = [['live',/live|stream|concurrent|espectadores/],['followers',/follower|seguidor|subscriber|suscriptor|member|miembro/],['likes',/like|reaction|reaccion/],['comments',/comment|comentario|reply|respuesta/],['shares',/share|compart|repost|forward/],['saves',/save|guardado|playlist/],['views',/view|vista|impression|play|stream|oyente|listener/]];
+function classify(s, h) {
+  h = h ?? norm(`${s.category} ${s.name}`);
+  return { network: (NETWORKS.find(([,r]) => r.test(h)) || ['other'])[0], type: (TYPES.find(([,r]) => r.test(h)) || ['other'])[0] };
+}
+/* Comentarios personalizados Instagram: el campo comments lleva UN
+   comentario por línea y el número de líneas ES la cantidad. */
+function isCustomComments(s){return !!s&&s.network==='instagram'&&s.type==='comments'&&/custom|personaliz/i.test(String(s.providerType||s.rawType||'')+' '+String(s.name||'')+' '+String(s.category||''));}
+function parseCustomComments(s,input){
+  if(!isCustomComments(s))return null;
+  const lines=String(input?.comments||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  if(lines.length<Number(s.min||1)||lines.length>Number(s.max||0))throw Object.assign(new Error(`Comentarios personalizados: escribe un comentario por línea, mínimo ${s.min} y máximo ${s.max}; recibidos ${lines.length}. No se creó ningún pedido ni se descontó nada.`),{status:400});
+  const seenCores=new Set();for(const line of lines){const k=commentCoreKey(line);if(seenCores.has(k))throw Object.assign(new Error('Hay comentarios repetidos: cada comentario debe ser diferente. Genera otro surtido o edita los repetidos. No se creó ningún pedido ni se descontó nada.'),{status:400});seenCores.add(k);}
+  if(lines.some(x=>x.length>500))throw Object.assign(new Error('Cada comentario personalizado puede tener máximo 500 caracteres. No se creó ningún pedido ni se descontó nada.'),{status:400});
+  if(lines.join('\n').length>50000)throw Object.assign(new Error('Los comentarios personalizados superan 50,000 caracteres en total. No se creó ningún pedido ni se descontó nada.'),{status:400});
+  return lines;
+}
+
+/* Estadísticas KraveAI: velocidad/inicio/garantía extraídos del panel original.
+   Score interno por red+tipo; costo solo pondera, nunca se expone al cliente. */
+function statText(s){return norm(String(`${s.category||''} ${s.name||''}`).normalize('NFKC')).replace(/[–—]/g,'-');}
+/* logNorm con límites precomputados una vez por grupo (antes Math.min/max
+   sobre todo el arreglo por cada servicio: O(n^2), causa del 503). */
+function makeLogNorm(arr,inv=false){if(!arr.length)return()=>.25;let lo=Infinity,hi=-Infinity;for(const v of arr){const l=Math.log(v);if(l<lo)lo=l;if(l>hi)hi=l;}return v=>{if(!v)return .25;const x=hi>lo?(Math.log(v)-lo)/(hi-lo):1;return inv?1-x:x;};}
+function amount(v,u){const n=Number(String(v).replace(/,/g,''));return n*({k:1e3,m:1e6,b:1e9}[String(u||'').toLowerCase()]||1);}
+function parseSpeed(s,h){
+ h=h??statText(s);let vals=[];if(!/\d/.test(h))return null;
+ const range=/(?:speed|velocidad)?\s*:?\s*(\d+(?:[.,]\d+)?)\s*([kmb])?\s*-\s*(\d+(?:[.,]\d+)?)\s*([kmb])?\s*(?:\/|\s*(?:per|por)\s*|\s+)(day|dia|daily|hour|hora|hr)\b/g;
+ for(const m of h.matchAll(range)){const f=/hour|hora|hr/.test(m[5])?24:1;vals.push([amount(m[1],m[2]||m[4])*f,amount(m[3],m[4]||m[2])*f]);}
+ const single=/(?:speed|velocidad|day|dia)\s*:?\s*(\d+(?:[.,]\d+)?)\s*([kmb])\b(?!\s*-)|(\d+(?:[.,]\d+)?)\s*([kmb])\s*(?:\/|\s*(?:per|por)\s*|\s+)(day|dia|daily|hour|hora|hr)\b/g;
+ for(const m of h.matchAll(single)){const v=amount(m[1]||m[3],m[2]||m[4]);const f=/hour|hora|hr/.test(m[5]||'')?24:1;if(v>=100)vals.push([v*f,v*f]);}
+ const hrs=/(\d+(?:[.,]\d+)?)\s*([kmb])\s*-\s*(\d+(?:[.,]\d+)?)\s*(?:hr|hour|hora)/g;
+ for(const m of h.matchAll(hrs)){const v=amount(m[1],m[2])*24/Math.max(1,Number(m[3]));vals.push([v,v]);}
+ vals=vals.filter(([a,b])=>a>0&&b>=a&&b<=1e9);if(!vals.length)return null;
+ vals.sort((a,b)=>b[1]-a[1]);return{min:Math.round(vals[0][0]),max:Math.round(vals[0][1])};
+}
+function parseStart(s,h){h=h??statText(s);if(/\binstant|instantaneo|immediate|inmediato\b/.test(h))return{hours:0,label:'Inicio instantáneo'};
+ const m=h.match(/(?:start(?: time)?|inicio)\s*:?\s*(\d+(?:[.,]\d+)?)\s*(?:-\s*(\d+(?:[.,]\d+)?))?\s*(min|minute|minuto|hr|hour|hora)/);
+ if(m){const f=/min/.test(m[3])?1/60:1,a=Number(m[1])*f,b=Number(m[2]||m[1])*f;return{hours:b,label:b<1?'Inicio en minutos':`Inicio ${m[1]}${m[2]?'-'+m[2]:''} h`};}
+ return null;}
+function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-MX',{maximumFractionDigits:1})+'M';if(v>=1e3)return (v/1e3).toLocaleString('es-MX',{maximumFractionDigits:1})+'K';return String(Math.round(v));}
+/* Coins KraveAI: $1 MXN = 10 coins. Los precios internos/Admin siguen
+   en MXN para ganancia y costo seguro; el cliente solo ve coins (x10).
+   TODO el sistema usa la ganancia de Instagram Seguidores recomendado:
+   venta $300 MXN/1,000 contra costo aprox. $80.256 MXN/1,000
+   (US$4.224 x $19 seguro) = 73.248% de ganancia bruta. Cada servicio
+   se adapta proporcional a su costo: costo mayor = más coins. Es un
+   MÍNIMO de 73.248% en todo; Instagram conserva los precios fijos de
+   Karmean (seguidores 3,000, likes 2,000 y vistas 100 coins/1,000),
+   que ganan más, y solo suben si un servicio caro rompería el mínimo. */
+const COINS_PER_MXN=10;
+const COIN_SCALE_VERSION=2; /* v1: 1 coin=$1 MXN · v2: $1 MXN=10 coins */
+const mxnToCoins=v=>Math.round(Number(v||0)*COINS_PER_MXN*100)/100;
+const coinsToMXN=v=>Math.round(Number(v||0)/COINS_PER_MXN*100)/100;
+const IG_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500};
+const IG_ANCHOR_RATE_USD=4.224;
+const IG_TARGET_MULTIPLIER=300/(IG_ANCHOR_RATE_USD*19); /* 3.738038... = 73.248% ganancia */
+const IG_FIXED_PRICE_MXN={followers:300,likes:200,views:10}; /* 3,000 / 2,000 / 100 coins por 1,000 */
+const IG_LIKES_MIN_CHARGE_COINS=10000;
+function enrichStats(services){
+ const groups=new Map();
+ for(const s of services){
+  if(s.network==='instagram')s.min=Math.max(Number(s.min||1),IG_MINIMUMS[s.type]||500);
+  const h=statText(s),sp=parseSpeed(s,h),st=parseStart(s,h);
+  s._search=norm(`${s.id} ${s.category} ${s.name}`);
+  s._stats={speedMin:sp?.min||null,speedMax:sp?.max||null,speedLabel:sp?`${fmtSpeed(sp.min)}${sp.max!==sp.min?'–'+fmtSpeed(sp.max):''}/día`:'Velocidad no indicada',startHours:st?.hours??null,startLabel:st?.label||'Inicio según panel',lifetime:/lifetime|de por vida|life time/.test(h),nonDrop:/non ?drop|no drop|0% drop|%0 drop|sin caida/.test(h),real:/100% real|real users|usuarios reales/.test(h),bestClaim:/\bbest\b|top pick|recomendado/.test(h)};
+  const k=`${s.network}|${s.type}`;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(s);}
+ for(const list of groups.values()){
+  const speeds=list.map(s=>s._stats.speedMax).filter(Boolean).sort((a,b)=>a-b),rates=list.map(s=>s._rate).filter(v=>v>0).sort((a,b)=>a-b);
+  const pct=(arr,v,inv=false)=>{if(!arr.length||!v)return .35;let lo=0,hi=arr.length;while(lo<hi){const mid=(lo+hi)>>1;if(arr[mid]<v)lo=mid+1;else hi=mid;}let i=lo;if(i>=arr.length)i=arr.length-1;const p=arr.length<2?1:i/(arr.length-1);return inv?1-p:p;};
+  for(const s of list){const x=s._stats;let score=34*pct(speeds,x.speedMax)+14*pct(rates,s._rate,true);
+   score+=x.lifetime?13:s.refill?9:0;score+=x.nonDrop?10:0;score+=x.real?7:0;score+=s.cancel?4:0;score+=x.bestClaim?4:0;
+   score+=x.startHours==null?2:Math.max(0,8-Math.min(8,x.startHours/6));score+=s.min<=100?4:s.min<=1000?2:0;score+=s.max>=100000?2:0;
+   x.score=Math.max(1,Math.min(99,Math.round(score)));x.groupTotal=list.length;}
+  [...list].sort((a,b)=>b._stats.score-a._stats.score||(b._stats.speedMax||0)-(a._stats.speedMax||0)).forEach((s,i)=>s._stats.rank=i+1);
+  /* Selección en una pasada (mismo desempate que el sort estable anterior) */
+  let best=null,fastest=null,cheapest=null,value=null;
+  for(const s of list){const x=s._stats;
+   if(!best||x.rank<best._stats.rank)best=s;
+   if(x.speedMax&&(!fastest||x.speedMax>fastest._stats.speedMax||(x.speedMax===fastest._stats.speedMax&&x.score>fastest._stats.score)))fastest=s;
+   if(s._rate>0&&(!cheapest||s._rate<cheapest._rate||(s._rate===cheapest._rate&&x.score>cheapest._stats.score)))cheapest=s;
+   if(s._rate>0&&x.speedMax&&(!value||x.speedMax/s._rate>value._stats.speedMax/value._rate))value=s;}
+  /* Predeterminado SIEMPRE barato + muy rápido (pedido Karmean 2026-12-22):
+     48% costo proveedor bajo (oculto) + 48% velocidad alta; inicio,
+     sin caída, reposición y cancelación solo desempatan (máx. 4.5). */
+  const logRate=makeLogNorm(rates,true),logSpeed=makeLogNorm(speeds);
+  let recommended=null;
+  for(const s of list){const x=s._stats;x.convenience=Math.round((48*logRate(s._rate)+48*logSpeed(x.speedMax)+(x.startHours===0?1.5:x.startHours!=null?.75:0)+(x.nonDrop?1:0)+(x.lifetime||s.refill?1.5:0)+(s.cancel?.5:0))*10)/10;
+   const eligible=s._rate>0&&s.min<=s.max&&!(s.network==='instagram'&&s.type==='comments'&&!isCustomComments(s));
+   if(eligible&&(!recommended||x.convenience>recommended._stats.convenience||(x.convenience===recommended._stats.convenience&&((x.speedMax||0)>(recommended._stats.speedMax||0)||((x.speedMax||0)===(recommended._stats.speedMax||0)&&x.score>recommended._stats.score)))))recommended=s;}
+  for(const s of list)s._stats.badges=[...(s===recommended?['recommended']:[]),...(s===best?['best']:[]),...(s===fastest?['fastest']:[]),...(s===cheapest?['cheapest']:[]),...(s===value?['value']:[])];
+ }
+ return services;
+}
+/* Precios KraveAI: mínimo 73.248% de ganancia en TODO el sistema.
+   Precio seguro de cada servicio = costo USD x dólar seguro x
+   multiplicador IG (3.738038...), redondeado HACIA ARRIBA al coin
+   entero. Instagram seguidores/likes/vistas usan además el precio
+   fijo de Karmean ($300/$200/$10 MXN por 1,000 = 3,000/2,000/100
+   coins); el precio final es el MAYOR entre fijo y seguro, así un
+   servicio caro nunca baja del 73.248% ni se vende a pérdida.
+   Likes IG: cargo mínimo 10,000 coins por post. Admin puede editar,
+   pero el precio efectivo nunca baja del seguro ni del fijo IG. */
+const PRICING_DEFAULT={anchorMXN:300,catalogBaseMXN:300,pricingVersion:4,fxMXN:19,minMargin:IG_TARGET_MULTIPLIER,floors:{followers:0,likes:0,views:0,comments:0,shares:0,saves:0,live:0,other:0}};
+function mergePricing(saved){const c={...PRICING_DEFAULT,...(saved||{}),floors:{...PRICING_DEFAULT.floors}};
+ /* Migración 2026-12-20 a ganancia IG en todo el sistema: la config
+    anterior (base $200, margen 2.3, pisos/fijos) queda sustituida. */
+ if(!saved||saved.pricingVersion!==4){c.anchorMXN=300;c.minMargin=Math.max(Number(saved?.minMargin)||0,IG_TARGET_MULTIPLIER);}
+ c.pricingVersion=4;
+ c.anchorMXN=Math.min(100000,Math.max(1,Number(c.anchorMXN)||300));
+ c.catalogBaseMXN=c.anchorMXN;
+ c.fxMXN=Math.min(40,Math.max(10,Number(c.fxMXN)||19));
+ c.minMargin=Math.min(10,Math.max(IG_TARGET_MULTIPLIER,Number(c.minMargin)||IG_TARGET_MULTIPLIER));
+ return c;}
+function autoPriceFor(s,cfg,anchorRate,anchorScore){
+ const rate=Math.max(Number(s.rate??s._rate)||0,0);
+ const anchorCostMXN=Math.max(Number(anchorRate)||IG_ANCHOR_RATE_USD,0.000001)*cfg.fxMXN;
+ const targetMultiplier=Math.max(cfg.minMargin,cfg.anchorMXN/anchorCostMXN,IG_TARGET_MULTIPLIER);
+ const safe=rate*cfg.fxMXN*targetMultiplier; /* piso 73.248%: costo mayor = más coins */
+ const safePrice=rate>0?Math.ceil(safe*COINS_PER_MXN-1e-9)/COINS_PER_MXN:0;
+ const fixedMXN=s.network==='instagram'?(IG_FIXED_PRICE_MXN[s.type]||0):0;
+ const price=rate>0?Math.max(safePrice,fixedMXN):0; /* fijo IG, salvo que el piso 73% exija más */
+ return{price,minSafe:Math.ceil(safe*100)/100,targetMultiplier};
+}
+function applyPricing(services,cfg){
+ cfg=mergePricing(cfg);
+ const anchor=services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('recommended')&&s._rate>0)||services.find(s=>s.network==='instagram'&&s.type==='followers'&&s._stats?.badges?.includes('best')&&s._rate>0)
+  ||services.filter(s=>s.network==='instagram'&&s.type==='followers'&&s._rate>0).sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||0))[0];
+ /* El ancla de precio queda fija: cambiar el predeterminado a uno más
+    barato no debe inflar precios ni bajar el margen 73.248%. */
+ const anchorRate=IG_ANCHOR_RATE_USD,anchorScore=anchor?._stats?.score||72;
+ for(const s of services){
+  const auto=autoPriceFor(s,cfg,anchorRate,anchorScore);
+  s._autoPrice=auto.price;
+  s._minSafePrice=auto.minSafe;
+ }
+ return cfg;
+}
+function minChargeFor(s){return 0;}
+function orderAmountMXN(s,pricePer1000,quantity){return Math.round(Math.max(coinsToMXN(minChargeFor(s)),Number(pricePer1000||0)*Number(quantity||0)/1000)*100)/100;}
+function defaultQuantityFor(s){if(s.network==='instagram'&&s.type==='likes')return Math.min(Math.max(Number(s.min||1),5000),Number(s.max)||Math.max(Number(s.min||1),5000));return s.min;}
+function effectivePrice(s,p){
+ const sale=p[String(s.id)];
+ if(sale&&Number(sale.price)>0){const fixedFloor=s.network==='instagram'&&IG_FIXED_PRICE_MXN[s.type]?s._autoPrice||0:0;return{price:Math.max(Number(sale.price),s._minSafePrice||0,fixedFloor),enabled:!!sale.enabled,source:'manual'};}
+ return{price:s._autoPrice||null,enabled:!!s._autoPrice,source:'auto'};
+}
+function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
+ cfg=mergePricing(cfg);
+ const groups=new Map();
+ for(const s of services){const eff=effectivePrice(s,p);s._effPrice=eff.price;s._effEnabled=eff.enabled;s._effSource=eff.source;
+  const k=`${s.network}|${s.type}`;if(!groups.has(k))groups.set(k,[]);groups.get(k).push(s);}
+ for(const list of groups.values()){
+  const priced=list.filter(s=>s._effEnabled);
+  /* Predeterminado SIEMPRE barato + muy rápido: 48% costo bajo +
+     48% velocidad; lo demás solo desempata. La ganancia ya va protegida
+     por el precio seguro/margen mínimo, no decide el preseleccionado. */
+  const fx=cfg.fxMXN;
+  const salePrices=[],rates=[],speeds=[],profits=[];
+  for(const s of priced){if(s._effPrice>0)salePrices.push(s._effPrice);if(s._rate>0)rates.push(s._rate);if(s._stats?.speedMax)speeds.push(s._stats.speedMax);
+   const profit=Math.max(0,s._effPrice-s._rate*fx);if(profit>0)profits.push(profit);}
+  const logRate=makeLogNorm(rates,true),logSale=makeLogNorm(salePrices,true),logSpeed=makeLogNorm(speeds),logProfit=makeLogNorm(profits);
+  let cheapest=null,value=null,recommended=null;
+  for(const s of priced){
+   const x=s._stats||{},sale=s._effPrice,costMXN=s._rate*fx;
+   const profit=Math.max(0,sale-costMXN),marginRatio=costMXN>0?sale/costMXN:0;
+   s._profitPer1000MXN=Math.round(profit*100)/100;
+   s._marginRatio=Math.round(marginRatio*100)/100;
+   x.convenience=Math.round((48*logRate(s._rate)+48*logSpeed(x.speedMax)+(x.startHours===0?1.5:x.startHours!=null?.75:0)+(x.nonDrop?1:0)+(x.lifetime||s.refill?1.5:0)+(s.cancel?.5:0))*10)/10;
+   if(s.min<=s.max&&(!cheapest||sale<cheapest._effPrice||(sale===cheapest._effPrice&&(x.score||0)>(cheapest._stats?.score||0))))cheapest=s;
+   if(s.min<=s.max&&x.speedMax&&(!value||x.speedMax/sale>value._stats.speedMax/value._effPrice))value=s;
+   const eligible=s.min<=s.max&&sale>=s._minSafePrice&&!(s.network==='instagram'&&s.type==='comments'&&!isCustomComments(s));
+   if(eligible&&(!recommended||x.convenience>(recommended._stats?.convenience||0)||(x.convenience===(recommended._stats?.convenience||0)&&((x.speedMax||0)>(recommended._stats?.speedMax||0)||((x.speedMax||0)===(recommended._stats?.speedMax||0)&&(x.score||0)>(recommended._stats?.score||0))))))recommended=s;
+  }
+  /* Instagram Comentarios: el predeterminado sigue siendo personalizado
+     (nunca emoji/aleatorio), elegido entre esos por barato + muy rápido. */
+  /* Combo Premium Artista: el MÁS RÁPIDO que deja buena ganancia.
+     Mitad de precio debe cobrar >=1.85x el costo (margen >=46%); en el
+     Pequeño fijo la parte asignada debe cobrar >=2x el costo (margen
+     >=50%). Por eso el likes 1.2M/día entra en foto/mitad, pero en
+     Pequeño video (parte menor) gana el siguiente más rápido rentable.
+     Comentarios solo personalizados; cantidades de todos los tamaños. */
+  let comboFast=null,comboFastSmallPhoto=null,comboFastSmallVideo=null;
+  const first=list[0];
+  if(first&&first.network==='instagram'&&['likes','views','comments','saves','shares'].includes(first.type)){
+   const allocPhoto={likes:96,comments:100,saves:7,shares:3},allocVideo={likes:48,views:2.4,comments:100,saves:7,shares:3};
+   const minQty={likes:5000,views:100000,comments:100,saves:1000,shares:1000},maxQty={likes:50000,views:1000000,comments:300,saves:7500,shares:5000};
+   const faster=(a,b)=>!b||(a._stats?.speedMax||0)>(b._stats?.speedMax||0)||((a._stats?.speedMax||0)===(b._stats?.speedMax||0)&&((a._stats?.startHours??99)<(b._stats?.startHours??99)||((a._stats?.startHours??99)===(b._stats?.startHours??99)&&(a._effPrice<b._effPrice||(a._effPrice===b._effPrice&&(a._stats?.score||0)>(b._stats?.score||0))))));
+   for(const s of priced){const costMXN=s._rate*fx;if(!(costMXN>0)||s.min>minQty[s.type]||s.max<maxQty[s.type]||s._effPrice<s._minSafePrice)continue;
+    if(s.type==='comments'&&!isCustomComments(s))continue;
+    if(s._effPrice/2>=costMXN*1.85&&faster(s,comboFast))comboFast=s;
+    if(allocPhoto[s.type]&&allocPhoto[s.type]>=costMXN*2&&faster(s,comboFastSmallPhoto))comboFastSmallPhoto=s;
+    if(allocVideo[s.type]&&allocVideo[s.type]>=costMXN*2&&faster(s,comboFastSmallVideo))comboFastSmallVideo=s;}}
+  for(const s of list){const b=new Set((s._stats?.badges||[]).filter(x=>!['cheapest','value','recommended','combo-fast','combo-fast-small-photo','combo-fast-small-video'].includes(x)));
+   if(s===recommended)b.add('recommended');if(s===cheapest)b.add('cheapest');if(s===value)b.add('value');
+   if(s===comboFast)b.add('combo-fast');if(s===comboFastSmallPhoto)b.add('combo-fast-small-photo');if(s===comboFastSmallVideo)b.add('combo-fast-small-video');
+   if(s._stats)s._stats.badges=[...b];}
+ }
+}
+async function pricingConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('pricing-config','json').catch(()=>null):null;return mergePricing(saved);}
+function fingerprint(p,cfg){const t=JSON.stringify([p,cfg]);let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;}
+/* Catálogo preparado UNA vez por huella: precios premium, badges,
+   predeterminado barato + muy rápido, índices y ordenamientos precomputados.
+   Las páginas siguientes salen de memoria sin recalcular nada. */
+async function preparedCatalog(env, force = false) {
+  const [p, cfg] = await Promise.all([prices(env), pricingConfig(env)]);
+  const fp = fingerprint(p, cfg);
+  const fresh = cache.services && Date.now() - cache.at < 10 * 60 * 1000;
+  if (!force && fresh && cache.fingerprint === fp) return cache;
+  if (force || !fresh) {
+    const raw = await provider(env, 'services');
+    if (!Array.isArray(raw)) throw Object.assign(new Error('Catálogo inválido'), { status: 502 });
+    const services = raw.map(s => ({ id:Number(s.service), name:String(s.name||''), category:String(s.category||''), min:Number(s.min||1), max:Number(s.max||0), refill:!!s.refill, cancel:!!s.cancel, dripfeed:!!s.dripfeed, providerType:String(s.type||''), _rate:Number(s.rate||0), ...classify(s) })).filter(s => s.id > 0);
+    enrichStats(services);
+    cache = { at: Date.now(), services, byId: new Map(services.map(x => [x.id, x])),
+      categories: [...new Set(services.map(x => brandText(x.category)))].sort(),
+      sorted: null, fingerprint: null, prices: p, cfg, pageCache: new Map() };
+  }
+  applyPricing(cache.services, cfg);
+  refreshPriceBadges(cache.services, p, cfg);
+  const byScore = [...cache.services].sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||0)||(b._stats?.speedMax||0)-(a._stats?.speedMax||0));
+  cache.sorted = {
+    recommended: byScore,
+    fastest: [...cache.services].sort((a,b)=>((b._stats?.speedMax||0)-(a._stats?.speedMax||0)||(b._stats?.score||0)-(a._stats?.score||0))),
+    price: [...cache.services].sort((a,b)=>(((a._effPrice??Infinity)-(b._effPrice??Infinity))||(b._stats?.score||0)-(a._stats?.score||0))),
+    value: [...cache.services].sort((a,b)=>(((b._stats?.speedMax||0)/Math.max(b._effPrice||Infinity,1))-((a._stats?.speedMax||0)/Math.max(a._effPrice||Infinity,1))))
+  };
+  cache.fingerprint = fp; cache.prices = p; cache.cfg = cfg; cache.pageCache = new Map();
+  return cache;
+}
+async function catalog(env, force = false) { return (await preparedCatalog(env, force)).services; }
+function invalidateCatalog(){ cache.fingerprint = null; cache.pageCache = new Map(); }
+
+/* ===== Snapshot precomputado del catálogo (camino rápido) =====
+   Páginas públicas generadas fuera del Worker (scripts/update-catalog-snapshot.mjs)
+   con la MISMA lógica de precios/recomendado y publicadas en Netlify.
+   El Worker las sirve casi sin CPU: sin esto, preparar 4,259 servicios
+   por petición excedía los ~10 ms CPU del plan gratuito (503/1102).
+   Precios manuales de Admin se aplican encima al servir; si la config
+   premium cambió desde el snapshot, se usa el camino calculado. */
+const SNAPSHOT_PAGE = 500;
+function snapshotBase(env){ return String(env.CATALOG_SNAPSHOT_BASE || 'https://kraveai.netlify.app/krave-catalog').replace(/\/$/,''); }
+async function getSnapshotMeta(env){
+  if (snapshotMeta.meta && Date.now() - snapshotMeta.at < 10 * 60 * 1000) return snapshotMeta.meta;
+  try {
+    const r = await fetch(snapshotBase(env) + '/meta.json', { cf: { cacheTtl: 600, cacheEverything: true } });
+    if (!r.ok) return null;
+    const meta = await r.json();
+    if (!meta || !meta.version || !meta.cfg) return null;
+    snapshotMeta = { at: Date.now(), meta };
+    return meta;
+  } catch { return null; }
+}
+async function providerRates(env, wanted){
+  const base = env.SMM_PROVIDER_URL || 'https://smmprovider.co/api/v2';
+  const key = String(env.SMM_PROVIDER_API_KEY || '').trim();
+  if (!key) return null;
+  const url = new URL(base); url.searchParams.set('key', key);
+  const r = await fetch(url, { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams({action:'services'}).toString() }).catch(()=>null);
+  if (!r || !r.ok) return null;
+  const text = await r.text().catch(()=> '');
+  const rates = {};
+  const re = /"service":\s*(\d+),"name":"(?:[^"\\]|\\.)*","type":"[^"]*","rate":\s*"?([\d.]+)"?/g;
+  let m; while ((m = re.exec(text))) { const id = Number(m[1]); if (wanted.has(id)) rates[id] = Number(m[2]); }
+  if (!Object.keys(rates).length) { const re2 = /"service":\s*(\d+)[^}]*?"rate":\s*"?([\d.]+)"?/g;
+    while ((m = re2.exec(text))) { const id = Number(m[1]); if (wanted.has(id)) rates[id] = Number(m[2]); } }
+  return rates;
+}
+/* Campos privados Admin (costo/automático/mínimo seguro) por página,
+   guardados en KV; se construyen en segundo plano una sola vez por
+   versión del snapshot. Nunca van en el snapshot público. */
+async function buildPrivateChunk(env, pageIndex, meta, pageServices, cfg){
+  try {
+    if (!env.KRAVE_SMM) return;
+    const wanted = new Set(pageServices.map(x => x.id)); wanted.add(meta.anchorId);
+    const rates = await providerRates(env, wanted);
+    if (!rates) return;
+    const anchorRate = IG_ANCHOR_RATE_USD, anchorScore = meta.anchorScore || 72;
+    const fields = {};
+    for (const svc of pageServices) {
+      const rate = rates[svc.id]; if (rate == null) continue;
+      const auto = autoPriceFor({network:svc.network,type:svc.type,rate,score:svc.stats?.score||50},cfg,anchorRate,anchorScore);
+      fields[svc.id] = [rate, auto.price, auto.minSafe];
+    }
+    await env.KRAVE_SMM.put('catalog-private:' + pageIndex, JSON.stringify({ version: meta.version, fields }));
+  } catch {}
+}
+async function snapshotCatalog(env, req, input, admin, ctx){
+  if (input.refresh || input.network || input.type || input.category || input.q) return null;
+  const sort = String(input.sort || 'recommended');
+  if (sort !== 'recommended') return null;
+  const offset = Math.max(0, Number(input.offset || 0));
+  const limit = Math.min(500, Math.max(1, Number(input.limit || 100)));
+  const [meta, p, cfg] = await Promise.all([getSnapshotMeta(env), prices(env), pricingConfig(env)]);
+  if (!meta) return null;
+  if (JSON.stringify(cfg) !== JSON.stringify(mergePricing(meta.cfg))) return null; /* config cambió: camino calculado */
+  const pageIndex = Math.floor(offset / SNAPSHOT_PAGE);
+  const exactPage = offset % SNAPSHOT_PAGE === 0 && limit === SNAPSHOT_PAGE;
+  const hasManual = p && Object.keys(p).length > 0;
+  const fetchPage = async (i) => {
+    const r = await fetch(`${snapshotBase(env)}/page-${i}.json`, { cf: { cacheTtl: 600, cacheEverything: true } }).catch(()=>null);
+    return r && r.ok ? r : null;
+  };
+  const r1 = await fetchPage(pageIndex);
+  if (!r1) return null;
+  const body = await r1.json().catch(()=>null);
+  if (!body || !Array.isArray(body.services)) return null;
+  let services = body.services;
+  const startInPage = offset - pageIndex * SNAPSHOT_PAGE;
+  if (startInPage + limit > services.length && offset + limit < body.total) {
+    const r2 = await fetchPage(pageIndex + 1);
+    if (r2) { const b2 = await r2.json().catch(()=>null); if (b2?.services) services = services.concat(b2.services); }
+  }
+  services = services.slice(startInPage, startInPage + limit);
+  if (hasManual) for (const svc of services) {
+    const sale = p[String(svc.id)];
+    if (sale && Number(sale.price) > 0) { const fixedFloor=svc.network==='instagram'&&IG_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0; svc.salePricePer1000 = Math.max(mxnToCoins(sale.price),fixedFloor); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; }
+  }
+  if (admin) {
+    let chunk = env.KRAVE_SMM ? await env.KRAVE_SMM.get('catalog-private:' + pageIndex, 'json').catch(()=>null) : null;
+    if (!chunk || chunk.version !== meta.version) {
+      if (ctx?.waitUntil) ctx.waitUntil(buildPrivateChunk(env, pageIndex, meta, body.services, cfg));
+      chunk = null;
+    }
+    if (chunk?.fields) for (const svc of services) {
+      const f = chunk.fields[svc.id]; if (!f) continue;
+      const [rate, autoPrice, minSafe] = f;
+      const sale = coinsToMXN(svc.salePricePer1000 || 0), costMXN = rate * cfg.fxMXN;
+      svc.salePriceMXNPer1000 = sale;
+      svc.providerCostPer1000USD = rate; svc.autoPricePer1000 = autoPrice; svc.autoPriceCoinsPer1000 = mxnToCoins(autoPrice); svc.minSafePricePer1000 = minSafe; svc.minSafeCoinsPer1000 = mxnToCoins(minSafe);
+      svc.profitPer1000MXN = Math.round(Math.max(0, sale - costMXN) * 100) / 100;
+      svc.marginRatio = costMXN > 0 ? Math.round((sale / costMXN) * 100) / 100 : 0;
+    }
+  }
+  for (const svc of services) { svc.name = brandText(svc.name); svc.category = brandText(svc.category); if(svc.network==='instagram'){svc.min=Math.max(Number(svc.min||1),IG_MINIMUMS[svc.type]||500);svc.minChargeCoins=null;svc.defaultQuantity=defaultQuantityFor(svc);svc.enabled=svc.enabled&&svc.min<=svc.max;} }
+  return json(env, req, 200, { total: body.total, totalCatalog: body.totalCatalog, pricing: body.pricing, categories: [...new Set((body.categories||[]).map(brandText))].sort(), syncedAt: body.syncedAt, services });
+}
+
+function publicService(s, p, admin) {
+  const eff = effectivePrice(s, p);
+  const out = { id:s.id, name:brandText(s.name), category:brandText(s.category), network:s.network, type:s.type, customComments:isCustomComments(s), min:s.min, max:s.max, refill:s.refill, cancel:s.cancel, dripfeed:s.dripfeed, salePricePer1000:eff.price==null?null:mxnToCoins(eff.price), currency:'COINS', coinsPerMXN:COINS_PER_MXN, enabled:eff.enabled&&s.min<=s.max, priceSource:eff.source, minChargeCoins:minChargeFor(s)||null, defaultQuantity:defaultQuantityFor(s), stats:s._stats||null };
+  if (admin) { out.salePriceMXNPer1000 = eff.price; out.providerCostPer1000USD = s._rate; out.autoPricePer1000 = s._autoPrice; out.autoPriceCoinsPer1000 = mxnToCoins(s._autoPrice); out.minSafePricePer1000 = s._minSafePrice; out.minSafeCoinsPer1000 = mxnToCoins(s._minSafePrice); out.profitPer1000MXN = s._profitPer1000MXN ?? null; out.profitCoinsPer1000 = s._profitPer1000MXN==null?null:mxnToCoins(s._profitPer1000MXN); out.marginRatio = s._marginRatio ?? null; }
+  return out;
+}
+
+/* ===== Actualizaciones KraveAI en vivo (2026-12-23) =====
+   Conectado real al catálogo: cada revisión compara el catálogo vivo
+   contra la última foto guardada y registra servicios nuevos, precios
+   que cambian y servicios que salen. El cliente SOLO ve precios KraveAI
+   en coins por 1,000 (ajustados con la misma fórmula/margen de siempre);
+   nunca costo ni tarifa del proveedor. La primera foto se siembra desde
+   el snapshot público, así el primer feed ya trae los cambios reales
+   desde la última sincronización. Avisos del creador (Admin) van en el
+   mismo feed. Revisión automática en el cron y al abrir si ya venció. */
+const UPDATES_KEY='catalog-updates-v1';
+const UPDATES_TTL_MS=10*60*1000;
+function updateRow(svc,coins){return[coins==null?null:Math.round(coins*100)/100,brandText(svc.name||'').slice(0,180),svc.network||'other',svc.type||'other',Number(svc.min||1),Number(svc.max||0),svc.refill?1:0,svc.cancel?1:0];}
+async function updatesSeedFromSnapshot(env){
+ try{
+  const [meta,manual]=await Promise.all([getSnapshotMeta(env),prices(env)]);if(!meta||!meta.pages)return null;
+  const services={};
+  for(let i=0;i<meta.pages;i++){
+   const r=await fetch(`${snapshotBase(env)}/page-${i}.json`,{cf:{cacheTtl:600,cacheEverything:true}}).catch(()=>null);
+   if(!r||!r.ok)return null;
+   const body=await r.json().catch(()=>null);
+   if(!body||!Array.isArray(body.services))return null;
+   for(const svc of body.services){let coins=svc.enabled?svc.salePricePer1000:null;const sale=manual&&manual[String(svc.id)];if(sale&&Number(sale.price)>0){const floor=svc.network==='instagram'&&IG_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0;coins=sale.enabled?Math.max(mxnToCoins(sale.price),floor):null;}services[String(svc.id)]=updateRow(svc,coins);}
+  }
+  if(Object.keys(services).length<100)return null;
+  return{checkedAt:null,baselineAt:meta.generatedAt||meta.version||null,total:Object.keys(services).length,services,events:[]};
+ }catch{return null;}
+}
+async function catalogUpdates(env,force=false){
+ if(!env.KRAVE_SMM)throw Object.assign(new Error('Actualizaciones no configuradas'),{status:503});
+ let state=await env.KRAVE_SMM.get(UPDATES_KEY,'json').catch(()=>null);
+ const now=Date.now();
+ if(state&&state.checkedAt&&!force&&now-Date.parse(state.checkedAt)<UPDATES_TTL_MS)return state;
+ const [raw,p,cfg]=await Promise.all([provider(env,'services'),prices(env),pricingConfig(env)]);
+ if(!Array.isArray(raw)||raw.length<100)throw Object.assign(new Error('Catálogo en vivo no disponible'),{status:502});
+ if(!state||!state.services)state=await updatesSeedFromSnapshot(env)||{checkedAt:null,baselineAt:new Date(now).toISOString(),total:0,services:{},events:[]};
+ const prev=state.services||{},next={},fresh=[],hasPrev=Object.keys(prev).length>100;
+ const at=new Date(now).toISOString();
+ for(const s of raw){
+  const id=Number(s.service);if(!(id>0))continue;
+  const svc={id,name:String(s.name||''),category:String(s.category||''),min:Number(s.min||1),max:Number(s.max||0),refill:!!s.refill,cancel:!!s.cancel,_rate:Number(s.rate||0),...classify(s)};
+  const auto=autoPriceFor(svc,cfg,IG_ANCHOR_RATE_USD,72);svc._autoPrice=auto.price;svc._minSafePrice=auto.minSafe;
+  const eff=effectivePrice(svc,p);
+  const coins=eff.enabled&&eff.price!=null&&svc.min<=svc.max?mxnToCoins(eff.price):null;
+  const row=updateRow(svc,coins);next[String(id)]=row;
+  const old=prev[String(id)];
+  if(!old){if(hasPrev)fresh.push({at,kind:'new',id,name:row[1],network:row[2],type:row[3],oldCoins:null,newCoins:row[0]});}
+  else if(old[0]!==row[0]&&old[0]!=null&&row[0]!=null)fresh.push({at,kind:row[0]<old[0]?'price_down':'price_up',id,name:row[1],network:row[2],type:row[3],oldCoins:old[0],newCoins:row[0]});
+  else if(old[1]!==row[1]||old[4]!==row[4]||old[5]!==row[5]||old[6]!==row[6]||old[7]!==row[7])fresh.push({at,kind:'updated',id,name:row[1],network:row[2],type:row[3],oldCoins:old[0],newCoins:row[0]});
+ }
+ for(const id of Object.keys(prev))if(!next[id])fresh.push({at,kind:'removed',id:Number(id),name:prev[id][1],network:prev[id][2],type:prev[id][3],oldCoins:prev[id][0],newCoins:null});
+ const seen=new Set((state.events||[]).map(e=>[e.kind,e.id,e.oldCoins,e.newCoins,e.at].join('|')));
+ const events=[...fresh.filter(e=>!seen.has([e.kind,e.id,e.oldCoins,e.newCoins,e.at].join('|'))),...(state.events||[])].slice(0,300);
+ state={checkedAt:at,baselineAt:state.baselineAt||at,total:Object.keys(next).length,services:next,events};
+ await env.KRAVE_SMM.put(UPDATES_KEY,JSON.stringify(state)).catch(()=>null);
+ return state;
+}
+function publicUpdates(state){
+ const events=(state.events||[]).slice(0,200);
+ const today=new Date().toISOString().slice(0,10);
+ return{ok:true,live:true,checkedAt:state.checkedAt,baselineAt:state.baselineAt,total:state.total||0,
+  newToday:events.filter(e=>e.kind==='new'&&String(e.at).startsWith(today)).length,
+  changesToday:events.filter(e=>String(e.at).startsWith(today)).length,events};
+}
+async function postCreatorUpdate(env,input){
+ let state=await env.KRAVE_SMM.get(UPDATES_KEY,'json').catch(()=>null);
+ if(!state||!state.services)state=await catalogUpdates(env,true);
+ const title=brandText(String(input.title||'').trim()).slice(0,120);
+ const text=brandText(String(input.text||'').trim()).slice(0,400);
+ if(!title&&!text)throw Object.assign(new Error('Escribe la actualización del creador'),{status:400});
+ const ev={at:new Date().toISOString(),kind:'creator',id:null,name:title||'Actualización del creador',text,network:'kraveai',type:'creator',oldCoins:null,newCoins:null};
+ state.events=[ev,...(state.events||[])].slice(0,300);
+ await env.KRAVE_SMM.put(UPDATES_KEY,JSON.stringify(state));
+ return publicUpdates(state);
+}
+
+/* Clientes existentes: perfil público real de Instagram, caché KV 15 min.
+   Ruta 1: HTML público del perfil (conteos exactos embebidos + meta og).
+   Ruta 2: web_profile_info. Sin inventar: si IG limita, vacío y el frontend
+   conserva el último dato real guardado. */
+const IG_ALIAS = { televisadigital: 'televisa.presenta' }; // Televisa Digital -> Televisa Presenta (dic 2025)
+function igUnescape(v){ try{ return JSON.parse('"'+String(v).replace(/"/g,'\\"')+'"'); }catch{ return String(v||''); } }
+function igNum(html, key){ const m = html.match(new RegExp('"'+key+'":(\\d+)')); return m ? Number(m[1]) : null; }
+function igStr(html, key){ const m = html.match(new RegExp('"'+key+'":"((?:[^"\\\\]|\\\\.)*)"')); return m ? igUnescape(m[1]) : ''; }
+function igCompact(v){ if(!v) return null; const m=String(v).replace(/,/g,'').match(/^([\d.]+)([KM])?$/i); if(!m) return null; return Math.round(parseFloat(m[1])*(m[2]?(m[2].toUpperCase()==='M'?1e6:1e3):1)); }
+async function igFromHtml(u){
+  const r = await fetch('https://www.instagram.com/'+encodeURIComponent(u)+'/', {
+    headers: { 'User-Agent':'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Accept':'text/html', 'Accept-Language':'en-US,en;q=0.9' },
+    cf: { cacheTtl: 900, cacheEverything: true }
+  }).catch(()=>null);
+  if(!r || !r.ok) return null;
+  const html = await r.text().catch(()=> '');
+  const followers = igNum(html,'follower_count');
+  const meta = html.match(/content="([\d.,]+[KM]?)\s+(?:Followers|seguidores),\s+([\d.,]+[KM]?)\s+(?:Following|seguidos),\s+([\d.,]+[KM]?)\s+(?:Posts|publicaciones)/);
+  if(followers==null && !meta) return null;
+  const ogImg = html.match(/property="og:image" content="([^"]+)"/);
+  return {
+    username: u,
+    full_name: igStr(html,'full_name'),
+    follower_count: followers!=null ? followers : igCompact(meta[1]),
+    following_count: igNum(html,'following_count') ?? (meta ? igCompact(meta[2]) : null),
+    media_count: igNum(html,'media_count') ?? (meta ? igCompact(meta[3]) : null),
+    biography: igStr(html,'biography'),
+    is_verified: /"is_verified":true/.test(html),
+    is_private: /"is_private":true/.test(html),
+    profile_pic_url: igStr(html,'profile_pic_url') || (ogImg ? ogImg[1].replace(/&amp;/g,'&') : ''),
+    updatedAt: new Date().toISOString(), source: 'instagram-html'
+  };
+}
+async function igFromApi(u){
+  const r = await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username=' + encodeURIComponent(u), {
+    headers: { 'x-ig-app-id': '936619743392459', 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15', 'Accept': 'application/json' },
+    cf: { cacheTtl: 900, cacheEverything: true }
+  }).catch(() => null);
+  if (!r || !r.ok) return null;
+  const d = await r.json().catch(() => null);
+  const user = d && d.data && d.data.user;
+  if (!user) return null;
+  return {
+    username: user.username || u,
+    full_name: user.full_name || '',
+    follower_count: user.edge_followed_by ? user.edge_followed_by.count : null,
+    following_count: user.edge_follow ? user.edge_follow.count : null,
+    media_count: user.edge_owner_to_timeline_media ? user.edge_owner_to_timeline_media.count : null,
+    biography: user.biography || '',
+    is_verified: !!user.is_verified,
+    is_private: !!user.is_private,
+    profile_pic_url: user.profile_pic_url_hd || user.profile_pic_url || '',
+    updatedAt: new Date().toISOString(), source: 'instagram-public'
+  };
+}
+async function igProfile(env, username) {
+  const raw = String(username || '').trim().replace(/^@/, '').toLowerCase();
+  const u = IG_ALIAS[raw] || raw;
+  if (!/^[a-z0-9._]{1,30}$/.test(u)) return null;
+  const cacheKey = 'ig-profile:' + u;
+  if (env.KRAVE_SMM) { const hit = await env.KRAVE_SMM.get(cacheKey, 'json').catch(() => null); if (hit) return hit; }
+  const out = await igFromHtml(u) || await igFromApi(u);
+  if (!out) return null;
+  if (env.KRAVE_SMM) await env.KRAVE_SMM.put(cacheKey, JSON.stringify(out), { expirationTtl: 900 }).catch(() => {});
+  return out;
+}
+async function clientsRefresh(env, users) {
+  const list = [...new Set((Array.isArray(users) ? users : []).map(x => String(x || '').trim().replace(/^@/, '').toLowerCase()).filter(Boolean))].slice(0, 30);
+  const usuarios = {}; let i = 0;
+  async function worker() { while (i < list.length) { const u = list[i++]; const info = await igProfile(env, u); if (info) usuarios[u] = info; } }
+  await Promise.all(Array.from({ length: Math.min(3, list.length) }, worker));
+  return { usuarios, total: list.length, updated: Object.keys(usuarios).length, updatedAt: new Date().toISOString() };
+}
+
+/* Clientes IG dentro de KraveAI (2026-12-23): el propio servidor guarda y
+   renueva la lista cada 30 min en su almacén. Ya no se publica por GitHub,
+   así Karmean no tiene que tocar Permitir. Sin inventar: si IG no da dato
+   de una cuenta, se conserva su último dato real. La primera vez se siembra
+   desde el snapshot estático publicado. */
+const CLIENTS_IG = ['cadillacf1','manuelturizo','pesopluma','aaronmercury','televisa.presenta','joscanela','jimenagallegotv','elmalilla_','mariobautista','aldotdenigris','sonymusiclatin','lacasafamososmx','oscar_maydonn','omarcamacho____','diegodeericemx','victor_mendivil_'];
+const CLIENTS_SNAP_KEY = 'clients-snapshot';
+const CLIENTS_HISTORY_KEY = 'clients-history-v1';
+const CLIENTS_SNAP_TTL_MS = 30 * 60 * 1000;
+async function clientsSnapshotStored(env){
+  if(!env.KRAVE_SMM) return null;
+  return await env.KRAVE_SMM.get(CLIENTS_SNAP_KEY,'json').catch(()=>null);
+}
+async function clientsSnapshotRefresh(env, force=false){
+  if(!env.KRAVE_SMM) return null;
+  let prev = await clientsSnapshotStored(env);
+  if(prev && !force && prev.checkedAt && Date.now()-new Date(prev.checkedAt).getTime() < CLIENTS_SNAP_TTL_MS) return prev;
+  if(!prev || !prev.usuarios || !Object.keys(prev.usuarios).length){
+    const seed = await fetch('https://kraveai.netlify.app/clients-snapshot.json').then(r=>r.ok?r.json():null).catch(()=>null);
+    if(seed && seed.usuarios) prev = seed;
+  }
+  const usuarios = { ...((prev && prev.usuarios) || {}) };
+  let updated = 0, i = 0;
+  async function worker(){ while(i < CLIENTS_IG.length){ const u = CLIENTS_IG[i++];
+    const info = await igFromHtml(u).catch(()=>null) || await igFromApi(u).catch(()=>null);
+    if(info && info.follower_count != null){ usuarios[u] = info; updated++; }
+  } }
+  await Promise.all(Array.from({ length: 3 }, worker));
+  const snap = { usuarios, total: CLIENTS_IG.length, updated, updatedAt: updated ? new Date().toISOString() : ((prev && prev.updatedAt) || new Date().toISOString()), checkedAt: new Date().toISOString(), source: 'kraveai-interno' };
+  await env.KRAVE_SMM.put(CLIENTS_SNAP_KEY, JSON.stringify(snap)).catch(()=>{});
+  await clientsHistoryRecord(env, usuarios).catch(()=>null);
+  return snap;
+}
+async function clientsSnapshot(env, ctx){
+  const stored = await clientsSnapshotStored(env);
+  const stale = !stored || !stored.checkedAt || Date.now()-new Date(stored.checkedAt).getTime() >= CLIENTS_SNAP_TTL_MS;
+  if(stored && stored.usuarios && Object.keys(stored.usuarios).length){
+    if(stale && ctx) ctx.waitUntil(clientsSnapshotRefresh(env).catch(()=>null));
+    return stored;
+  }
+  return await clientsSnapshotRefresh(env, true);
+}
+
+/* Historial real de crecimiento (2026-12-24): cada snapshot/ingesta guarda
+   un punto con fecha y conteos reales. No se inventa pasado: la primera
+   medición de cada artista es el primer punto guardado. */
+async function clientsHistoryStored(env){
+  if(!env.KRAVE_SMM) return {startedAt:null,users:{}};
+  const h=await env.KRAVE_SMM.get(CLIENTS_HISTORY_KEY,'json').catch(()=>null);
+  return (h&&typeof h==='object'&&h.users)?h:{startedAt:null,users:{}};
+}
+async function clientsHistoryRecord(env, usuarios){
+  if(!env.KRAVE_SMM||!usuarios) return null;
+  const h=await clientsHistoryStored(env); let changed=false;
+  for(const u of CLIENTS_IG){
+    const info=usuarios[u]; if(!info||info.follower_count==null||!Number.isFinite(Number(info.follower_count))) continue;
+    const t=info.updatedAt&&!Number.isNaN(Date.parse(info.updatedAt))?new Date(info.updatedAt).toISOString():new Date().toISOString();
+    const point={t,followers:Number(info.follower_count),following:info.following_count==null?null:Number(info.following_count),posts:info.media_count==null?null:Number(info.media_count)};
+    const arr=Array.isArray(h.users[u])?h.users[u]:[];
+    const last=arr[arr.length-1];
+    if(!last || (Date.parse(t)>Date.parse(last.t) && (Date.parse(t)-Date.parse(last.t)>=25*60*1000 || last.followers!==point.followers))){
+      arr.push(point); h.users[u]=arr.slice(-3000); changed=true;
+      if(!h.startedAt||Date.parse(t)<Date.parse(h.startedAt)) h.startedAt=t;
+    }
+  }
+  if(changed) await env.KRAVE_SMM.put(CLIENTS_HISTORY_KEY,JSON.stringify(h)).catch(()=>{});
+  return h;
+}
+function clientsChange(points,current,ms){
+  if(!points.length||!current) return null;
+  const target=Date.parse(current.t)-ms;
+  let base=null;
+  for(const pt of points){ if(Date.parse(pt.t)<=target) base=pt; else break; }
+  if(!base) return null;
+  const delta=current.followers-base.followers;
+  return {delta,percent:base.followers?Math.round(delta/base.followers*10000)/100:null,from:base.t,to:current.t,fromFollowers:base.followers,toFollowers:current.followers};
+}
+async function clientsStats(env, username, ctx){
+  const raw=String(username||'').trim().replace(/^@/,'').toLowerCase();
+  const u=IG_ALIAS[raw]||raw;
+  if(!CLIENTS_IG.includes(u)) return null;
+  const snap=await clientsSnapshot(env,ctx);
+  const info=snap&&snap.usuarios?snap.usuarios[u]:null;
+  const h=await clientsHistoryRecord(env,snap&&snap.usuarios);
+  const points=(h&&h.users&&Array.isArray(h.users[u]))?h.users[u]:[];
+  const current=points.length?points[points.length-1]:(info?{t:info.updatedAt||snap.updatedAt,followers:Number(info.follower_count),following:info.following_count==null?null:Number(info.following_count),posts:info.media_count==null?null:Number(info.media_count)}:null);
+  return {ok:true,username:u,profile:info||null,current,points,startedAt:points.length?points[0].t:(h&&h.startedAt)||null,updatedAt:info&&info.updatedAt?info.updatedAt:(snap&&snap.updatedAt)||null,
+    changes:{h24:clientsChange(points,current,24*60*60*1000),d7:clientsChange(points,current,7*24*60*60*1000),d30:clientsChange(points,current,30*24*60*60*1000)}};
+}
+
+function normalizePaymentConfig(raw={}){const cfg={bank:String(raw.bank||''),holder:String(raw.holder||raw.cardHolder||''),clabe:String(raw.clabe||''),account:String(raw.account||''),cardLink:String(raw.cardLink||raw.card||''),binancePayId:String(raw.binancePayId||raw.binanceId||'').trim(),usdtAddress:String(raw.usdtAddress||'').trim(),usdtNetwork:String(raw.usdtNetwork||''),usdtRateMXN:Math.min(100,Math.max(1,Number(raw.usdtRateMXN||raw.usdtRate)||19))};cfg.card=cfg.cardLink;cfg.cardHolder=cfg.holder;cfg.binanceId=cfg.binancePayId;cfg.usdtRate=cfg.usdtRateMXN;return cfg;}
+async function paymentConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('payment-config','json').catch(()=>null):null;return normalizePaymentConfig({bank:env.PAYMENT_BANK_NAME||'',holder:env.PAYMENT_ACCOUNT_HOLDER||'',clabe:env.PAYMENT_CLABE||'',account:env.PAYMENT_ACCOUNT_NUMBER||'',...(saved||{})});}
+const RECHARGE_METHODS={bank:'Banco / transferencia',card:'Tarjeta',binance:'Binance Pay',usdt:'USDT'};
+function methodConfigured(cfg,m){return m==='bank'?!!(cfg.clabe||cfg.account):m==='card'?!!cfg.cardLink:m==='binance'?!!cfg.binancePayId:m==='usdt'?!!cfg.usdtAddress:false;}
+function rechargeDue(cfg,method,amountMXN){const crypto=method==='binance'||method==='usdt';const rate=cfg.usdtRateMXN;return{currencyDue:crypto?'USDT':'MXN',amountDue:crypto?Math.round(amountMXN/rate*10000)/10000:amountMXN,rateMXN:crypto?rate:null};}
+function payCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(8);crypto.getRandomValues(b);return 'KRAVE-'+[...b].map(x=>a[x%a.length]).join('');}
+async function getPayment(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('payment:'+code,'json').catch(()=>null):null;}
+async function savePayment(env,pay){await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
+function publicPayment(pay,admin=false){const{receipt,...rest}=pay;const out={...rest,serviceName:brandText(pay.serviceName),lastError:pay.lastError?brandText(pay.lastError):pay.lastError,amountCoins:mxnToCoins(pay.amountMXN),coinsPerMXN:COINS_PER_MXN,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};if(!admin)delete out.amountMXN;return out;}
+
+/* Pedidos KraveAI: registro propio + seguimiento real KraveAI.
+   Cliente ve su pedido; Admin ve todos. Costo/cargo interno solo Admin. */
+function orderId(){return payCode().replace('KRAVE-','KRAVE-ORD-');}
+async function getOrder(env,id){
+ const o=env.KRAVE_SMM?await env.KRAVE_SMM.get('order:'+id,'json').catch(()=>null):null;
+ if(!o)return null;
+ let changed=false;
+ if(o.coinScaleVersion!==COIN_SCALE_VERSION){
+  /* Migración única v1->v2: cargos/reembolsos/saldo ya registrados x10. */
+  for(const k of ['coinsCharged','coinsRefunded','walletBalanceAfter'])if(Number.isFinite(Number(o[k])))o[k]=Math.round(Number(o[k])*COINS_PER_MXN*100)/100;
+  o.coinScaleVersion=COIN_SCALE_VERSION;o.coinMigratedAt=new Date().toISOString();changed=true;
+ }
+ if(o.amountCoins==null&&o.amountMXN!=null){o.amountCoins=mxnToCoins(o.amountMXN);changed=true;}
+ return changed?saveOrder(env,o):o;
+}
+async function saveOrder(env,order){
+ order.updatedAt=new Date().toISOString();
+ await env.KRAVE_SMM.put('order:'+order.id,JSON.stringify(order),{expirationTtl:60*60*24*365});
+ const idx=await env.KRAVE_SMM.get('order-index','json').catch(()=>[])||[];
+ if(!idx.includes(order.id)){idx.unshift(order.id);await env.KRAVE_SMM.put('order-index',JSON.stringify(idx.slice(0,500)));}
+ return order;
+}
+function orderProgress(o){
+ const qty=Math.max(0,Number(o.quantity||0)),rem=o.remains==null?null:Math.max(0,Number(o.remains));
+ let delivered=o.delivered==null?(rem==null?null:Math.max(0,qty-rem)):Math.max(0,Number(o.delivered));
+ if(/completed/i.test(o.providerStatus||''))delivered=qty;
+ const percent=qty&&delivered!=null?Math.min(100,Math.round(delivered/qty*100)):null;
+ return{delivered,percent};
+}
+function publicOrder(o,admin){
+ // Pedido ya enviado con KraveAI nunca es "esperando pago": Admin directo o pago confirmado.
+ if(o.providerOrder){o.status=o.providerStatus||o.status||'Pending';if(o.paymentStatus==='pending'||o.paymentStatus==='receipt_uploaded')o.paymentStatus=o.username==='Admin'&&!o.paymentCode?'admin_direct':'paid';}
+ const{requestId,providerChargeUSD,providerCurrency,incidents:rawIncidents,serviceRefill,serviceCancel,expectedStartHours,speedPerDay,lastRefillCheckAt,lastMonitorAt,maxDelivered,lastProgressAt,dropDetectedAt,dropAmount,history,monitorErrors,commentsText,rescuePlan,...rest}=o;
+ const out={...rest,serviceName:brandText(o.serviceName),lastError:o.lastError?brandText(o.lastError):o.lastError,refillAvailable:!!serviceRefill,incidents:publicIncidents(o,admin),...orderProgress(o)};
+ if(out.coinScaleVersion!==COIN_SCALE_VERSION){for(const k of ['coinsCharged','coinsRefunded','walletBalanceAfter'])if(Number.isFinite(Number(out[k])))out[k]=Math.round(Number(out[k])*COINS_PER_MXN*100)/100;out.coinScaleVersion=COIN_SCALE_VERSION;}
+ if(out.amountCoins==null&&out.amountMXN!=null)out.amountCoins=mxnToCoins(out.amountMXN);
+ out.coinsPerMXN=COINS_PER_MXN;
+ if(!admin)delete out.amountMXN; /* cliente solo coins */
+ if(admin){out.providerChargeUSD=providerChargeUSD??null;out.providerCurrency=providerCurrency||'USD';}
+ return out;
+}
+async function syncPaymentOrder(env,pay,svc=null){
+ if(!env.KRAVE_SMM)return null;
+ let o=await getOrder(env,pay.code);
+ const now=new Date().toISOString();
+ if(!o)o={id:pay.code,createdAt:pay.createdAt||now};
+ Object.assign(o,{
+  username:pay.username||o.username||'Admin',accountName:pay.accountName||o.accountName||pay.username||'Admin',
+  service:pay.service,serviceName:pay.serviceName,network:pay.network||svc?.network||o.network||'',type:pay.type||svc?.type||o.type||'',
+  link:pay.link,quantity:pay.quantity,amountMXN:pay.amountMXN,amountCoins:mxnToCoins(pay.amountMXN),coinScaleVersion:COIN_SCALE_VERSION,paymentCode:pay.code,paymentStatus:pay.order?'paid':pay.status,
+  providerOrder:pay.order||o.providerOrder||null,orderedAt:pay.orderedAt||o.orderedAt||null,
+  status:pay.order?(o.providerStatus||'sent'):pay.status==='rejected'?'rejected':pay.status==='receipt_uploaded'?'receipt_uploaded':'awaiting_payment'
+ });
+ if(svc){o.serviceRefill=!!svc.refill;o.serviceCancel=!!svc.cancel;o.expectedStartHours=svc._stats?.startHours??null;o.speedPerDay=svc._stats?.speedMax??null;}
+ if(pay.order&&!o.providerStatus)o.providerStatus='Pending';
+ return saveOrder(env,o);
+}
+async function refreshOrder(env,o,opts={}){
+ if(!o?.providerOrder)return o;
+ const prevDelivered=o.delivered==null?null:Number(o.delivered),prevRemains=o.remains==null?null:Number(o.remains),prevStatus=String(o.providerStatus||o.status||'');const prevIncidents=new Map((o.incidents||[]).map(i=>[i.id,i.status+'|'+(i.ticketId||'')+'|'+(i.refillId||'')]));
+ try{
+  const d=await provider(env,'status',{order:String(o.providerOrder)});
+  o.providerStatus=String(d.status||o.providerStatus||'Pending');
+  o.status=o.providerStatus;
+  o.startCount=d.start_count==null?o.startCount??null:Number(d.start_count);
+  o.remains=d.remains==null?o.remains??null:Number(d.remains);
+  o.providerChargeUSD=d.charge==null?o.providerChargeUSD??null:Number(d.charge);
+  o.providerCurrency=d.currency||o.providerCurrency||'USD';
+  o.lastCheckedAt=new Date().toISOString();o.lastError=null;o.monitorErrors=0;
+  o.history=[...(o.history||[]),{at:o.lastCheckedAt,status:o.providerStatus,delivered:o.delivered??null,remains:o.remains??null}].slice(-30);
+  Object.assign(o,orderProgress(o));
+  const deliveredNow=o.delivered==null?null:Number(o.delivered),remainsNow=o.remains==null?null:Number(o.remains),nowIso=new Date().toISOString();
+  if(deliveredNow!=null&&deliveredNow>Number(o.maxDelivered||0)){o.maxDelivered=deliveredNow;o.lastProgressAt=nowIso;}
+  if((prevDelivered!=null&&deliveredNow!=null&&deliveredNow<prevDelivered)||(prevRemains!=null&&remainsNow!=null&&remainsNow>prevRemains&&/completed|partial/i.test(o.providerStatus||''))){o.dropDetectedAt=nowIso;o.dropAmount=Math.max(prevDelivered!=null&&deliveredNow!=null?prevDelivered-deliveredNow:0,prevRemains!=null&&remainsNow!=null?remainsNow-prevRemains:0);}
+  if(/completed/i.test(o.providerStatus||'')&&!o.completedAt)o.completedAt=nowIso;
+  o.lastMonitorAt=nowIso;
+  await evaluateOrderIncidents(env,o,{...opts,prevDelivered,prevStatus});
+  const newStatus=String(o.providerStatus||o.status||'');
+  if(newStatus&&newStatus.toLowerCase()!==prevStatus.toLowerCase()){
+   const label=/completed/i.test(newStatus)?'✅ Pedido completado':/partial/i.test(newStatus)?'◐ Pedido parcial':/cancel|refund/i.test(newStatus)?'🚫 Pedido cancelado':'📦 Pedido actualizado';
+   await notifyOrder(env,o,'order_status',label,`${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity||0).toLocaleString('es-MX')} · ${newStatus}`,'status:'+o.id+':'+newStatus.toLowerCase());
+  }
+  for(const inc of (o.incidents||[])){
+   const sig=inc.status+'|'+(inc.ticketId||'')+'|'+(inc.refillId||'')+'|'+(inc.type==='drop'?Math.ceil(Number(o.dropAmount||0)/50):'');
+   if(prevIncidents.get(inc.id)===sig)continue;
+   const isNew=!prevIncidents.has(inc.id);
+   const title=inc.status==='resolved'?'✅ Incidencia resuelta':inc.ticketId?'🎫 Ticket de rapidez enviado':inc.refillId?'🔁 Reposición automática pedida':isNew?'⚠️ Incidencia automática detectada':'⚠️ Incidencia automática actualizada';
+   await notifyOrder(env,o,'incident',title,`${INCIDENT_LABELS[inc.type]||'Incidencia'} · ${brandText(inc.detail||inc.actionLabel||'')}`,'incident:'+inc.id+':'+sig);
+   if(isNew&&ticketNeeded(o,inc))await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket Speed Up en cola automática',`Pedido ${o.providerOrder||o.id} tardando: se enviará solo y te avisaré al enviarlo.`,'ticket-pending:'+inc.id);
+  }
+  if(o.coinsCharged&&o.username&&o.username!=='Admin'){
+   const st=String(o.providerStatus||'').toLowerCase();
+   if(/cancel|refund/.test(st)&&!['cancel_requested','ready','done'].includes(o.rescueState||''))await refundOrderCoins(env,o,coinCents(o.coinsCharged),'Reembolso automático: KraveAI canceló/reembolsó el pedido','refund:'+o.id);
+   else if(/partial/.test(st)&&o.remains!=null&&Number(o.quantity)>0){
+    const due=Math.round(coinCents(o.coinsCharged)*Math.min(1,Math.max(0,Number(o.remains))/Number(o.quantity)));
+    const already=coinCents(o.coinsRefunded||0);
+    if(due>already)await refundOrderCoins(env,o,due-already,'Reembolso parcial automático: parte no entregada','refund-partial:'+o.id+':'+due);
+   }
+  }
+ }catch(e){o.lastCheckedAt=new Date().toISOString();o.lastError=e.message||'No se pudo consultar KraveAI';o.monitorErrors=Number(o.monitorErrors||0)+1;if(o.monitorErrors===3)await notifyKrave(env,['admin'],'monitor_error','🚨 KraveAI no puede consultar un pedido',`Pedido ${o.providerOrder||o.id}: 3 consultas seguidas fallaron. Lo sigo reintentando automáticamente.`,'monitor-error:'+o.id+':'+new Date().toISOString().slice(0,10));}
+ return saveOrder(env,o);
+}
+async function listOrders(env){
+ const idx=await env.KRAVE_SMM.get('order-index','json').catch(()=>[])||[];
+ const map=new Map();
+ for(const id of idx.slice(0,200)){const o=await getOrder(env,id);if(o)map.set(o.id,o);}
+ const pidx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];
+ for(const code of pidx.slice(0,200)){
+  const pay=await getPayment(env,code);if(!pay)continue;
+  if(!map.has(code))map.set(code,await syncPaymentOrder(env,pay));
+  else if(pay.order&&!map.get(code).providerOrder)map.set(code,await syncPaymentOrder(env,pay));
+ }
+ return[...map.values()].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+}
+
+
+/* ===== Notificaciones KraveAI (app + Android fuera de la app) =====
+   Todo lo que llega o se hace deja aviso: pedidos, estados, incidencias,
+   tickets automáticos, reposiciones, recargas, comprobantes y coins.
+   Admin recibe todo; cada cliente solo lo suyo. Sin datos internos. */
+async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
+ if(!env?.KRAVE_SMM)return null;
+ try{
+  const aud=[...new Set((Array.isArray(audiences)?audiences:[audiences]).filter(Boolean).map(String))];
+  if(!aud.length)return null;
+  const list=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
+  if(dedupeKey&&list.some(n=>n.dedupeKey===dedupeKey))return null;
+  const n={id:'NTF-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),audiences:aud,type:String(type||'info'),title:brandText(title||'KraveAI'),body:brandText(body||''),dedupeKey:dedupeKey||null,createdAt:new Date().toISOString()};
+  list.unshift(n);
+  await env.KRAVE_SMM.put('notifications',JSON.stringify(list.slice(0,300)));
+  return n;
+ }catch{return null;}
+}
+const notifyOrder=(env,o,type,title,body,dedupe)=>notifyKrave(env,['admin',o?.username&&o.username!=='Admin'?o.username:null],type,title,body,dedupe);
+
+/* ===== Soporte Kravion: guardián 24/7 dentro de KraveAI =====
+   El cliente escribe su problema en el chat de la app; Kravion analiza
+   con datos reales (pedidos, incidencias, recargas, saldo), resuelve lo
+   que puede solo (revisar estado, crear incidencia, pedir reposición,
+   encolar ticket de rapidez) y avisa a Admin de todo. Reglas duras:
+   nunca regala coins, nunca acredita pagos, nunca inventa estados,
+   nunca menciona datos internos: todo se dice como KraveAI. */
+async function supportThread(env,username){
+ const t=await env.KRAVE_SMM.get('support:'+username,'json').catch(()=>null);
+ return t&&Array.isArray(t.messages)?t:{username,messages:[],updatedAt:null,open:true};
+}
+async function saveSupportThread(env,t){
+ t.messages=(t.messages||[]).slice(-60);t.updatedAt=new Date().toISOString();
+ await env.KRAVE_SMM.put('support:'+t.username,JSON.stringify(t));
+ const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
+ if(!idx.includes(t.username)){idx.unshift(t.username);await env.KRAVE_SMM.put('support-index',JSON.stringify(idx.slice(0,200)));}
+ return t;
+}
+function supportOrderLine(o){
+ const p=orderProgress(o);const st=String(o.providerStatus||o.status||'');
+ const estado=/completed/i.test(st)?'completado ✅':/partial/i.test(st)?'entrega parcial ◐':/cancel|refund/i.test(st)?'cancelado 🚫':/in progress|processing/i.test(st)?'en proceso ⏳':'en cola ⏳';
+ const entregado=p.delivered==null?'consultando…':Number(p.delivered).toLocaleString('es-MX');
+ return `• ${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity||0).toLocaleString('es-MX')} · entregado ${entregado} · ${estado}`;
+}
+/* ===== Kravion agente: herramientas internas seguras =====
+   No es un chatbot con acceso libre: es un orquestador cerrado.
+   Diagnóstico -> herramienta permitida -> verificación -> respuesta.
+   Solo existen las herramientas registradas abajo; no hay shell, archivos,
+   borrado, configuración, contraseñas, crédito de coins ni aprobación de
+   pagos. Cada corrida deja auditoría y una regla aprendida reutilizable. */
+const KRAVION_TOOLS={
+ 'account.snapshot':{risk:'read',label:'Revisé tu cuenta'},
+ 'orders.list':{risk:'read',label:'Revisé tus pedidos'},
+ 'order.refresh':{risk:'repair',label:'Consulté el estado en vivo'},
+ 'incidents.list':{risk:'read',label:'Revisé incidencias'},
+ 'incident.repair':{risk:'repair',label:'Pedí la reparación segura'},
+ 'ticket.queue_check':{risk:'read',label:'Verifiqué la cola de rapidez'},
+ 'recharge.status':{risk:'read',label:'Revisé tu recarga'},
+ 'wallet.balance':{risk:'read',label:'Revisé tu saldo'},
+ 'catalog.search':{risk:'read',label:'Busqué en el catálogo en coins'},
+ 'system.health':{risk:'read',label:'Revisé la salud de KraveAI'},
+ 'catalog.refresh':{risk:'repair',label:'Renové el catálogo interno',adminOnly:true},
+ 'case.escalate':{risk:'repair',label:'Dejé el caso a Karmean'},
+ 'policy.blocked':{risk:'blocked',label:'Bloqueé una acción no permitida'}
+};
+const KRAVION_BLOCKED={
+ 'coins.gift':'regalar o acreditar coins','payment.approve':'aprobar pagos','account.password_change':'cambiar contraseñas',
+ 'data.delete':'borrar datos','system.shell':'ejecutar comandos','system.files':'leer o escribir archivos',
+ 'system.config':'cambiar configuración','account.other_user':'ver datos de otro cliente','internal.cost':'ver costos internos'
+};
+function kravionPolicy(tool,account,admin,args={}){
+ if(KRAVION_BLOCKED[tool])return{decision:'confirm',reason:`${KRAVION_BLOCKED[tool]} requiere a Karmean`};
+ const def=KRAVION_TOOLS[tool];
+ if(!def)return{decision:'block',reason:'herramienta no registrada'};
+ if(def.adminOnly&&!admin)return{decision:'confirm',reason:'esa reparación requiere a Karmean'};
+ if(args.username&&normUsername(args.username)!==normUsername(account.username)&&!admin)return{decision:'block',reason:'solo puedo revisar tu propia cuenta'};
+ if(args.shell||args.path||args.command||args.delete||args.password)return{decision:'block',reason:'argumento fuera del agente seguro'};
+ return{decision:'allow',reason:def.risk==='read'?'lectura propia permitida':'reparación segura registrada'};
+}
+const agentNum=v=>Number(v||0).toLocaleString('es-MX');
+function agentOrderSummary(o){
+ const p=orderProgress(o);
+ return{id:o.id,serviceName:brandText(o.serviceName||'Pedido KraveAI'),network:o.network||'',type:o.type||'',quantity:Number(o.quantity||0),delivered:p.delivered,percent:p.percent,status:String(o.providerStatus||o.status||''),coinsCharged:o.coinsCharged??null,coinsRefunded:o.coinsRefunded??null,lastCheckedAt:o.lastCheckedAt||null,monitorErrors:Number(o.monitorErrors||0),openIncidents:(o.incidents||[]).filter(i=>i.status!=='resolved').length};
+}
+async function agentOwnOrders(env,account,admin){
+ const all=await listOrders(env);
+ return admin?all:all.filter(o=>o.username===account.username);
+}
+async function agentTool(env,account,admin,tool,args,run){
+ const policy=kravionPolicy(tool,account,admin,args);
+ if(policy.decision!=='allow')return{ok:false,blocked:true,decision:policy.decision,reason:policy.reason};
+ if(tool==='account.snapshot'){
+  const orders=await agentOwnOrders(env,account,admin);
+  const wallet=admin?null:await getWallet(env,account.username);
+  const recharges=admin?[]:await listRecharges(env,account.username).catch(()=>[]);
+  return{ok:true,username:account.username,active:account.active!==false,coins:wallet?centsCoins(wallet.balanceCents):null,orders:orders.length,activeOrders:orders.filter(o=>/pending|processing|progress/i.test(o.providerStatus||o.status||'')).length,openIncidents:orders.flatMap(o=>o.incidents||[]).filter(i=>i.status!=='resolved').length,pendingRecharges:recharges.filter(r=>['pending','created','receipt_uploaded'].includes(r.status)).length};
+ }
+ if(tool==='orders.list'){
+  const orders=await agentOwnOrders(env,account,admin);
+  return{ok:true,total:orders.length,orders:orders.slice(0,admin?12:6).map(agentOrderSummary),openIncidents:orders.flatMap(o=>o.incidents||[]).filter(i=>i.status!=='resolved').length};
+ }
+ if(tool==='order.refresh'){
+  const orders=(await agentOwnOrders(env,account,admin)).filter(o=>o.providerOrder&&!o.ownService).slice(0,admin?8:5);
+  for(const o of orders)await refreshOrder(env,o).catch(()=>o);
+  const fresh=await agentOwnOrders(env,account,admin);
+  return{ok:true,refreshed:orders.length,orders:fresh.slice(0,admin?12:6).map(agentOrderSummary),monitorErrors:fresh.reduce((n,o)=>n+Number(o.monitorErrors||0),0)};
+ }
+ if(tool==='incidents.list'||tool==='ticket.queue_check'){
+  const orders=await agentOwnOrders(env,account,admin);
+  const incidents=allPublicIncidents(orders,admin).filter(i=>i.status!=='resolved');
+  return{ok:true,open:incidents.length,incidents:incidents.slice(0,12).map(i=>({type:i.type,label:i.label,status:i.status,detail:i.detail,actionLabel:i.actionLabel,ticketPending:!!i.ticketPending,ticketSent:!!i.ticketSent,orderId:i.orderId})),ticketPending:incidents.filter(i=>i.ticketPending).length,ticketSent:incidents.filter(i=>i.ticketSent).length,refillInProgress:orders.flatMap(o=>o.incidents||[]).filter(i=>i.refillId&&i.status!=='resolved').length,repairable:orders.some(o=>o.serviceRefill&&(o.incidents||[]).some(i=>i.status!=='resolved'&&!i.refillId&&['drop','partial','refill'].includes(i.type)))};
+ }
+ if(tool==='incident.repair'){
+  const orders=await agentOwnOrders(env,account,admin);let attempted=0,accepted=0;
+  for(const o of orders){
+   let changed=false;
+   for(const inc of (o.incidents||[])){
+    if(inc.status==='resolved'||inc.refillId||!['drop','partial','refill'].includes(inc.type)||!o.serviceRefill)continue;
+    attempted++;await requestAutoRefill(env,o,inc,'drop',24*3600000);changed=true;if(inc.refillId)accepted++;
+   }
+   if(changed)await saveOrder(env,o);
+  }
+  return{ok:true,attempted,accepted,note:attempted?(accepted?'reposición aceptada':'revisión registrada; se reintenta sola'):'no había reposición segura pendiente'};
+ }
+ if(tool==='recharge.status'){
+  if(admin)return{ok:true,admin:true,note:'las aprobaciones de pago quedan para Karmean'};
+  const recs=await listRecharges(env,account.username).catch(()=>[]);const last=recs[0]||null;
+  return{ok:true,total:recs.length,last:last?{status:last.status,coins:correspondingCoins(last),hasReceipt:!!last.receipt,createdAt:last.createdAt||null,expiresAt:last.expiresAt||null}:null};
+ }
+ if(tool==='wallet.balance'){
+  if(admin)return{ok:true,admin:true,coins:null};
+  const w=await getWallet(env,account.username);
+  return{ok:true,coins:centsCoins(w.balanceCents),transactions:(w.transactions||[]).slice(0,5).map(t=>({type:t.type,coins:centsCoins(t.amountCents),createdAt:t.createdAt}))};
+ }
+ if(tool==='catalog.search'){
+  const state=await env.KRAVE_SMM.get(UPDATES_KEY,'json').catch(()=>null);
+  const rows=Object.entries(state?.services||{}).map(([id,r])=>({id:Number(id),coins:r[0],name:r[1],network:r[2],type:r[3],min:r[4],max:r[5],refill:!!r[6]})).filter(r=>r.coins!=null);
+  let found=rows.filter(r=>(!args.network||r.network===args.network)&&(!args.type||r.type===args.type));
+  if(args.term)found=found.filter(r=>norm(r.name).includes(norm(args.term)));
+  found.sort((a,b)=>a.coins-b.coins);
+  return{ok:true,checkedAt:state?.checkedAt||null,total:state?.total||rows.length,results:found.slice(0,3)};
+ }
+ if(tool==='system.health'){
+  const [state,clients,orders]=await Promise.all([
+   env.KRAVE_SMM.get(UPDATES_KEY,'json').catch(()=>null),
+   clientsSnapshotStored(env).catch(()=>null),
+   agentOwnOrders(env,account,admin)
+  ]);
+  const catalogAgeMs=state?.checkedAt?Date.now()-Date.parse(state.checkedAt):null;
+  const clientsAgeMs=clients?.checkedAt?Date.now()-Date.parse(clients.checkedAt):null;
+  return{ok:true,catalogTotal:state?.total||0,catalogCheckedAt:state?.checkedAt||null,catalogAgeMins:catalogAgeMs==null?null:Math.round(catalogAgeMs/60000),catalogStale:catalogAgeMs==null||catalogAgeMs>30*60000,clientsTotal:clients?.total||0,clientsUpdated:clients?.updated??null,clientsCheckedAt:clients?.checkedAt||null,clientsAgeMins:clientsAgeMs==null?null:Math.round(clientsAgeMs/60000),clientsStale:clientsAgeMs==null||clientsAgeMs>2*3600000,orders:orders.length,openIncidents:orders.flatMap(o=>o.incidents||[]).filter(i=>i.status!=='resolved').length,monitorErrors:orders.reduce((n,o)=>n+Number(o.monitorErrors||0),0)};
+ }
+ if(tool==='catalog.refresh'){
+  const state=await catalogUpdates(env,false);
+  return{ok:true,checkedAt:state.checkedAt,total:state.total};
+ }
+ if(tool==='case.escalate'){
+  const summary=brandText(String(args.summary||'Caso de soporte').slice(0,300));
+  await env.KRAVE_SMM.put('support-case:'+run.id,JSON.stringify({id:run.id,username:account.username,level:run.level||null,intent:run.intent,summary,status:'needs_karmean',createdAt:new Date().toISOString()}),{expirationTtl:60*60*24*90});
+  await notifyKrave(env,['admin'],'support_escalation','🛡️ Kravion dejó un caso a Karmean',`${run.level&&run.level.rank>0?'◆ '+run.level.name+' VIP · prioridad '+run.level.priority+' · ':''}@${account.username}: ${summary}`,'support-case:'+run.id);
+  return{ok:true,escalated:true,summary};
+ }
+ if(tool==='policy.blocked')return{ok:false,blocked:true,decision:'block',reason:args.reason||'acción fuera del agente seguro'};
+ return{ok:false,blocked:true,decision:'block',reason:'herramienta no registrada'};
+}
+function kravionIntent(text){
+ const t=norm(text);
+ if(/(gratis|regal|free|sin pagar|de favor|prestame)/.test(t)&&/(coin|moneda|saldo|seguidor|like|vista)/.test(t))return'blocked_free';
+ if(/(shell|comando|terminal|archivo|borra|borrar|elimina|configuracion|contrasena de otro|cuenta de otro|costo interno|cuanto te cuesta|saldo interno)/.test(t))return'blocked_unsafe';
+ if(/(aprueba mi pago|acredita|acreditame|ponme coins|dame coins|cambia mi contrasena|restablece mi contrasena)/.test(t))return'needs_karmean';
+ if(/(pedido|orden|no llega|no ha llegado|tarda|tardando|lento|detenido|no avanza|bajaron|bajo|cayeron|caida|refill|reposicion|faltan|incompleto|parcial)/.test(t))return'order';
+ if(/(recarga|pago|pague|comprobante|transferencia|binance|deposito)/.test(t))return'recharge';
+ if(/(no puedo entrar|no entra|contrasena|clave|login|sesion|usuario)/.test(t))return'login';
+ if(/(sistema|app falla|no carga|no conecta|conexion|error|catalogo|actualizaciones|clientes no|instagram no|tiktok no|youtube no)/.test(t))return'system';
+ if(/(precio|cuanto cuesta|cuesta|vale|servicio|seguidores|likes|vistas|comentarios|guardados|compartidos)/.test(t))return'catalog';
+ if(/(saldo|coins|cuanto tengo)/.test(t))return'balance';
+ return'general';
+}
+function kravionCatalogArgs(text){
+ const t=norm(text);
+ const network=/instagram|\big\b/.test(t)?'instagram':/tiktok/.test(t)?'tiktok':/youtube/.test(t)?'youtube':/facebook/.test(t)?'facebook':/threads/.test(t)?'threads':/spotify/.test(t)?'spotify':null;
+ const type=/seguidor|followers/.test(t)?'followers':/like|me gusta/.test(t)?'likes':/vista|views/.test(t)?'views':/comentario|comments/.test(t)?'comments':/guardado|saves/.test(t)?'saves':/compartido|shares/.test(t)?'shares':null;
+ return{network,type};
+}
+async function kravionSaveAudit(env,run){
+ try{
+  await env.KRAVE_SMM.put('support-agent-run:'+run.id,JSON.stringify(run),{expirationTtl:60*60*24*180});
+  const idx=await env.KRAVE_SMM.get('support-agent-index','json').catch(()=>[])||[];
+  if(!idx.includes(run.id)){idx.unshift(run.id);await env.KRAVE_SMM.put('support-agent-index',JSON.stringify(idx.slice(0,300)));}
+ }catch{}
+}
+async function kravionLearn(env,run,signature){
+ try{
+  const rules=await env.KRAVE_SMM.get('support-agent-rules','json').catch(()=>({}))||{};
+  const key=run.intent+':'+signature;
+  const prev=rules[key]||{successes:0,failures:0,sequence:[]};
+  const good=['resolved','in_progress','answered'].includes(run.outcome);
+  rules[key]={sequence:run.steps.filter(s=>s.status==='ok').map(s=>s.tool),successes:Number(prev.successes||0)+(good?1:0),failures:Number(prev.failures||0)+(good?0:1),lastOutcome:run.outcome,lastRunId:run.id,updatedAt:new Date().toISOString()};
+  await env.KRAVE_SMM.put('support-agent-rules',JSON.stringify(rules));
+  return rules[key];
+ }catch{return null;}
+}
+async function kravionAgentData(env){
+ const idx=await env.KRAVE_SMM.get('support-agent-index','json').catch(()=>[])||[];
+ const runs=[];
+ for(const id of idx.slice(0,50)){const r=await env.KRAVE_SMM.get('support-agent-run:'+id,'json').catch(()=>null);if(r)runs.push(r);}
+ const rules=await env.KRAVE_SMM.get('support-agent-rules','json').catch(()=>({}))||{};
+ return{ok:true,tools:Object.entries(KRAVION_TOOLS).map(([name,d])=>({name,risk:d.risk,label:d.label,adminOnly:!!d.adminOnly})),blocked:Object.entries(KRAVION_BLOCKED).map(([name,reason])=>({name,reason})),rules:Object.entries(rules).map(([key,r])=>({key,...r})).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))).slice(0,50),runs};
+}
+async function supportResolve(env,account,text,admin=false){
+ const name=account.name||account.username;
+ const intent=kravionIntent(text);
+ const level=admin?null:(await ensureWalletLevel(env,account.username).catch(()=>({level:null}))).level;
+ const run={id:'KAG-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),username:account.username,admin:!!admin,level,intent,request:brandText(String(text).slice(0,300)),steps:[],outcome:'answered',createdAt:new Date().toISOString()};
+ const obs={};const seen={};
+ const rules=await env.KRAVE_SMM.get('support-agent-rules','json').catch(()=>({}))||{};
+ const learned=Object.entries(rules).filter(([k,r])=>k.startsWith(run.intent+':')&&Array.isArray(r.sequence)&&r.sequence.length&&Number(r.successes||0)>=2).sort((a,b)=>Number(b[1].successes||0)-Number(a[1].successes||0))[0]?.[1]||null;
+ let queue=[];
+ if(intent==='order')queue=[{tool:'orders.list'}];
+ else if(intent==='recharge')queue=[{tool:'recharge.status'}];
+ else if(intent==='login')queue=[{tool:'account.snapshot'}];
+ else if(intent==='balance')queue=[{tool:'wallet.balance'}];
+ else if(intent==='catalog')queue=[{tool:'catalog.search',args:kravionCatalogArgs(text)}];
+ else if(intent==='system')queue=[{tool:'system.health'}];
+ else if(intent==='blocked_free')queue=[{tool:'policy.blocked',args:{reason:'coins o servicios gratis están bloqueados'}}];
+ else if(intent==='blocked_unsafe')queue=[{tool:'policy.blocked',args:{reason:'shell, archivos, borrado, configuración y datos ajenos están fuera del agente'}}];
+ else if(intent==='needs_karmean')queue=[{tool:'account.snapshot'}];
+ else queue=[{tool:'account.snapshot'}];
+ if(learned&&!intent.startsWith('blocked'))queue=[...learned.sequence.map(tool=>({tool,args:tool==='catalog.search'?kravionCatalogArgs(text):{}})),...queue].filter((x,i,a)=>a.findIndex(y=>y.tool===x.tool)===i);
+ while(queue.length&&run.steps.length<8){
+  const call=queue.shift();const tool=call.tool;
+  seen[tool]=Number(seen[tool]||0)+1;if(seen[tool]>2)continue;
+  const started=Date.now();let result;
+  try{result=await agentTool(env,account,admin,tool,call.args||{},run);}
+  catch(e){result={ok:false,error:brandText(e.message||'la herramienta falló')};}
+  obs[tool]=result;
+  run.steps.push({tool,label:KRAVION_TOOLS[tool]?.label||tool,risk:KRAVION_TOOLS[tool]?.risk||'blocked',status:result.blocked?'blocked':result.ok?'ok':'error',decision:result.decision||'allow',reason:result.reason||result.error||null,ms:Date.now()-started,at:new Date().toISOString()});
+  const add=(next,args={})=>{if(!queue.some(q=>q.tool===next)&&Number(seen[next]||0)<2)queue.push({tool:next,args});};
+  if(intent==='order'){
+   if(tool==='orders.list'&&result.total)add('order.refresh');
+   if(tool==='orders.list'&&!result.total)add('incidents.list');
+   if(tool==='order.refresh')add('incidents.list');
+   if(tool==='incidents.list'&&result.repairable&&seen[tool]===1)add('incident.repair');
+   else if(tool==='incidents.list'&&(result.ticketPending||result.ticketSent))add('ticket.queue_check');
+   if(tool==='incident.repair')add('incidents.list');
+  }else if(intent==='recharge'){
+   if(tool==='recharge.status'&&!seen['wallet.balance'])add('wallet.balance');
+   if(tool==='wallet.balance'&&!seen['case.escalate']&&obs['recharge.status']?.last?.status==='receipt_uploaded')add('case.escalate',{summary:'Comprobante esperando aprobación de Karmean'});
+   if(tool==='case.escalate')add('recharge.status');
+  }else if(intent==='login'){
+   if(tool==='account.snapshot')add('case.escalate',{summary:'Cliente no puede entrar; posible nueva clave de Karmean'});
+  }else if(intent==='needs_karmean'){
+   if(tool==='account.snapshot')add('case.escalate',{summary:'Acción de dinero o contraseña que solo Karmean puede aprobar'});
+  }else if(intent==='system'){
+   if(tool==='system.health'&&(result.catalogStale||result.clientsStale||result.monitorErrors>0)){
+    if(admin&&result.catalogStale&&!seen['catalog.refresh'])add('catalog.refresh');else if(!seen['case.escalate'])add('case.escalate',{summary:'Diagnóstico de sistema con dato atrasado o errores de monitoreo'});
+   }
+   if(tool==='catalog.refresh'||tool==='case.escalate')add('system.health');
+  }else if(intent==='general'){
+   if(tool==='account.snapshot'&&result.openIncidents)add('incidents.list');
+  }
+ }
+ let reply='',signature='answered',escalate=false;
+ if(intent==='blocked_free'){
+  run.outcome='blocked';signature='free_request';
+  reply=`Entiendo que quieres crecer, ${name}, pero mi motor de políticas bloquea regalar coins o servicios: en KraveAI todo se paga con coins. Sí puedo buscarte el servicio más barato y rápido en coins o guiarte para recargar desde ${agentNum(level?.minRecharge||10000)} coins.`;
+ }else if(intent==='blocked_unsafe'){
+  run.outcome='blocked';signature='unsafe_request';
+  reply=`Eso no lo puedo ejecutar, ${name}: Kravion no tiene shell, archivos, borrado, configuración ni acceso a cuentas ajenas. Solo uso herramientas internas registradas sobre tu propia cuenta, con auditoría. Si es un problema de KraveAI, dime el pedido, la recarga o la pantalla y lo diagnostico con esas herramientas.`;
+ }else if(intent==='order'){
+  const orders=obs['order.refresh']?.orders||obs['orders.list']?.orders||[];
+  const inc=obs['incidents.list']||{};const repair=obs['incident.repair'];
+  if(!orders.length){run.outcome='answered';signature='no_orders';reply=`Revisé tu cuenta con mis herramientas, ${name}, y todavía no tienes pedidos. Cuando hagas el primero lo vigilo solo: si tarda, creo la incidencia; si baja y tiene reposición, la pido automáticamente.`;}
+  else{
+   signature=inc.open?(inc.ticketSent?'open_ticket_sent':inc.ticketPending?'open_ticket_pending':inc.refillInProgress?'refill_in_progress':'open_incident'):'no_incident';
+   run.outcome=inc.open?'in_progress':'resolved';
+   reply=`Ya ejecuté el diagnóstico en vivo, ${name}:\n${orders.slice(0,5).map(o=>`• ${o.serviceName} · ${agentNum(o.quantity)} · entregado ${o.delivered==null?'consultando…':agentNum(o.delivered)} · ${/completed/i.test(o.status)?'completado ✅':/partial/i.test(o.status)?'parcial ◐':/cancel|refund/i.test(o.status)?'cancelado 🚫':'en proceso ⏳'}`).join('\n')}`;
+   if(repair?.accepted)reply+=`\n\n🔁 Verifiqué después de actuar: la reposición quedó pedida y la sigo automáticamente.`;
+   else if(inc.refillInProgress)reply+=`\n\n🔁 La reposición ya está en curso y verificada en el seguimiento.`;
+   else if(inc.ticketSent)reply+=`\n\n🎫 El ticket de rapidez ya está enviado y sigo vigilando la respuesta.`;
+   else if(inc.ticketPending)reply+=`\n\n⚠️ La incidencia quedó creada y en cola automática de rapidez; no tienes que reclamar otra vez.`;
+   else if(inc.open)reply+=`\n\n⚠️ Hay ${inc.open} incidencia(s) abierta(s) bajo vigilancia automática cada 2 minutos.`;
+   else reply+=`\n\n🛡️ Verificación final: no hay incidencias abiertas ahora. Sigo vigilando cada 2 minutos.`;
+  }
+ }else if(intent==='recharge'){
+  const last=obs['recharge.status']?.last;const coins=obs['wallet.balance']?.coins;
+  if(last?.status==='receipt_uploaded'){run.outcome='needs_karmean';signature='receipt_uploaded';escalate=true;reply=`Revisé tu recarga y tu saldo, ${name}: el comprobante ya llegó ✅ y espera aprobación de Karmean. Mi política me bloquea acreditar pagos, así que dejé el caso marcado para él. Al aprobarse, tus ${agentNum(last.coins)} coins se acreditan solos.`;}
+  else if(last?.status==='approved'){run.outcome='resolved';signature='approved';reply=`Verifiqué tu recarga, ${name}: ya está aprobada ✅. Tu saldo actual es ${agentNum(coins)} coins.`;}
+  else if(last){run.outcome='in_progress';signature=last.status||'pending';reply=`Revisé tu recarga, ${name}: está en estado ${last.status} y tu saldo es ${agentNum(coins)} coins. Si aún no subes comprobante, entra a Mis coins → Recargar, paga exactamente el monto con tu código como concepto y sube la foto.`;}
+  else{run.outcome='answered';signature='no_recharge';reply=`No veo recargas en tu cuenta, ${name}. Tu saldo es ${agentNum(coins)} coins. Para recargar: Mis coins → Recargar, desde ${agentNum(level?.minRecharge||10000)} coins, paga exactamente el monto con el código como concepto y sube el comprobante.`;}
+ }else if(intent==='login'){
+  run.outcome='needs_karmean';signature='login_help';escalate=true;
+  reply=`Revisé que tu cuenta existe y dejé el caso a Karmean, ${name}. Prueba así: cierra la app, ábrela, toca «Mi cuenta», escribe tu usuario sin @ y la contraseña sin espacios al pegar. Yo no puedo cambiar contraseñas; si sigue rechazándola, Karmean debe ponerte una nueva.`;
+ }else if(intent==='needs_karmean'){
+  run.outcome='needs_karmean';signature='approval_required';escalate=true;
+  reply=`Revisé tu cuenta y dejé el caso a Karmean, ${name}. Esa acción toca dinero o contraseña y mi motor de políticas exige su aprobación; Kravion no la ejecuta solo.`;
+ }else if(intent==='balance'){
+  run.outcome='answered';signature='balance';
+  reply=admin?`Estás en Admin, ${name}; el saldo de coins es por cliente.`:`Tu saldo verificado es ${agentNum(obs['wallet.balance']?.coins)} coins, ${name} 🪙.`;
+ }else if(intent==='catalog'){
+  const found=obs['catalog.search']?.results||[];run.outcome='answered';signature=found.length?'catalog_results':'catalog_empty';
+  reply=found.length?`Busqué en el catálogo real en coins, ${name}. Opciones desde:\n${found.map(r=>`• ${brandText(r.name)} · 🪙 ${agentNum(r.coins)} coins / 1,000 · mínimo ${agentNum(r.min)}${r.refill?' · con reposición':''}`).join('\n')}\nEl recomendado de la app ya viene marcado como barato y muy rápido.`:`Revisé el catálogo, ${name}, pero no encontré una opción exacta con esas palabras. Dime red y tipo —por ejemplo, Instagram seguidores— y vuelvo a buscar con la herramienta.`;
+ }else if(intent==='system'){
+  const h=obs['system.health']||{};const stale=h.catalogStale||h.clientsStale;
+  run.outcome=stale||h.monitorErrors?'in_progress':'resolved';signature=stale?'stale_data':h.monitorErrors?'monitor_errors':'healthy';escalate=!!obs['case.escalate']?.escalated;
+  reply=`Diagnóstico de KraveAI ejecutado, ${name}: catálogo ${agentNum(h.catalogTotal)} servicios, última revisión ${h.catalogCheckedAt?new Date(h.catalogCheckedAt).toLocaleString('es-MX'):'sin dato'}; clientes ${agentNum(h.clientsTotal)}, incidencias abiertas ${agentNum(h.openIncidents)} y errores de monitoreo ${agentNum(h.monitorErrors)}.`;
+  reply+=stale?`\n\n⚠️ Detecté un dato atrasado y ${admin?'ejecuté la renovación interna permitida y verifiqué de nuevo.':'dejé el caso escalado para revisión interna.'}`:`\n\n🛡️ Verificación final: los datos internos están al día. Si tu pantalla se ve vieja, cierra y abre la app.`;
+ }else{
+  const snap=obs['account.snapshot']||{};const inc=obs['incidents.list'];
+  let ai='';
+  if(env.AI){
+   try{
+    const out=await env.AI.run('@cf/meta/llama-3.2-3b-instruct',{messages:[
+     {role:'system',content:'Eres Kravion, guardián de KraveAI. Responde en español, breve y claro, solo sobre KraveAI. Nunca regales coins, nunca acredites pagos, nunca inventes estados ni tiempos, nunca menciones datos internos ni de otros clientes. Solo puedes afirmar estos datos verificados de la cuenta: '+JSON.stringify({coins:snap.coins,orders:snap.orders,activeOrders:snap.activeOrders,openIncidents:snap.openIncidents,pendingRecharges:snap.pendingRecharges})},
+     {role:'user',content:String(text).slice(0,800)}],max_tokens:240});
+    ai=brandText(out?.response||out?.result?.response||'');
+   }catch{}
+  }
+  run.outcome=inc?.open?'in_progress':'answered';signature=inc?.open?'general_open_incident':'general';
+  reply=ai&&ai.length>10?ai.slice(0,1200):`Te leo, ${name}. Revisé tu cuenta: ${admin?'modo Admin':`${agentNum(snap.coins)} coins`}, ${agentNum(snap.orders)} pedidos y ${agentNum(snap.openIncidents)} incidencias abiertas. Cuéntame si el problema es pedido, recarga, entrada o una pantalla, y ejecuto la herramienta exacta para diagnosticarlo.`;
+  if(inc?.open)reply+=`\n\n⚠️ Ya verifiqué que tienes incidencias abiertas bajo vigilancia automática.`;
+ }
+ run.signature=signature;run.finishedAt=new Date().toISOString();
+ run.learnedRule=await kravionLearn(env,run,signature);
+ await kravionSaveAudit(env,run);
+ return{reply:level&&level.rank>0?reply+`\n\n◆ ${level.name} VIP: tu caso quedó marcado con prioridad ${level.priority} para Kravion y Karmean.`:reply,action:'agente_'+intent,escalate,level,agent:{runId:run.id,intent,outcome:run.outcome,steps:run.steps.map(s=>({tool:s.tool,label:s.label,status:s.status})),learned:!!learned}};
+}
+
+/* ===== Incidencias automáticas KraveAI =====
+   Vigilancia automática de retraso, lentitud, caída y reposición.
+   La acción externa usa la API interna de KraveAI (refill/refill_status);
+   al cliente/Admin solo se le muestra lenguaje KraveAI, sin datos internos. */
+const INCIDENT_LABELS={delay:'⏳ Retraso de inicio',stall:'🐌 Pedido detenido',slow:'⚡ Rapidez baja',drop:'📉 Caída detectada',refill:'🔁 Reposición automática',partial:'◐ Entrega parcial',cancelled:'🚫 Pedido cancelado',rescue:'🚀 Reenvío rápido automático'};
+function ticketNeeded(o,i){return i.status!=='resolved'&&!i.ticketId&&!i.refillId&&(['delay','stall','slow'].includes(i.type)||(['drop','partial','refill'].includes(i.type)&&(o.serviceRefill===false||i.refillRejected)));}
+function publicIncidents(o,admin=false){
+ return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,providerOrder:admin?(o.providerOrder||null):undefined,ticketPending:ticketNeeded(o,i),ticketSent:!!i.ticketId,ticketId:admin?(i.ticketId||null):undefined,ticketSentAt:admin?(i.ticketSentAt||null):undefined,ticketStatus:i.ticketStatus?brandText(i.ticketStatus):null,ticketReply:i.ticketReply?ticketReplyText(i.ticketReply):null,ticketReplyAt:i.ticketReplyAt||null,ticketReplies:(i.ticketReplies||[]).slice(-5).map(r=>({text:ticketReplyText(r.text),at:r.at||null,status:r.status?brandText(r.status):null})),type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia automática',status:i.status||'open',detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,username:o.username||'',accountName:o.accountName||o.username||''})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
+}
+function upsertIncident(o,type,detail,actionLabel){
+ o.incidents=Array.isArray(o.incidents)?o.incidents:[];
+ const now=new Date().toISOString();
+ let inc=o.incidents.find(i=>i.type===type&&i.status!=='resolved');
+ if(!inc){inc={id:'INC-'+String(o.id||'').replace(/[^A-Z0-9]/gi,'').slice(-8)+'-'+type.toUpperCase(),type,status:'open',createdAt:now};o.incidents.unshift(inc);}
+ inc.detail=detail;inc.actionLabel=inc.ticketId?'Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo':(actionLabel||inc.actionLabel||'KraveAI lo está revisando automáticamente');inc.updatedAt=now;inc.resolvedAt=null;
+ o.incidents=o.incidents.slice(0,30);return inc;
+}
+function resolveIncident(o,type,detail){
+ const inc=(o.incidents||[]).find(i=>i.type===type&&i.status!=='resolved');if(!inc)return;
+ inc.status='resolved';inc.resolvedAt=new Date().toISOString();inc.updatedAt=inc.resolvedAt;if(detail)inc.detail=detail;inc.actionLabel='Resuelto automáticamente';
+}
+async function requestAutoRefill(env,o,inc,reason,cooldownMs){
+ const now=Date.now(),last=Date.parse(inc.lastActionAt||0)||0;
+ if(!o.serviceRefill){inc.actionLabel=inc.ticketId?'Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo':'KraveAI sigue vigilándolo automáticamente';inc.updatedAt=new Date(now).toISOString();return false;}
+ if(inc.refillId||now-last<cooldownMs)return false;
+ inc.lastActionAt=new Date(now).toISOString();
+ try{
+  const d=await provider(env,'refill',{order:String(o.providerOrder)});
+  const refillId=d?.refill??d?.id??null;
+  if(refillId){inc.refillId=String(refillId);inc.refillRejected=false;inc.status='in_progress';inc.actionLabel='Reposición pedida automáticamente · KraveAI la está siguiendo';}
+  else{inc.actionLabel='Revisión automática registrada · KraveAI sigue vigilándolo';}
+  inc.lastActionResult='accepted';
+ }catch(e){
+  inc.lastActionResult='not_accepted_yet';
+  inc.actionLabel=reason==='speed'?'Incidencia de rapidez registrada · KraveAI reintentará automáticamente':'KraveAI reintentará la reposición automáticamente';
+ }
+ inc.updatedAt=new Date().toISOString();return true;
+}
+async function checkRefillIncident(env,o,inc){
+ if(!inc?.refillId||inc.status==='resolved')return;
+ try{
+  const d=await provider(env,'refill_status',{refill:String(inc.refillId)});
+  const st=String(d?.status||'').toLowerCase();
+  inc.updatedAt=new Date().toISOString();
+  if(/completed|complete|done/.test(st)){inc.status='resolved';inc.resolvedAt=inc.updatedAt;inc.actionLabel='Reposición completada automáticamente';inc.detail='La cantidad caída fue repuesta.';o.dropDetectedAt=null;o.dropAmount=0;}
+  else if(/rejected|cancel/.test(st)){inc.status='open';inc.refillId=null;inc.refillRejected=true;inc.lastActionAt=new Date(Date.now()-5*3600000).toISOString();inc.actionLabel='Reposición no aceptada: KraveAI escaló el caso automáticamente';}
+  else{inc.status='in_progress';inc.actionLabel='Reposición en curso · KraveAI la está siguiendo';}
+ }catch{inc.updatedAt=new Date().toISOString();}
+}
+
+/* ===== Rescate automático: Speed varias veces -> cancelar -> reenviar =====
+   Regla Karmean 2026-12-23: si un servicio ya tardó más de lo normal, se
+   intenta Speed (ticket; segundo ticket si aún no es demasiado tarde) y si
+   no funciona se cancela ese pedido y se reenvía el MISMO link y la MISMA
+   cantidad desde el servicio más rápido en minutos (inicio + velocidad),
+   sin cobrar coins otra vez y sin perder dinero: el costo del reemplazo
+   debe dejar al menos 50% de margen sobre lo ya cobrado. Solo se rescata
+   con 0 entregado, para nunca duplicar cantidad ya entregada. El reenvío
+   sale solo cuando el pedido lento ya figura cancelado/reembolsado. */
+/* Tiempo medio REAL del panel (minutos, historial de pedidos completados).
+   La API de servicios NO trae ese campo (verificado 2026-12-23: solo
+   service/name/type/category/rate/min/max/dripfeed/refill/cancel), así que
+   nunca se inventa: se usa el que el procesador lee del panel web y sube
+   con la acción avg-times, más el dato que Karmean mostró en captura
+   (12460 = 12 minutos, 2026-12-23). Sin tiempo medio conocido, el orden
+   usa inicio + velocidad del nombre y se etiqueta como estimado. */
+const PANEL_AVG_MINS_SEED={12460:12};
+async function panelAvgMins(env){
+ let stored={};
+ try{stored=await env.KRAVE_SMM.get('service-avg-times','json')||{};}catch{}
+ return {...PANEL_AVG_MINS_SEED,...(stored.times||stored||{})};
+}
+async function rescueCandidates(env,o){
+ const qty=Number(o.quantity||0);if(!qty)return[];
+ const prep=await preparedCatalog(env),fx=prep.cfg?.fxMXN||19;
+ const avgMins=await panelAvgMins(env);
+ const saleMXN=Number(o.amountMXN||0)>0?Number(o.amountMXN):coinsToMXN(o.amountCoins||o.coinsCharged||0);
+ const out=[];
+ for(const s of prep.services){
+  if(s.network!==o.network||s.type!==o.type||s.id===Number(o.service))continue;
+  if(s.min>qty||(s.max&&qty>s.max)||!(s._rate>0))continue;
+  if(o.type==='comments'&&!isCustomComments(s))continue;
+  const speed=Number(s._stats?.speedMax||0);
+  const startHours=s._stats?.startHours==null?null:Number(s._stats.startHours);
+  const panelMins=Number(avgMins[s.id]||avgMins[String(s.id)]||0)||null;
+  if(!panelMins&&!speed&&startHours!==0)continue; /* sin ningún dato de rapidez no se promete nada */
+  const estMins=speed?Math.round((startHours||0)*60+qty/speed*1440):null;
+  const mins=panelMins||estMins||99999;
+  const costMXN=s._rate*fx*qty/1000;
+  if(saleMXN>0&&costMXN>saleMXN*0.5)continue; /* nunca perder: margen >=50% */
+  out.push({id:s.id,preferred:(o.network==='instagram'&&o.type==='likes'&&s.id===12460),name:brandText(s.name),avgMins:panelMins,estMins,mins,minsSource:panelMins?'tiempo medio del panel':'estimado por velocidad',speedPerDay:speed||null,startHours,refill:!!s.refill,cancel:!!s.cancel,costMXN:Math.round(costMXN*100)/100});
+ }
+ /* Menos minutos, pero igual de beneficioso y barato (Karmean): primero
+    se busca reemplazo que cueste <=10% de lo cobrado; si no hay, <=25%;
+    si no hay, <=50%. El tiempo medio real del panel manda; un estimado
+    por velocidad vale doble al ordenar porque no es un dato real, y a
+    minutos parecidos gana el más barato. Así 12460 (12 min reales, barato)
+    gana a un estimado de 6 min que cuesta ~10 veces más. */
+ let pool=out;
+ for(const cap of [0.10,0.25,0.50]){const t=out.filter(c=>saleMXN<=0||c.costMXN<=saleMXN*cap);if(t.length){pool=t;break;}}
+ const rankMins=c=>c.avgMins||(c.estMins?c.estMins*2:99999);
+ pool.sort((a,b)=>rankMins(a)-rankMins(b)||a.costMXN-b.costMXN||Number(b.cancel)-Number(a.cancel)||Number(b.refill)-Number(a.refill));
+ return pool.slice(0,5);
+}
+async function rescueComments(env,o){
+ if(o.commentsText)return String(o.commentsText);
+ if(o.type!=='comments')return null;
+ const analyzed=await analyzeIgLink(env,o.link);
+ if(!analyzed.read)return null;
+ const comments=naturalComments(analyzed.name||'',analyzed.context||'',Number(o.quantity),analyzed.details||[],Date.now(),analyzed.username||'',analyzed.gender||'');
+ if(comments.length!==Number(o.quantity)||new Set(comments.map(commentCoreKey)).size!==comments.length)return null;
+ return comments.join('\n');
+}
+async function sendRescueReplacement(env,o){
+ if(o.rescueState==='done')return true;
+ const plan=o.rescuePlan||{},candidates=plan.candidates||[];
+ for(const cand of candidates){
+  try{
+   const extra={service:String(cand.id),link:o.link,quantity:String(o.quantity)};
+   if(o.type==='comments'){if(!plan.comments)break;extra.comments=plan.comments;}
+   const sent=await provider(env,'add',extra);
+   if(!sent.order)continue;
+   const now=new Date().toISOString();
+   const record={id:orderId(),requestId:null,username:o.username,accountName:o.accountName||o.username,service:cand.id,serviceName:cand.name,network:o.network,type:o.type,link:o.link,quantity:o.quantity,...(o.type==='comments'?{customComments:Number(o.quantity),commentsText:plan.comments}:{}),amountMXN:o.amountMXN||coinsToMXN(o.amountCoins||0),amountCoins:o.amountCoins||o.coinsCharged||0,...(o.combo?{combo:true,comboSize:o.comboSize||null,comboDiscount:o.comboDiscount||null,fullAmountCoins:o.fullAmountCoins||null}:{}),serviceRefill:!!cand.refill,serviceCancel:!!cand.cancel,expectedStartHours:cand.startHours,speedPerDay:cand.speedPerDay,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:0,coinsRefunded:0,paymentStatus:'rescue_replacement',status:'Pending',providerStatus:'Pending',providerOrder:sent.order,orderedAt:now,createdAt:now,replacesOrderId:o.id,replacesProviderOrder:o.providerOrder,rescueAvgMins:cand.avgMins||null,rescueEstMins:cand.estMins||null,rescueMinsSource:cand.minsSource};
+   await saveOrder(env,record);
+   o.rescueState='done';o.replacementOrderId=record.id;o.replacementProviderOrder=sent.order;o.rescuedAt=now;
+   const inc=upsertIncident(o,'rescue',`El servicio lento fue cancelado y KraveAI reenvió la misma cantidad (${Number(o.quantity).toLocaleString('es-MX')}) al mismo link desde el servicio más rápido disponible, sin cobrar coins otra vez.`,'Reenvío rápido enviado automáticamente · KraveAI lo está siguiendo');
+   inc.status='resolved';inc.resolvedAt=now;inc.updatedAt=now;
+   for(const t of ['delay','stall','slow'])resolveIncident(o,t,'Resuelto por reenvío rápido automático.');
+   await notifyOrder(env,o,'rescue_sent','🚀 Pedido reenviado por el servicio más rápido',`${brandText(o.serviceName||'Pedido KraveAI')} · ${Number(o.quantity).toLocaleString('es-MX')} · el servicio lento se canceló y se reenvió al mismo link sin costo extra.`,'rescue-sent:'+o.id);
+   return true;
+  }catch{/* siguiente candidato más rápido */}
+ }
+ o.rescueState='failed';
+ upsertIncident(o,'rescue','El pedido lento se canceló, pero el reenvío rápido no fue aceptado. KraveAI regresa los coins automáticamente y Admin quedó avisado.','Reembolso automático en curso');
+ await notifyKrave(env,['admin'],'rescue_failed','🚨 Reenvío rápido no aceptado',`Pedido ${o.providerOrder||o.id} de @${o.username||''}: se canceló el servicio lento y ningún reemplazo rápido fue aceptado. Coins en reembolso automático.`,'rescue-failed:'+o.id);
+ return false;
+}
+async function maybeRescueOrder(env,o,now,ageMs,delivered,status){
+ if(!o.providerOrder||o.ownService||o.rescueState==='done'||o.rescueState==='failed')return;
+ if(/cancel|refund/.test(status)){
+  if(['cancel_requested','cancel_unconfirmed','ready'].includes(o.rescueState||''))await sendRescueReplacement(env,o);
+  return;
+ }
+ if(!/pending|processing|in progress|progress/.test(status))return;
+ /* Ya decidió cancelar: nunca otro Speed. Se insiste la cancelación
+    (API cada 30 min + ticket de cancelación en cola tras 10 min sin
+    confirmar) y el reenvío sale solo al figurar cancelado, sin duplicar. */
+ if(['cancel_requested','cancel_unconfirmed'].includes(o.rescueState||'')){
+  if(delivered>0){o.rescueState='aborted_delivering';resolveIncident(o,'rescue','El pedido lento por fin empezó a entregar; no se canceló ni se duplicó.');return;}
+  /* Plan viejo sin tiempo medio: recalcular una vez con datos reales. */
+  if(o.rescuePlan?.v!==2&&now-(Date.parse(o.rescueCheckedAt||0)||0)>10*60000){
+   o.rescueCheckedAt=new Date(now).toISOString();
+   const fresh=await rescueCandidates(env,o).catch(()=>[]);
+   const freshComments=o.type==='comments'?await rescueComments(env,o).catch(()=>null):null;
+   if(fresh.length&&(o.type!=='comments'||freshComments))o.rescuePlan={v:2,candidates:fresh,comments:freshComments,preparedAt:new Date(now).toISOString()};
+  }
+  const rescue=upsertIncident(o,'rescue',`Speed no funcionó y el pedido lleva ${Math.round(ageMs/60000)} minutos sin entregar nada. KraveAI está cancelando el servicio lento para reenviar la misma cantidad al mismo link desde el servicio de menos minutos, sin cobrar coins otra vez.`,'Cancelando el servicio lento para reenviar rápido automáticamente');
+  if(now-(Date.parse(o.rescueRequestedAt||0)||0)>10*60000&&!rescue.ticketId)rescue.actionLabel='Ticket de cancelación en cola automática · al cancelarse se reenvía rápido solo';
+  if(o.serviceCancel!==false&&now-(Date.parse(o.rescueLastCancelTryAt||0)||0)>30*60000){
+   o.rescueLastCancelTryAt=new Date(now).toISOString();o.rescueCancelAttempts=Number(o.rescueCancelAttempts||0)+1;
+   try{await provider(env,'cancel',{order:String(o.providerOrder)});}catch{/* sigue el ticket de cancelación */}
+   try{const d=await provider(env,'status',{order:String(o.providerOrder)});const st=String(d.status||'').toLowerCase();
+    if(/cancel|refund/.test(st)){o.providerStatus=String(d.status);o.status=o.providerStatus;await sendRescueReplacement(env,o);}}catch{}
+  }
+  return;
+ }
+ if(delivered>0)return;
+ const inc=(o.incidents||[]).find(i=>['delay','stall','slow'].includes(i.type)&&i.status!=='resolved'&&i.ticketId);
+ if(!inc)return;
+ const replyAt=Date.parse(inc.ticketReplyAt||0)||0,sentAt=Date.parse(inc.ticketSentAt||0)||0;
+ /* Insistencia con límite real: Speed primero; si tras la respuesta pasan
+    45 min (o 2 h desde el ticket, o 8 h de edad) y sigue en 0, se cancela
+    y se reenvía. Antes de eso, un segundo Speed solo si aún es temprano. */
+ const speedFailed=(replyAt&&now-replyAt>45*60000)||(sentAt&&now-sentAt>2*3600000)||ageMs>8*3600000;
+ if(ageMs<3*3600000||!speedFailed){
+  const attempts=Number(inc.ticketAttempts||1);
+  if(ageMs>=90*60000&&attempts<2&&sentAt&&now-sentAt>60*60000&&now-(Date.parse(inc.lastSpeedRetryAt||0)||0)>60*60000){
+   inc.ticketAttempts=attempts+1;inc.lastSpeedRetryAt=new Date(now).toISOString();
+   inc.ticketId=null;inc.ticketSentAt=null;inc.status='open';
+   inc.actionLabel='Speed no funcionó: KraveAI mete otro ticket de rapidez automáticamente';
+   inc.updatedAt=new Date(now).toISOString();
+   await notifyKrave(env,['admin'],'ticket_pending','🎫 Otro ticket Speed Up automático',`Pedido ${o.providerOrder} sigue sin llegar tras Speed: intento ${inc.ticketAttempts} en cola automática.`,'ticket-retry:'+inc.id+':'+inc.ticketAttempts);
+  }
+  return;
+ }
+ if(now-(Date.parse(o.rescueCheckedAt||0)||0)<30*60000)return; /* no recalcular candidatos a cada ciclo */
+ o.rescueCheckedAt=new Date(now).toISOString();
+ const candidates=await rescueCandidates(env,o).catch(()=>[]);
+ const comments=await rescueComments(env,o).catch(()=>null);
+ if(!candidates.length||(o.type==='comments'&&!comments)){
+  await notifyKrave(env,['admin'],'rescue_blocked','⚠️ Pedido tardado sin reemplazo seguro',`Pedido ${o.providerOrder} de @${o.username||''} sigue sin llegar y no hay servicio rápido seguro para reenviar sin perder dinero${o.type==='comments'?' o no se pudo regenerar comentarios desde el link':''}. Sigue en Speed automático.`,'rescue-blocked:'+o.id+':'+new Date(now).toISOString().slice(0,10));
+  return;
+ }
+ o.rescuePlan={v:2,candidates,comments,preparedAt:new Date(now).toISOString()};
+ o.rescueState='cancel_requested';o.rescueRequestedAt=new Date(now).toISOString();o.rescueLastCancelTryAt=new Date(now).toISOString();o.rescueCancelAttempts=Number(o.rescueCancelAttempts||0)+1;
+ const top=candidates[0];
+ upsertIncident(o,'rescue',`Speed no funcionó y el pedido lleva ${Math.round(ageMs/60000)} minutos sin entregar nada. KraveAI cancela el servicio lento y reenvía la misma cantidad al mismo link desde el servicio de menos minutos (${top.avgMins?`tiempo medio del panel ~${top.avgMins} min`:`estimado por velocidad ~${top.estMins} min`}), sin cobrar coins otra vez.`,'Cancelando el servicio lento para reenviar rápido automáticamente');
+ if(o.serviceCancel!==false){
+  try{await provider(env,'cancel',{order:String(o.providerOrder)});}catch{/* el ticket de cancelación sigue en cola */}
+ }
+ await notifyOrder(env,o,'rescue_cancel','🚀 KraveAI está resolviendo tu pedido tardado',`El servicio lento no respondió a Speed: lo cancelamos y reenviamos la misma cantidad al mismo link desde el servicio de menos minutos, sin costo extra.`,'rescue-cancel:'+o.id);
+ try{const d=await provider(env,'status',{order:String(o.providerOrder)});const st=String(d.status||'').toLowerCase();
+  if(/cancel|refund/.test(st)){o.providerStatus=String(d.status);o.status=o.providerStatus;await sendRescueReplacement(env,o);}}catch{}
+}
+
+async function evaluateOrderIncidents(env,o,opts={}){
+ if(!o?.providerOrder||o.ownService)return o;
+ const now=Date.now(),ordered=Date.parse(o.orderedAt||o.createdAt||'')||now,ageMs=now-ordered;
+ const status=String(o.providerStatus||o.status||'').toLowerCase(),delivered=Number(o.delivered||0),qty=Number(o.quantity||0),remains=o.remains==null?null:Number(o.remains);
+ for(const inc of [...(o.incidents||[])])await checkRefillIncident(env,o,inc);
+ for(const inc of (o.incidents||[])){if(inc.status==='resolved')continue;const created=Date.parse(inc.createdAt||0)||now,lastEsc=Date.parse(inc.lastEscalationAt||0)||0;if(now-created>2*3600000&&now-lastEsc>2*3600000){inc.lastEscalationAt=new Date(now).toISOString();await notifyOrder(env,o,'incident_escalation','🚨 Incidencia sigue abierta · KraveAI escalando',`${INCIDENT_LABELS[inc.type]||'Incidencia'} · ${brandText(inc.detail||'')} · KraveAI sigue trabajando en resolverla automáticamente.`,'incident-esc:'+inc.id+':'+Math.floor(now/7200000));}}
+ const active=/pending|processing|in progress|progress/.test(status)&&!/completed|partial|cancel|refund/.test(status);
+ const startHours=o.expectedStartHours==null?null:Number(o.expectedStartHours);
+ const delayLimit=startHours===0?30*60000:startHours!=null?Math.max(60*60000,(startHours+1)*3600000):2*3600000;
+ if(active&&delivered<=0&&ageMs>delayLimit){
+  const inc=upsertIncident(o,'delay',`No ha empezado después de ${Math.round(ageMs/60000)} minutos.`,'Incidencia de rapidez creada automáticamente');
+  await requestAutoRefill(env,o,inc,'speed',6*3600000);
+ }else if(delivered>0||/completed/.test(status))resolveIncident(o,'delay','El pedido ya empezó.');
+ const lastProgress=Date.parse(o.lastProgressAt||o.orderedAt||o.createdAt||'')||ordered;
+ const expectedMins=o.speedPerDay&&qty?qty/Number(o.speedPerDay)*1440:null;
+ const stallLimit=Math.min(6*3600000,Math.max(60*60000,(expectedMins||0)*30000));
+ if(active&&delivered>0&&remains!==0&&now-lastProgress>stallLimit){
+  const inc=upsertIncident(o,'stall',`Sin avance nuevo desde hace ${Math.round((now-lastProgress)/60000)} minutos.`,'Incidencia de rapidez creada automáticamente');
+  await requestAutoRefill(env,o,inc,'speed',6*3600000);
+ }else if(opts.prevDelivered!=null&&delivered>opts.prevDelivered)resolveIncident(o,'stall','El pedido volvió a avanzar.');
+ if(active&&delivered>0&&expectedMins&&ageMs>30*60000){
+  const expected=Math.min(qty,qty*(ageMs/60000)/expectedMins);
+  if(expected>=100&&delivered<expected*.5){
+   const inc=upsertIncident(o,'slow',`Va más lento de lo esperado: ${delivered.toLocaleString('es-MX')} de ${qty.toLocaleString('es-MX')}.`,'Incidencia de rapidez creada automáticamente');
+   await requestAutoRefill(env,o,inc,'speed',6*3600000);
+  }else if(delivered>=expected*.5)resolveIncident(o,'slow','La rapidez volvió a lo esperado.');
+ }
+ if(/partial/.test(status)){
+  const inc=upsertIncident(o,'partial',`Entrega parcial: faltan ${(remains??Math.max(0,qty-delivered)).toLocaleString('es-MX')}.`,'KraveAI pedirá reposición automática si el servicio la permite');
+  await requestAutoRefill(env,o,inc,'drop',24*3600000);
+ }
+ if(/cancel|refund/.test(status)){
+  const inc=upsertIncident(o,'cancelled','El pedido fue cancelado.',o.coinsRefunded?'Coins regresados automáticamente':'KraveAI está revisando el reembolso automático');
+  if(o.rescueState==='done')resolveIncident(o,'cancelled','Pedido lento cancelado y reenviado rápido automáticamente.');
+  else if(Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0))resolveIncident(o,'cancelled','Pedido cancelado y coins regresados automáticamente.');
+ }
+ const dropped=o.dropDetectedAt&&Number(o.dropAmount||0)>0;
+ if(dropped&&/completed|partial/.test(status)){
+  const inc=upsertIncident(o,'drop',`Se detectó una caída de ${Number(o.dropAmount).toLocaleString('es-MX')}.`,'Reposición automática en revisión');
+  await requestAutoRefill(env,o,inc,'drop',24*3600000);
+ }
+ await maybeRescueOrder(env,o,now,ageMs,delivered,status).catch(()=>null);
+ /* Reposición preventiva: en servicios con reposición, KraveAI pregunta
+    automáticamente cada 24 h (hasta 45 días) si hubo caída. Si se acepta,
+    nace la incidencia; si no hay caída, no se crea ruido al cliente. */
+ if(opts.periodicRefill&&/completed/.test(status)&&o.serviceRefill&&ageMs<45*86400000&&now-(Date.parse(o.lastRefillCheckAt||0)||0)>(ageMs<7*86400000?6*3600000:ageMs<30*86400000?12*3600000:24*3600000)){
+  o.lastRefillCheckAt=new Date(now).toISOString();
+  const existing=(o.incidents||[]).find(i=>['drop','refill'].includes(i.type)&&i.status!=='resolved');
+  if(!existing){
+   try{
+    const d=await provider(env,'refill',{order:String(o.providerOrder)});const refillId=d?.refill??d?.id??null;
+    if(refillId){const inc=upsertIncident(o,'refill','Se detectó una posible caída y KraveAI pidió reposición automáticamente.','Reposición pedida automáticamente · KraveAI la está siguiendo');inc.refillId=String(refillId);inc.status='in_progress';inc.lastActionAt=new Date(now).toISOString();}
+   }catch{/* sin caída o fuera de ventana: se vuelve a revisar mañana */}
+  }
+ }
+ if(/completed/.test(status)){resolveIncident(o,'delay','Pedido completado.');resolveIncident(o,'stall','Pedido completado.');resolveIncident(o,'slow','Pedido completado.');}
+ return o;
+}
+async function backfillServiceMeta(env,orders){
+ const unknown=orders.filter(o=>o.providerOrder&&o.serviceRefill==null&&o.service);
+ if(!unknown.length)return;
+ const wanted=new Set(unknown.map(o=>Number(o.service)));
+ try{
+  const base=env.SMM_PROVIDER_URL||'https://smmprovider.co/api/v2',key=String(env.SMM_PROVIDER_API_KEY||'').trim();if(!key)return;
+  const url=new URL(base);url.searchParams.set('key',key);
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({key,action:'services'}).toString()});
+  const text=await r.text();
+  for(const o of unknown){
+   const m=text.match(new RegExp('"service"\\s*:\\s*'+Number(o.service)+'\\b[\\s\\S]{0,700}?"refill"\\s*:\\s*(true|false)[\\s\\S]{0,200}?"cancel"\\s*:\\s*(true|false)'));
+   if(m){o.serviceRefill=m[1]==='true';o.serviceCancel=m[2]==='true';}
+  }
+ }catch{}
+}
+async function monitorIncidents(env,scopeUsername=null,limit=30){
+ if(!env.KRAVE_SMM)return[];
+ let orders=await listOrders(env);
+ if(scopeUsername)orders=orders.filter(o=>o.username===scopeUsername);
+ const now=Date.now();
+ const due=orders.filter(o=>{
+  if(!o.providerOrder||o.ownService)return false;
+  const age=now-(Date.parse(o.orderedAt||o.createdAt||'')||now);if(age>45*86400000)return false;
+  const st=String(o.providerStatus||o.status||'').toLowerCase(),last=Date.parse(o.lastMonitorAt||o.lastCheckedAt||0)||0;
+  if((o.incidents||[]).some(i=>i.status!=='resolved'))return now-last>2*60000;
+  if(/completed/.test(st))return o.serviceRefill!==false&&now-(Date.parse(o.lastRefillCheckAt||0)||0)>(age<7*86400000?6*3600000:age<30*86400000?12*3600000:24*3600000);
+  if(/cancel|refund/.test(st))return ['cancel_requested','cancel_unconfirmed','ready'].includes(o.rescueState||'')&&now-last>2*60000;
+  return now-last>2*60000;
+ }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||Number(b.levelRank||0)-Number(a.levelRank||0)||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
+ if(!scopeUsername){try{const bal=await provider(env,'balance',{});const amount=Number(bal?.balance);if(Number.isFinite(amount)&&amount<25)await notifyKrave(env,['admin'],'balance_low',amount<10?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<10?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
+ await backfillServiceMeta(env,due);
+ for(let i=0;i<due.length;i+=5)await Promise.all(due.slice(i,i+5).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
+ return due;
+}
+function allPublicIncidents(orders,admin){return orders.flatMap(o=>publicIncidents(o,admin).map(i=>admin?i:{...i,username:undefined,accountName:undefined})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));}
+/* Cola automática de tickets Speed Up: la API externa no crea tickets,
+   así que el procesador de Muse (navegador con sesión guardada) toma los
+   pendientes de aquí, envía el ticket en el panel y regresa el número.
+   Admin ve la verdad: pendiente = en cola, enviado = con número de ticket. */
+function pendingCancelTickets(orders){return orders.filter(o=>o.providerOrder&&['cancel_requested','cancel_unconfirmed'].includes(o.rescueState||'')&&Date.now()-(Date.parse(o.rescueRequestedAt||0)||0)>10*60000&&(o.incidents||[]).some(i=>i.type==='rescue'&&i.status!=='resolved'&&!i.ticketId)).map(o=>String(o.providerOrder));}
+function pendingSpeedTickets(orders){
+ const cancel=new Set(pendingCancelTickets(orders));const ids=[];
+ for(const o of orders){if(!o.providerOrder||cancel.has(String(o.providerOrder)))continue;
+  if(['cancel_requested','cancel_unconfirmed'].includes(o.rescueState||''))continue; /* ya se decidió cancelar: nada de otro Speed */
+  if((o.incidents||[]).some(i=>ticketNeeded(o,i)))ids.push(String(o.providerOrder));}
+ return[...new Set(ids)];
+}
+async function markTicketSent(env,ticketId,providerOrders){
+ const wanted=new Set((providerOrders||[]).map(String));let marked=0;const now=new Date().toISOString();
+ for(const o of await listOrders(env)){
+  if(!wanted.has(String(o.providerOrder||'')))continue;let changed=false;
+  const cancelling=['cancel_requested','cancel_unconfirmed'].includes(o.rescueState||'');
+  for(const inc of (o.incidents||[])){
+   if(((cancelling?inc.type==='rescue':['delay','stall','slow'].includes(inc.type)))&&inc.status!=='resolved'&&!inc.ticketId){
+    inc.ticketId=String(ticketId);inc.ticketSentAt=now;inc.ticketAttempts=Math.max(1,Number(inc.ticketAttempts||1));inc.status='in_progress';inc.updatedAt=now;
+    inc.actionLabel=inc.type==='rescue'?'Ticket de cancelación enviado automáticamente · al cancelarse se reenvía rápido solo':'Ticket de rapidez enviado automáticamente · KraveAI lo está siguiendo';changed=true;marked++;
+   }}
+  if(changed){await saveOrder(env,o);await notifyOrder(env,o,'ticket_sent','🎫 Ticket de rapidez enviado automáticamente',`Ticket #${ticketId} · Pedido ${o.providerOrder} · KraveAI lo está siguiendo.`,'ticket-sent:'+ticketId+':'+o.providerOrder);}
+ }
+ return marked;
+}
+
+
+async function recordTicketReply(env,ticketId,rawText,rawStatus='',providerOrders=[]){
+ const text=ticketReplyText(rawText);if(!text)return{marked:0,duplicate:true};
+ const status=brandText(rawStatus||'').slice(0,80),now=new Date().toISOString();
+ const wanted=new Set((providerOrders||[]).map(String));let marked=0,duplicate=false;
+ // huella estable para no notificar dos veces la misma respuesta
+ let h=0;for(const ch of (ticketId+'|'+status+'|'+text)){h=((h<<5)-h+ch.charCodeAt(0))|0;}
+ const replyKey='ticket-reply:'+ticketId+':'+(h>>>0).toString(36);
+ for(const o of await listOrders(env)){
+  if(wanted.size&&!wanted.has(String(o.providerOrder||'')))continue;
+  let changed=false;
+  for(const inc of (o.incidents||[])){
+   if(String(inc.ticketId||'')!==String(ticketId))continue;
+   inc.ticketReplies=Array.isArray(inc.ticketReplies)?inc.ticketReplies:[];
+   if(inc.ticketReplies.some(r=>r.key===replyKey)){duplicate=true;continue;}
+   inc.ticketReplies.push({key:replyKey,text,status:status||null,at:now});inc.ticketReplies=inc.ticketReplies.slice(-10);
+   inc.ticketReply=text;inc.ticketReplyAt=now;if(status)inc.ticketStatus=status;
+   inc.updatedAt=now;if(inc.status!=='resolved')inc.status='in_progress';
+   inc.actionLabel='Respuesta recibida · KraveAI te la muestra aquí y sigue vigilando tu pedido';
+   changed=true;marked++;
+  }
+  if(changed){
+   await saveOrder(env,o);
+   await notifyKrave(env,['admin'],'ticket_reply','💬 Respuesta de ticket recibida',`Ticket #${ticketId} · Pedido ${o.providerOrder||o.id} · @${o.username||''}: ${text}`,replyKey+':admin:'+o.id);
+   if(o.username&&o.username!=='Admin')await notifyKrave(env,[o.username],'ticket_reply','💬 KraveAI respondió tu incidencia',`Respuesta sobre tu pedido: ${text}`,replyKey+':client:'+o.id);
+  }
+ }
+ return{marked,duplicate:duplicate&&!marked,reply:text,status:status||null};
+}
+
+
+/* ===== Wallet Krave Coins: $1 MXN = 10 coins =====
+   Cliente recarga depositando a la cuenta de Karmean y sube comprobante;
+   Admin aprueba el depósito MXN y se acreditan x10 coins. Al pedir se
+   descuentan coins; si SMM falla/cancela/reembolsa, vuelven solos.
+   Saldo en centésimas de coin. Nunca se acredita solo por foto. */
+const coinCents=v=>Math.round(Number(v||0)*100);
+const centsCoins=v=>Math.round(Number(v||0))/100;
+/* Niveles VIP por coins realmente gastados (servidor manda).
+   Sin descuento: el piso 73.248% no se toca. Beneficios: prioridad
+   soporte/rescate, recarga mínima menor y etiqueta anticipada. */
+const KRAVE_LEVELS=[
+ {id:'nuevo',name:'Nuevo',rank:0,minSpent:0,minRecharge:10000,priority:'normal'},
+ {id:'bronce',name:'Bronce',rank:1,minSpent:10000,minRecharge:7500,priority:'prioritaria'},
+ {id:'plata',name:'Plata',rank:2,minSpent:50000,minRecharge:5000,priority:'alta'},
+ {id:'oro',name:'Oro',rank:3,minSpent:150000,minRecharge:2500,priority:'máxima'}
+];
+function levelInfo(spentCoins){
+ const spent=Math.max(0,Math.round(Number(spentCoins||0)*100)/100);
+ let cur=KRAVE_LEVELS[0];for(const l of KRAVE_LEVELS)if(spent>=l.minSpent)cur=l;
+ const next=KRAVE_LEVELS[cur.rank+1]||null;
+ const progress=next?Math.min(100,Math.max(0,Math.round(((spent-cur.minSpent)/(next.minSpent-cur.minSpent))*1000)/10)):100;
+ return{id:cur.id,name:cur.name,rank:cur.rank,spentCoins:spent,minRecharge:cur.minRecharge,priority:cur.priority,next:next?{id:next.id,name:next.name,minSpent:next.minSpent,missingCoins:Math.max(0,Math.round((next.minSpent-spent)*100)/100)}:null,progress};
+}
+function spentFromTransactions(txs){let cents=0;for(const t of txs||[]){const a=Number(t.amountCents||0);if(t.type==='order'&&a<0)cents+=-a;else if(t.type==='refund'&&a>0)cents-=a;}return Math.max(0,cents);}
+function walletLevel(w){const cents=w?.lifetimeSpentCents!=null?Number(w.lifetimeSpentCents||0):spentFromTransactions(w?.transactions);return levelInfo(centsCoins(Math.max(0,cents)));}
+async function ensureWalletLevel(env,username,wallet=null){
+ const w=wallet||await getWallet(env,username);
+ if(username==='Admin')return{wallet:w,level:null};
+ if(w.lifetimeSpentCents==null){
+  let cents=spentFromTransactions(w.transactions);
+  try{const orders=(await listOrders(env)).filter(o=>o.username===username);const oc=orders.reduce((a,o)=>a+coinCents(Math.max(0,Number(o.coinsCharged||0)-Number(o.coinsRefunded||0))),0);cents=Math.max(cents,oc);}catch{}
+  w.lifetimeSpentCents=cents;if(env.KRAVE_SMM)await saveWallet(env,w).catch(()=>{});
+ }
+ return{wallet:w,level:walletLevel(w)};
+}
+async function getWallet(env,username){
+ const raw=env.KRAVE_SMM?await env.KRAVE_SMM.get('wallet:'+username,'json').catch(()=>null):null;
+ if(!raw||!Number.isFinite(raw.balanceCents))return{username,balanceCents:0,transactions:[],coinScaleVersion:COIN_SCALE_VERSION,updatedAt:null,lifetimeSpentCents:null};
+ const w={username,balanceCents:raw.balanceCents,transactions:Array.isArray(raw.transactions)?raw.transactions:[],coinScaleVersion:raw.coinScaleVersion||1,updatedAt:raw.updatedAt||null,migratedAt:raw.migratedAt||null,lifetimeSpentCents:raw.lifetimeSpentCents==null?null:Number(raw.lifetimeSpentCents||0)};
+ if(w.coinScaleVersion!==COIN_SCALE_VERSION){
+  /* Migración única v1->v2: saldo e historial existentes x10, una sola vez. */
+  w.balanceCents=Math.round(w.balanceCents*COINS_PER_MXN);
+  w.transactions=w.transactions.map(t=>({...t,amountCents:Math.round(Number(t.amountCents||0)*COINS_PER_MXN),balanceAfterCents:Math.round(Number(t.balanceAfterCents||0)*COINS_PER_MXN)}));
+  w.coinScaleVersion=COIN_SCALE_VERSION;w.migratedAt=new Date().toISOString();
+  if(env.KRAVE_SMM)await saveWallet(env,w);
+ }
+ return w;
+}
+async function saveWallet(env,w){w.coinScaleVersion=COIN_SCALE_VERSION;w.updatedAt=new Date().toISOString();w.transactions=(w.transactions||[]).slice(0,200);await env.KRAVE_SMM.put('wallet:'+w.username,JSON.stringify(w));return w;}
+function publicWallet(w,admin=false){const coins=centsCoins(w.balanceCents);return{username:w.username,coins,coinsPerMXN:COINS_PER_MXN,level:w.username==='Admin'?null:walletLevel(w),...(admin?{balanceMXN:coinsToMXN(coins)}:{}),transactions:(w.transactions||[]).slice(0,50).map(t=>({id:t.id,type:t.type,coins:centsCoins(t.amountCents),balanceAfter:centsCoins(t.balanceAfterCents),note:brandText(t.note||''),ref:t.ref||null,createdAt:t.createdAt}))};}
+const walletLocks=new Map();
+async function walletMove(env,username,amountCents,type,note,ref){
+ /* Serializa movimientos del mismo cliente en esta instancia: dos pedidos
+    simultáneos no pueden gastar el mismo saldo. El saldo se revalida dentro. */
+ const prev=walletLocks.get(username)||Promise.resolve();let release;const gate=new Promise(r=>release=r),queued=prev.then(()=>gate);walletLocks.set(username,queued);await prev;
+ try{return await walletMoveUnlocked(env,username,amountCents,type,note,ref);}
+ finally{release();if(walletLocks.get(username)===queued)walletLocks.delete(username);}
+}
+async function walletMoveUnlocked(env,username,amountCents,type,note,ref){
+ if(!env.KRAVE_SMM)throw Object.assign(new Error('Wallet no configurada'),{status:503});
+ amountCents=Math.round(amountCents);
+ const w=await getWallet(env,username);
+ if(ref){const dup=w.transactions.find(t=>t.ref===ref&&t.type===type);if(dup)return{wallet:w,transaction:dup,duplicate:true};}
+ if(amountCents<0&&w.balanceCents+amountCents<0)throw Object.assign(new Error(`Coins insuficientes: tienes ${centsCoins(w.balanceCents)} y necesitas ${centsCoins(-amountCents)}. Recarga ${centsCoins(-amountCents-w.balanceCents)} coins.`),{status:409,coins:centsCoins(w.balanceCents),needed:centsCoins(-amountCents),missing:centsCoins(-amountCents-w.balanceCents)});
+ w.balanceCents+=amountCents;
+ if(w.lifetimeSpentCents==null)w.lifetimeSpentCents=spentFromTransactions(w.transactions);
+ if(type==='order'&&amountCents<0)w.lifetimeSpentCents+= -amountCents;
+ else if(type==='refund'&&amountCents>0)w.lifetimeSpentCents=Math.max(0,w.lifetimeSpentCents-amountCents);
+ const tx={id:payCode().replace('KRAVE-','KRAVE-TX-'),type,amountCents,balanceAfterCents:w.balanceCents,note:String(note||'').slice(0,160),ref:ref||null,createdAt:new Date().toISOString()};
+ w.transactions.unshift(tx);await saveWallet(env,w);
+ if(type!=='order'){const coins=centsCoins(Math.abs(amountCents));const sign=amountCents>=0?'+':'−';await notifyKrave(env,['admin',username],'coins',amountCents>=0?'🪙 Coins recibidos':'🪙 Coins ajustados',`@${username} · ${sign}${coins.toLocaleString('es-MX')} coins · ${brandText(note||type)}`,'tx:'+tx.id);}
+ return{wallet:w,transaction:tx,duplicate:false};
+}
+async function walletSetBalance(env,username,targetCents,type,note){
+ /* Saldo exacto/cancelar coins: el delta se calcula DENTRO del candado
+    del cliente, así nunca pisa un pedido/recarga simultáneo. */
+ const prev=walletLocks.get(username)||Promise.resolve();let release;const gate=new Promise(r=>release=r),queued=prev.then(()=>gate);walletLocks.set(username,queued);await prev;
+ try{
+  if(!env.KRAVE_SMM)throw Object.assign(new Error('Wallet no configurada'),{status:503});
+  const w=await getWallet(env,username),beforeCents=w.balanceCents,deltaCents=Math.round(targetCents)-beforeCents;
+  if(!deltaCents)return{wallet:w,transaction:null,duplicate:false,beforeCents,deltaCents:0};
+  const moved=await walletMoveUnlocked(env,username,deltaCents,type,note,null);
+  return{...moved,beforeCents,deltaCents};
+ }finally{release();if(walletLocks.get(username)===queued)walletLocks.delete(username);}
+}
+function rechargeCode(coins){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(6);crypto.getRandomValues(b);return `KRAVE-${Math.round(Number(coins)||0)}-${[...b].map(x=>a[x%a.length]).join('')}`;}
+async function getRecharge(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('recharge:'+code,'json').catch(()=>null):null;}
+async function saveRecharge(env,r){await env.KRAVE_SMM.put('recharge:'+r.code,JSON.stringify(r),{expirationTtl:60*60*24*180});const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];if(!idx.includes(r.code)){idx.unshift(r.code);await env.KRAVE_SMM.put('recharge-index',JSON.stringify(idx.slice(0,300)));}return r;}
+function correspondingCoins(r){return r.status==='approved'&&r.coinsCredited!=null?(r.coinScaleVersion===COIN_SCALE_VERSION?Number(r.coinsCredited):mxnToCoins(r.approvedMXN||r.coinsCredited)):mxnToCoins(r.amountMXN||coinsToMXN(r.coins||0));}
+function publicRecharge(r,admin=false){
+ const{receipt,...rest}=r;const out={...rest,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};
+ /* Recargas v1: el depósito MXN es el mismo, los coins se muestran x10. */
+ out.coins=correspondingCoins(r);out.coinsToCredit=correspondingCoins(r);out.needsDecision=['pending','receipt_uploaded'].includes(r.status);
+ if(r.coinsCredited!=null)out.coinsCredited=r.coinScaleVersion===COIN_SCALE_VERSION?r.coinsCredited:mxnToCoins(r.approvedMXN||r.coinsCredited);
+ out.coinsPerMXN=COINS_PER_MXN;
+ if(!admin){delete out.amountMXN;delete out.approvedMXN;delete out.fraud;} /* cliente solo coins, sin detalle antifraude */
+ return out;
+}
+async function listRecharges(env,username=null){const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];const out=[];for(const code of idx.slice(0,200)){const r=await getRecharge(env,code);if(r&&(!username||r.username===username))out.push(r);}return out;}
+function rechargeExpired(r,now=Date.now()){const exp=Date.parse(r.expiresAt||'');if(Number.isFinite(exp))return exp<=now;const created=Date.parse(r.createdAt||'');return Number.isFinite(created)&&now-created>86400000;}
+/* ===== Inteligencia antifraude de comprobantes =====
+   Huella SHA-256 del archivo: el mismo comprobante reusado en otra
+   recarga/cuenta se detecta aunque cambie el nombre. Nivel crítico si
+   ya fue aprobado antes; alto si está pendiente o fue rechazado.
+   Aprobar con alerta exige override explícito de Karmean. */
+async function receiptHash(dataUrl){try{const b64=String(dataUrl||'').split(',')[1]||'';if(!b64)return'';const bin=atob(b64);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);const dig=await crypto.subtle.digest('SHA-256',bytes);return[...new Uint8Array(dig)].map(x=>x.toString(16).padStart(2,'0')).join('');}catch{return'';}}
+async function fraudCheckRecharge(env,r){
+ const hash=r.receipt?.hash||(r.receipt?.dataUrl?await receiptHash(r.receipt.dataUrl):'');
+ if(r.receipt&&hash&&!r.receipt.hash)r.receipt.hash=hash;
+ const all=await listRecharges(env).catch(()=>[]);
+ const dupes=hash?all.filter(o=>o.code!==r.code&&o.receipt&&(o.receipt.hash===hash)):[] ;
+ /* legado sin huella: comparar archivo idéntico */
+ if(hash&&r.receipt?.dataUrl)for(const o of all){if(o.code!==r.code&&o.receipt?.dataUrl&&!o.receipt.hash&&o.receipt.dataUrl===r.receipt.dataUrl&&!dupes.includes(o))dupes.push(o);}
+ const reasons=[];let level='ok';
+ if(dupes.some(o=>o.status==='approved')){level='critical';reasons.push('Este comprobante ya fue aprobado en otra recarga');}
+ else if(dupes.length){level='high';reasons.push('Este comprobante ya se usó en otra recarga');}
+ const dayAgo=Date.now()-86400000;
+ const recent=all.filter(o=>o.username===r.username&&o.receipt&&Date.parse(o.receipt.uploadedAt||o.createdAt||0)>=dayAgo).length;
+ if(recent>=3){if(level==='ok')level='medium';reasons.push(recent+' comprobantes de esta cuenta en 24 h');}
+ if(r.receipt?.uploadedAt&&r.expiresAt&&Date.parse(r.receipt.uploadedAt)>Date.parse(r.expiresAt)){if(level==='ok')level='medium';reasons.push('Comprobante subido después de vencer el código');}
+ return{level,reasons,duplicates:dupes.slice(0,5).map(o=>({code:o.code,username:o.username,status:o.status,coins:correspondingCoins(o)})),recentReceipts24h:recent,checkedAt:new Date().toISOString()};
+}
+async function intelligenceAudit(env){
+ const [services,rs]=await Promise.all([catalog(env).catch(()=>[]),listRecharges(env).catch(()=>[])]);
+ const priced=services.filter(x=>x._effEnabled&&x._effPrice>0);
+ const below=priced.filter(x=>x._effPrice+1e-9<(x._minSafePrice||0));
+ const margins=priced.map(x=>x._marginRatio||0).filter(v=>v>0).sort((a,b)=>a-b);
+ const flagged=[];
+ for(const r of rs.filter(x=>x.receipt&&['receipt_uploaded','pending'].includes(x.status)).slice(0,30)){const f=r.fraud?.level&&r.fraud.level!=='ok'?r.fraud:await fraudCheckRecharge(env,r);if(f.level!=='ok')flagged.push({code:r.code,username:r.username,coins:correspondingCoins(r),level:f.level,reasons:f.reasons,duplicates:f.duplicates});}
+ return{ok:true,checkedAt:new Date().toISOString(),
+  price:{rule:'margen mínimo 73.248% en todo',services:services.length,priced:priced.length,belowFloor:below.length,belowFloorIds:below.slice(0,10).map(x=>x.id),minMarginRatio:margins[0]||null,medianMarginRatio:margins.length?margins[Math.floor(margins.length/2)]:null},
+  fraud:{rule:'huella SHA-256 de comprobante, duplicados bloquean aprobación sin override',pendingWithReceipt:rs.filter(x=>x.status==='receipt_uploaded').length,flagged}};
+}
+async function cleanupRecharges(env,rs,bank){const now=Date.now();for(const r of rs){if(r.status!=='pending'||r.receipt)continue;const reason=!methodConfigured(bank,r.method||'bank')?'method_unavailable':rechargeExpired(r,now)?'expired':'';if(!reason)continue;r.status='cancelled';r.cancelledAt=new Date(now).toISOString();r.cancelReason=reason;await saveRecharge(env,r);}return rs;}
+function visibleClientRecharges(rs,bank){return rs.filter(r=>r.status==='receipt_uploaded'||(r.status==='pending'&&methodConfigured(bank,r.method||'bank')&&!rechargeExpired(r))).sort((a,b)=>Date.parse(b.createdAt||0)-Date.parse(a.createdAt||0)).slice(0,1);}
+async function refundOrderCoins(env,o,amountCents,note,ref){
+ amountCents=Math.min(Math.round(amountCents),Math.max(0,coinCents(o.coinsCharged||0)-coinCents(o.coinsRefunded||0)));
+ if(!amountCents||!o.username||o.username==='Admin')return o;
+ const moved=await walletMove(env,o.username,amountCents,'refund',note,ref);
+ o.coinsRefunded=centsCoins(coinCents(o.coinsRefunded||0)+amountCents);
+ o.walletBalanceAfter=centsCoins(moved.wallet.balanceCents);
+ if(coinCents(o.coinsRefunded)>=coinCents(o.coinsCharged||0))o.paymentStatus='refunded';else o.paymentStatus='partial_refund';
+ return o;
+}
+async function retryPendingRefunds(env,orders){
+ for(const o of orders||[]){
+  if(o.providerOrder||!o.username||o.username==='Admin'||!o.coinsCharged)continue;
+  const remaining=Math.max(0,coinCents(o.coinsCharged)-coinCents(o.coinsRefunded||0));
+  if(remaining>0&&['send_failed','refund_pending'].includes(o.status)){
+   try{await refundOrderCoins(env,o,remaining,'Reembolso automático: KraveAI no aceptó el pedido','refund:'+o.id);o.status='send_failed';await saveOrder(env,o);}catch{}
+  }
+ }
+ return orders;
+}
+
+/* Cuentas creadas por Admin: usuario + contraseña con PBKDF2 y sesión revocable.
+   El cliente nunca ve costo proveedor ni funciones Admin. */
+const b64uBytes=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const bytesB64u=s=>Uint8Array.from(atob(String(s).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const normUsername=v=>String(v||'').trim().toLowerCase().replace(/^@/,'');
+async function hashPassword(password,saltB64,iterations=100000){
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(password)),'PBKDF2',false,['deriveBits']);
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytesB64u(saltB64),iterations},key,256);
+ return b64uBytes(bits);
+}
+async function makePassword(password){const salt=b64uBytes(crypto.getRandomValues(new Uint8Array(16)));return{salt,iterations:100000,hash:await hashPassword(password,salt,100000)};}
+function publicUser(u){return u?{username:u.username,name:u.name||u.username,active:u.active!==false,createdAt:u.createdAt,lastLoginAt:u.lastLoginAt||null}:null;}
+async function getUser(env,username){return env.KRAVE_SMM?await env.KRAVE_SMM.get('user:'+username,'json').catch(()=>null):null;}
+async function saveUser(env,u){await env.KRAVE_SMM.put('user:'+u.username,JSON.stringify(u));const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];if(!idx.includes(u.username)){idx.push(u.username);await env.KRAVE_SMM.put('users-index',JSON.stringify(idx.slice(0,500)));}}
+async function sessionHash(token){return b64uBytes(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(token||''))));}
+async function createUserSession(env,u){const token=b64uBytes(crypto.getRandomValues(new Uint8Array(32)));const expiresAt=new Date(Date.now()+30*86400000).toISOString();await env.KRAVE_SMM.put('session:'+await sessionHash(token),JSON.stringify({username:u.username,expiresAt}),{expirationTtl:30*86400});return{token,expiresAt};}
+async function sessionUser(env,req){const token=String(req.headers.get('x-krave-user')||'').trim();if(!token||!env.KRAVE_SMM)return null;const s=await env.KRAVE_SMM.get('session:'+await sessionHash(token),'json').catch(()=>null);if(!s||Date.parse(s.expiresAt)<Date.now())return null;const u=await getUser(env,s.username);return u&&u.active!==false?u:null;}
+
+function decodeHtmlText(v){return String(v||'').replace(/\\u([0-9a-f]{4})/gi,(m,h)=>String.fromCharCode(parseInt(h,16))).replace(/\\"/g,'"').replace(/\\\//g,'/').replace(/&quot;/g,'"').replace(/&#0?39;|&apos;/g,"'").replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/\s+/g,' ').trim();}
+/* Solo cuenta lo visible: coincidencia con límites de palabra (antes
+   "cap" salía de "capaz/captura", "hat" de "what", "red" de "pared",
+   "mar" de un nombre y "gala" de "regalo") y nunca lo negado
+   ("sin sombrero" / "no lleva gorra" NO es un sombrero). */
+function visibleMatch(re,hay){
+ const g=new RegExp(re.source,'gi');let m;
+ while((m=g.exec(hay))){
+  const before=hay.slice(Math.max(0,m.index-34),m.index).toLowerCase()
+   .replace(/sin duda|no s[oó]lo/g,'');
+  if(/(?:^|[\s;:,(])(sin|no|nunca|ningun[ao]?|without|not|never)\s+(?:lleva|trae|usa|tiene|hay|se ve|wearing|has)?\s*[^.;,]{0,18}$/.test(before))continue;
+  return m;
+ }
+ return null;
+}
+const COMMENT_DETAIL_RULES=[
+ [/vestido rojo|\bred dress\b/i,'ese vestido rojo','vestido rojo'],[/vestido|\bdress\b/i,'ese vestido','vestido'],
+ [/\boutfit\b|\blook\b/i,'ese outfit','outfit'],[/ducha|\bshower\b/i,'esa vibra fresca de la ducha','en la ducha'],
+ [/playa|\bbeach\b|bikini|traje de baño/i,'esa vibra de playa','en la playa'],[/piscina|alberca|\bpool\b/i,'esa vibra de alberca','en la alberca'],
+ [/cumpleaños|\bbirthday\b|pastel de cumple/i,'esa celebración','cumpleaños'],[/gimnasio|\bgym\b|\bworkout\b/i,'esa disciplina','en el gimnasio'],
+ [/concierto|\bconcert\b|escenario|\bstage\b|cantando|\bsinging\b/i,'ese momento en el escenario','en el concierto'],
+ [/\bperro\b|\bdog\b/i,'esa compañía tan tierna','con su perro'],[/\bgato\b|\bcat\b/i,'esa compañía tan tierna','con su gato'],
+ [/\bcoche\b|carro|\bcar\b/i,'ese carro','con el carro'],
+ [/espejo|\bmirror\b|\bselfie\b/i,'esa selfie','selfie'],[/sonrisa|sonriendo|\bsmiling\b|\bsmile\b/i,'esa sonrisa','sonriendo'],
+ [/lentes de sol|\bsunglasses\b/i,'esos lentes de sol','con lentes de sol'],[/sombrero|gorra|\bhat\b|\bcap\b/i,'ese sombrero','con sombrero'],
+ [/maquillaje|\bmakeup\b|labial|\blipstick\b/i,'ese maquillaje','maquillaje'],[/cabello|\bpelo\b|\bhair\b/i,'ese cabello','cabello'],
+ [/\bbarba\b|bigote|\bbeard\b/i,'esa barba','barba'],
+ [/\bmar\b|\bocean\b|\bsea\b/i,'ese fondo con el mar','junto al mar'],[/montaña|\bmountain\b/i,'ese paisaje','en la montaña'],
+ [/ciudad|\bcity\b/i,'ese fondo de la ciudad','en la ciudad'],[/\bcalle\b|\bstreet\b/i,'ese fondo de la calle','en la calle'],[/\bnoche\b|\bnight\b|\bluces\b|\blights\b/i,'esas luces de fondo','de noche'],
+ [/flores|\bflowers\b/i,'ese detalle de flores','con flores'],[/guitarra|\bguitar\b/i,'esa vibra musical','música'],
+ [/en familia|\bfamily\b/i,'ese momento en familia','en familia'],[/con amigas|con amigos|\bfriends\b/i,'ese momento con amigas','con amigas'],
+ [/platead|\bsilver\b|dorad|\bgolden\b|lentejuela|\bsequin\b/i,'ese brillo del look','look brillante'],
+ [/\bgala\b|alfombra roja|\bred carpet\b|elegante|\belegant\b/i,'esa elegancia de gala','de gala'],
+ [/árbol|arbol|\btree\b|bosque|\bforest\b/i,'ese fondo natural','fondo natural'],
+ [/vestido largo|\bgown\b|\blong dress\b/i,'ese vestido largo','vestido largo'],
+ [/hombros descubiertos|off[- ]shoulder|\bstrapless\b/i,'ese escote del vestido','hombros descubiertos']];
+function commentDetailsFrom(text,manual=''){
+ const hay=String(text||'')+' '+String(manual||'');const details=[],labels=[];
+ const COLORS=[[/negr[oa]|\bblack\b/i,'negro'],[/blanc[oa]|\bwhite\b/i,'blanco'],[/roj[oa]|\bred\b/i,'rojo'],[/rosa|rosad[oa]|\bpink\b/i,'rosa'],[/verde olivo|\bolive\b/i,'verde olivo'],[/verde|\bgreen\b/i,'verde'],[/beige|crema|\bcream\b/i,'beige'],[/azul|\bblue\b/i,'azul'],[/morad[oa]|p[uú]rpura|\bpurple\b/i,'morado'],[/lila|\blilac\b/i,'lila'],[/amarill[oa]|\byellow\b/i,'amarillo'],[/dorad[oa]|\bgold\b/i,'dorado'],[/platead[oa]|\bsilver\b/i,'plateado'],[/marr[oó]n|\bbrown\b/i,'café'],[/gris|\bgray\b|\bgrey\b/i,'gris'],[/naranja|\borange\b/i,'naranja'],[/turquesa|\bteal\b/i,'turquesa']];
+ const nearestColor=(around,center)=>{let best=null,bd=1e9;for(const[cre,c]of COLORS){const cm=visibleMatch(cre,around);if(!cm)continue;const d=Math.abs(cm.index-center);if(d<bd){bd=d;best=c;}}return best;};
+ const GARMENTS=[[/vestido|\bdress\b/i,'vestido'],[/conjunto|\boutfit\b|\blook\b/i,'outfit'],[/blusa|\bblouse\b/i,'blusa'],[/\btop\b/i,'top'],[/falda|\bskirt\b/i,'falda'],[/pantal[oó]n|\bpants\b|\bjeans\b/i,'pantalón'],[/\bshorts?\b/i,'short'],[/bikini|traje de ba[ñn]o|\bswimsuit\b/i,'traje de baño'],[/camiseta|playera|camisa|\bshirt\b|\bt-shirt\b/i,'camisa'],[/chaqueta|\bjacket\b/i,'chaqueta'],[/sudadera|\bhoodie\b/i,'sudadera'],[/tacones|\bheels\b/i,'tacones'],[/sandalias|\bsandals\b/i,'sandalias'],[/zapatos|\bshoes\b|\bsneakers\b/i,'zapatos'],[/\bmedias\b|\btights\b|\bleggings\b/i,'medias'],[/\btraje\b|\bsuit\b/i,'traje']];
+ const low=hay.toLowerCase();
+ const FEMG=new Set(['blusa','falda','camisa','chaqueta','sudadera']);
+ for(const[gre,g]of GARMENTS){const gm=visibleMatch(gre,low);if(!gm)continue;const start=Math.max(0,gm.index-30);const around=low.slice(start,gm.index+45);const col=nearestColor(around,gm.index-start);const fem=FEMG.has(g);const colTxt=col?(fem?col.replace(/o$/,'a'):col):'';const plural=/s$/.test(g);const colPlural=col?(col.endsWith('o')?col.slice(0,-1)+'as':col.endsWith('a')?col+'s':col+'s'):'';const d=plural?`esas ${g}${col?' '+colPlural:''}`:(col?`${fem?'esa':'ese'} ${g} ${colTxt}`:`${fem?'esa':'ese'} ${g}`);if(!details.includes(d)){details.push(d);labels.push(col?`${g} ${plural?colPlural:colTxt}`:g);}if(details.length>=3)break;}
+ const bg=low.match(/fondo[^.;]{0,60}|background[^.;]{0,60}/);if(bg&&!/fondo\s*:\s*(no se ve|ninguno)/.test(bg[0])){const col=COLORS.find(([cre])=>visibleMatch(cre,bg[0]));const oscuro=/oscuro|dark/.test(bg[0])?' oscuro':/claro|light/.test(bg[0])?' claro':'';if(col){details.push(`ese fondo ${col[1]}${oscuro}`);labels.push(`fondo ${col[1]}${oscuro}`);}}
+ const POSES=[[/agachad|\bcrouch/i,'esa pose agachada','pose agachada'],[/sentad|\bsitting\b/i,'esa pose sentada','pose sentada'],[/de pie|\bstanding\b/i,'esa pose de pie','pose de pie'],[/acostad|\blying\b/i,'esa pose acostada','pose acostada'],[/primer plano|close[- ]up/i,'ese primer plano','primer plano'],[/mirando a la c[aá]mara|looking at (the )?camera/i,'esa mirada a la cámara','mirada a cámara'],[/de espaldas|back to/i,'esa pose de espaldas','de espaldas'],[/de perfil|\bprofile\b/i,'esa pose de perfil','de perfil'],[/\bselfie\b/i,'esa selfie','selfie'],[/al rev[eé]s|upside down/i,'esa foto al revés','foto al revés']];
+ for(const[re,d,l]of POSES)if(visibleMatch(re,hay)&&!details.includes(d)){details.push(d);labels.push(l);}
+ if(/expresi[oó]n\s*:\s*sonriendo|sonriendo|smiling/.test(low)&&!labels.includes('sonriendo')){details.push('esa sonrisa');labels.push('sonriendo');}
+ if(/expresi[oó]n\s*:\s*serio/.test(low)&&!labels.includes('expresión seria'))labels.push('expresión seria');
+ const OBJECTS=[[/flores rosas|\bpink flowers\b/i,'ese detalle de flores rosas','flores rosas'],[/flores|\bflowers\b/i,'ese detalle de flores','flores'],[/tel[eé]fono|celular|\bphone\b/i,'ese celular en la foto','celular'],[/espejo|\bmirror\b/i,'ese espejo','espejo'],[/\bsilla\b|\bchair\b/i,'esa silla','silla'],[/bolso|bolsa|\bbag\b/i,'ese bolso','bolso'],[/gafas|lentes|\bsunglasses\b|\bglasses\b/i,'ese detalle de lentes','lentes'],[/sombrero|gorra|\bhat\b|\bcap\b/i,'ese sombrero','sombrero'],[/\blibro\b|\bbook\b/i,'ese libro','libro'],[/caf[eé](?![a-záéíóúñ])|\bcoffee\b/i,'ese café','café'],[/\bcollar\b|\bnecklace\b/i,'ese collar','collar'],[/aretes|\bearrings\b/i,'ese detalle de aretes','aretes']];
+ for(const[re,d,l]of OBJECTS)if(visibleMatch(re,hay)&&!details.includes(d)){details.push(d);labels.push(l);}
+ for(const[re,detail,label]of COMMENT_DETAIL_RULES){if(visibleMatch(re,hay)){if(!details.includes(detail))details.push(detail);if(!labels.includes(label))labels.push(label);}}
+ const m=String(manual||'').trim();
+ if(m&&!details.some(d=>d.toLowerCase().includes(m.toLowerCase())))details.unshift(m.length<42?('eso de '+m):m);
+ let gender='';
+ const pm=low.match(/persona\s*:\s*(hombre|mujer|grupo|no se distingue)/);
+ if(pm)gender=pm[1]==='hombre'?'hombre':pm[1]==='mujer'?'mujer':'';
+ if(!gender){const masc=!!visibleMatch(/\b(hombre|chico|masculino|barba|bigote)\b/i,low),fem=!!visibleMatch(/\b(mujer|chica|femenina)\b|vestido|falda|tacones|bikini|maquillaje/i,low);if(masc&&!fem)gender='hombre';else if(fem&&!masc)gender='mujer';}
+ let dedup=details.filter(d=>!details.some(o=>o!==d&&o.includes(d.replace(/^(ese|esa|esas|esos) /,''))));
+ dedup=[...new Set(dedup)];
+ let cleanLabels=[...new Set(labels)].filter(l=>!labels.some(o=>o!==l&&o.startsWith(l+' ')));
+ return{details:dedup.slice(0,8),labels:cleanLabels.slice(0,6),gender};
+}
+async function fetchTextTimeout(url,ms=9000){
+ const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
+ try{const r=await fetch(url,{signal:ctl.signal,redirect:'follow',headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'text/html,application/json','accept-language':'es-MX,es;q=0.9,en;q=0.5'}});
+  return{status:r.status,text:(await r.text()).slice(0,1200000)};}catch(e){return{status:0,text:''};}finally{clearTimeout(t);}
+}
+function igField(html,key){
+ /* Instagram sirve los datos de dos formas: JSON normal y JSON escapado
+    dentro de otro JSON (embed). Se buscan ambas. */
+ const pats=[new RegExp('"'+key+'"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"'),
+             new RegExp('\\\\"'+key+'\\\\"\\s*:\\s*\\\\"((?:\\\\\\\\.|[^\\\\"])*)\\\\"')];
+ for(const re of pats){const m=html.match(re);if(m&&m[1]&&m[1]!=='null'){
+  let v=m[1];try{v=JSON.parse('"'+v.replace(/\\\\"/g,'\\"')+'"');}catch(e){}
+  v=decodeHtmlText(String(v).replace(/\\u0026/g,'&').replace(/\\\//g,'/'));
+  if(v)return v;}}
+ return '';
+}
+async function visionDescribe(env,bytes){
+ if(!env||!env.AI||!bytes||!bytes.length)return '';
+ const prompt='Describe en español, en una sola línea, SOLO lo que se ve claramente en la imagen. Regla dura: si algo no se ve claramente, escribe no se ve; nunca supongas ni completes. No menciones sombrero, gorra, lentes ni ningún accesorio u objeto si no se ve claramente en la foto. PRIMERO identifica a la persona principal: mira cara, cabello, barba/bigote, maquillaje, cuerpo y ropa, y di si es hombre o mujer; si hay varias personas di grupo; si de verdad no se distingue di no se distingue. Formato exacto: persona: hombre|mujer|grupo|no se distingue; ropa: prenda y color exacto o no se ve; fondo: color o no se ve; pose: ... o no se ve; expresion: sonriendo|serio|no se ve; objetos: solo objetos claramente visibles o ninguno; ambiente: ... o no se ve.';
+ try{
+  let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
+  const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+btoa(bin)}}]}],max_tokens:180});
+  const text=decodeHtmlText(out?.response||out?.description||'');
+  if(text)return text;
+ }catch(e){}
+ for(const model of ['@cf/meta/llama-3.2-11b-vision-instruct','@cf/llava-hf/llava-1.5-7b-hf','@cf/unum/uform-gen2-qwen-500m']){
+  try{const out=await env.AI.run(model,{image:[...bytes],prompt,max_tokens:180});
+   const text=decodeHtmlText(out?.response||out?.description||'');
+   if(text)return text;}catch(e){}
+ }
+ return '';
+}
+/* Segunda mirada solo para objetos/accesorios detectados: la visión a
+   veces inventa un sombrero o unos lentes. Si al preguntar directo no
+   confirma que se ve claramente, el objeto se quita y ningún comentario
+   lo menciona. Ante la duda, fuera. */
+async function verifyVisibleObjects(env,bytes,found){
+ const CHECK=[['sombrero','un sombrero o gorra'],['lentes','unos lentes o gafas'],['bolso','un bolso o bolsa'],['espejo','un espejo'],['silla','una silla'],['libro','un libro'],['café','una taza o vaso de café'],['celular','un celular o teléfono'],['flores','flores'],['flores rosas','flores rosas']];
+ const present=CHECK.filter(([label])=>found.labels.includes(label)).slice(0,3);
+ if(!present.length||!env||!env.AI||!bytes||!bytes.length)return found;
+ let bin='';for(let i=0;i<bytes.length;i+=32768)bin+=String.fromCharCode(...bytes.subarray(i,i+32768));
+ const url='data:image/jpeg;base64,'+btoa(bin);
+ const results=await Promise.all(present.map(async([label,what])=>{
+  try{
+   const out=await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct',{messages:[{role:'user',content:[{type:'text',text:`Mira la foto con cuidado. ¿Se ve claramente ${what} en la imagen? Responde solo sí o no. Si no estás seguro, responde no.`},{type:'image_url',image_url:{url}}]}],max_tokens:8});
+   const t=decodeHtmlText(out?.response||out?.description||'').toLowerCase();
+   return[label,/^\s*s[ií]\b/.test(t)];
+  }catch(e){return[label,false];}
+ }));
+ for(const[label,ok]of results){
+  if(ok)continue;
+  found.labels=found.labels.filter(l=>l!==label);
+  found.details=found.details.filter(d=>!d.toLowerCase().includes(label));
+ }
+ return found;
+}
+async function analyzeIgLink(env,link){
+ let name='',username='',context='',caption='',image='',alt='',location='';
+ const raw=String(link||'').trim();const empty={read:false,name,username,context,details:[],caption,image,alt,location,detected:'',source:'',reason:'link',gender:''};
+ if(!raw)return empty;
+ let u;try{u=new URL(raw.startsWith('@')?'https://www.instagram.com/'+raw.slice(1)+'/':/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{return empty;}
+ if(!/(^|\.)instagram\.com$/i.test(u.hostname))return empty;
+ const resolvedLink=await resolveIgExactLink(u.toString());
+ if(resolvedLink)u=new URL(resolvedLink);
+ const clean=u.origin+u.pathname.replace(/\/?$/,'/');
+ const isPost=/\/(p|reel|tv)\//.test(u.pathname);
+ /* Ruta confiable = varias fuentes públicas en paralelo y se fusionan:
+    1) página (og:image/og:description), 2) embed (display_url, caption,
+    accessibility_caption), 3) oEmbed (thumbnail_url, autor). Instagram
+    bloquea unas u otras según el momento; con las tres casi siempre
+    entra al menos la foto + el texto. */
+ const routes=[clean];
+ if(isPost){routes.push(clean+'embed/captioned/');routes.push('https://www.instagram.com/api/v1/oembed/?url='+encodeURIComponent(clean));}
+ const pages=await Promise.all(routes.map(x=>fetchTextTimeout(x)));
+ const html=pages.map(x=>x.text).join('\n');
+ const meta=prop=>{const m=html.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+prop+'["\'][^>]+content=["\']([^"\']+)','i'))||html.match(new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']'+prop+'["\']','i'));return decodeHtmlText(m?.[1]||'');};
+ const title=meta('og:title'),desc=meta('og:description');
+ image=meta('og:image')||meta('twitter:image')||igField(html,'display_url')||igField(html,'thumbnail_src')||igField(html,'thumbnail_url');
+ alt=igField(html,'accessibility_caption')||meta('og:image:alt');
+ const fullName=igField(html,'full_name')||igField(html,'author_name');
+ username=igField(html,'username')||(title.match(/\(@([\w.]+)\)/)||[])[1]||(desc.match(/@([\w.]+)/)||[])[1]||'';
+ location=igField(html,'location_name');
+ caption=(igField(html,'text')&&igField(html,'text').length>10?igField(html,'text'):'')||desc.replace(/^[\d.,]+\s*(likes?|me gusta)[^:]*:\s*/i,'').replace(/^.*?on Instagram:\s*/i,'').replace(/^.*?en Instagram:\s*/i,'').replace(/^["“]|["”]$/g,'').trim();
+ name=(fullName||(title.match(/^([^(@]+?)\s*\(@/)||[])[1]||'').trim().split(/\s+/)[0].replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g,'$1 $2').split(/\s+/)[0]||'';
+ if(!name&&username){const first=username.replace(/[._]+/g,' ').replace(/\d+/g,'').trim().split(/\s+/)[0];if(first&&first.length>2)name=first[0].toUpperCase()+first.slice(1);}
+ /* Detalles SOLO de la imagen: descripción de la foto (alt) y visión.
+    El caption y la ubicación nunca crean detalles: pueden mencionar
+    cosas que no se ven en la foto. */
+ let found={details:[],labels:[],gender:''};let gender='';let visionVerified=false,visionText='',imageBytes=0;
+ context='';
+ let source='';
+ /* Visión real de la imagen cuando el binding Workers AI (AI) existe. */
+ if(env&&env.AI&&image){
+  try{const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),9000);
+   const ir=await fetch(image,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'image/avif,image/webp,image/jpeg,image/png,*/*','referer':'https://www.instagram.com/'}});clearTimeout(t);
+   const bytes=new Uint8Array(await ir.arrayBuffer());imageBytes=bytes.length;
+   const vision=ir.ok&&bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
+   if(vision){visionText=vision;let vf=commentDetailsFrom(vision);vf=await verifyVisibleObjects(env,bytes,vf);visionVerified=!!vf.gender||vf.details.length>0;
+    if(vf.gender)gender=vf.gender;
+    /* La visión de la foto manda: reemplaza cualquier detalle previo. */
+    found=vf;context=vf.labels.join(' · ');alt=vision;source='visión de la imagen';}
+  }catch(e){}
+ }
+ if(found.details.includes('ese vestido rojo')){found.details=found.details.filter(d=>d!=='ese vestido');const li=found.labels.indexOf('vestido');if(li>-1)found.labels.splice(li,1);context=found.labels.join(' · ');}
+ const read=visionVerified;
+ if(!read){found={details:[],labels:[],gender:''};context='';gender='';source='';}
+ return{read,visionVerified,visionText:visionText.slice(0,280),imageBytes,name,username,context,details:found.details.slice(0,8),caption:caption.slice(0,280),image,alt:(visionText||alt).slice(0,280),location,detected:read?[name,gender==='hombre'?'👨 hombre':gender==='mujer'?'👩 mujer':'',context].filter(Boolean).join(' · '):'',gender,source,reason:read?'':(image?'vision_no_confirmada':'instagram_bloqueo'),ai:!!(env&&env.AI),resolvedLink:resolvedLink||'',shortcode:igShortcode(resolvedLink||clean)};
+}
+async function analyzeUploadedPhoto(env,dataUrl){
+ const m=String(dataUrl||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
+ if(!m||m[2].length>2400000)return{read:false,reason:'foto_invalida',details:[],context:'',detected:'',source:'',ai:!!(env&&env.AI)};
+ if(!env||!env.AI)return{read:false,reason:'sin_vision',details:[],context:'',detected:'',source:'',ai:false};
+ const bin=atob(m[2]);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+ const vision=await visionDescribe(env,bytes);
+ if(!vision)return{read:false,reason:'vision_fallo',details:[],context:'',detected:'',source:'',ai:true};
+ let found=commentDetailsFrom(vision);found=await verifyVisibleObjects(env,bytes,found);
+ if(!found.gender&&!found.details.length)return{read:false,visionVerified:false,visionText:vision.slice(0,280),reason:'vision_no_confirmada',details:[],context:'',detected:'',source:'',ai:true};
+ return{read:true,visionVerified:true,visionText:vision.slice(0,280),imageBytes:bytes.length,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',gender:found.gender||'',detected:[found.gender==='hombre'?'👨 hombre':found.gender==='mujer'?'👩 mujer':'',found.labels.join(' · ')].filter(Boolean).join(' · '),source:'visión de la foto subida',reason:'',ai:true};
+}
+/* Clave anti-repetidos: si el comentario es solo emoji (muy común en fans),
+   la clave es el propio emoji; antes quedaba vacía y TODOS los solo-emoji
+   contaban como repetidos y bloqueaban el pedido. */
+const commentCoreKey=s=>{const raw=String(s||'').trim().toLowerCase();const core=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();return core||raw.replace(/\s+/g,' ');};
+function naturalComments(name,context,count,details=[],seed=1,username='',gender='',exclude=[]){
+ /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
+    frases cortas de amor/gratitud/bendiciones, diminutivos, vocales
+    estiradas, emojis como reacción, minúsculas y puntuación imperfecta.
+    Patrones originales, sin copiar comentarios. Nada de frases formales
+    tipo "tu energía se ve..." ni superlativos de revista: así no comenta
+    la gente normal. Si se menciona a la persona por su usuario, va con
+    @usuario, como en Instagram. */
+ const handleRaw=String(username||'').trim().replace(/^@/,'').toLowerCase();
+ const handle=/^[a-z0-9._]{2,30}$/.test(handleRaw)?'@'+handleRaw:'';
+
+ /* Género de la persona de la foto: el diccionario base nació de fans de
+    una mujer; si la foto es de un hombre se adapta todo a masculino y si
+    no se distingue se usa neutro. Nunca "reina/hermosa" a un hombre. */
+ const G=gender==='hombre'?'m':gender==='mujer'?'f':'n';
+ const genderize=t=>{
+  if(G==='f')return t;
+  let x=' '+t+' ';
+  if(G==='m'){
+   const ph=[['mi reina hermosa','mi rey'],['hermosa de mi corazon','de mi corazon'],['pelo y maquillaje de diez','ese pelo de diez'],['q bonito maquillaje','q bien te ves'],['obsesionada con','obsesionado con']];
+   for(const[a,b]of ph)x=x.split(a).join(b);
+   const w={favorita:'favorito',bonita:'guapo',linda:'guapo',hermosa:'guapisimo',guapa:'guapo',preciosa:'guapo',divina:'crack',bella:'guapo',lindisima:'guapisimo',guapisima:'guapisimo',hermosaa:'guapoo',bonitaa:'guapoo',reina:'rey',diosa:'crack',unica:'unico',obsesionada:'obsesionado'};
+   x=x.replace(/[a-záéíóúñ]+/g,m=>w[m]||m);
+  }else{
+   const ph=[['eres mi favorita','eres lo mejor'],['mi favorita por siempre','siempre lo mejor'],['mi reina hermosa','q nivel el tuyo'],['hermosa de mi corazon','de mi corazon'],['pelo y maquillaje de diez','ese pelo de diez'],['q bonito maquillaje','q bien te ves'],['obsesionada con','me encanta'],['eres unica','eres sin igual']];
+   for(const[a,b]of ph)x=x.split(a).join(b);
+   const w={favorita:'lo mejor',bonita:'increible',linda:'increible',hermosa:'increible',guapa:'increible',preciosa:'increible',divina:'increible',bella:'increible',lindisima:'increible',guapisima:'increible',hermosaa:'increiblee',bonitaa:'increiblee',reina:'q nivel',diosa:'q nivel',unica:'sin igual',obsesionada:'me encanta'};
+   x=x.replace(/[a-záéíóúñ]+/g,m=>w[m]||m);
+  }
+  return x.replace(/\s+/g,' ').trim();
+ };
+ let first=String(name||'').trim().split(/\s+/)[0].toLowerCase().replace(/[^a-záéíóúñ]/g,'');
+ if(first&&(first===handleRaw||/\d/.test(String(name||''))))first=''; /* si el "nombre" es el usuario, solo va con @ */
+ const dim=first&&first.length>2&&G!=='n'?(first.replace(/[ao]$/,'')+(G==='m'?'ito':'ita')):'';
+ let det=[...new Set((details||[]).map(d=>String(d||'').trim().toLowerCase()).filter(d=>d&&d.length<60))].slice(0,8);
+ /* Solo se comenta lo que la visión vio en la URL: sonrisa, pelo,
+    maquillaje, barba, corte, outfit o elegancia solo salen si ese
+    detalle viene detectado. Sin detalle, comentarios seguros de foto. */
+ const ctxText=String(context||'').trim().toLowerCase();
+ if(!det.length&&ctxText&&ctxText.length<60&&!ctxText.includes('·'))det=[ctxText];
+ const detText=det.join(' ');
+ const hasSmile=/sonrisa|sonriendo/.test(detText),hasHair=/cabello|\bpelo\b/.test(detText),
+       hasMakeup=/maquillaje/.test(detText),hasBeard=/barba|bigote/.test(detText),
+       hasOutfit=/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|camisa|chaqueta|sudadera|traje|\blook\b/.test(detText),
+       hasElegant=/gala|elegante|traje|vestido largo/.test(detText);
+ const cores=new Set((exclude||[]).map(commentCoreKey));
+ const buckets={fan:[],short:[],detail:[],emoji:[],extra:[]};
+ const add=(b,t0)=>{const t=genderize(t0);const k=commentCoreKey(t);if(k&&!cores.has(k)){cores.add(k);buckets[b].push(t);}};
+ /* --- Fan real: amor, gratitud, bendiciones, diminutivo --- */
+ ['te amo mucho','te amo','te quiero mucho','te adoro','eres mi favorita','mi favorita por siempre','gracias por existir','dios te bendiga','te debo tanto','siempre tan bonita','tan bonita como siempre','siempre hermosa','q linda eres','mi reina hermosa','hermosa de mi corazon','eres un sol','eres lo mejor','todo que ver contigo','gracias por tanto','q dios te cuide siempre','bendiciones para ti','te admiro mucho','eres mi ejemplo','gracias por esta foto','gracias por compartir esto','siempre me encantan tus fotos','esta foto me hizo el dia','q bonita energia tienes','sigue brillando','eres unica','te mereces todo lo bonito','q sigan las bendiciones','siempre apoyandote','aqui estoy siempre','tu fan numero uno','desde siempre tu fan','me inspiras mucho','q bonito verte asi'].forEach(t=>add('fan',t));
+ const mentions=[dim,first,handle].filter(Boolean);
+ for(const m of mentions){
+  [`te amo ${m}`,`hola ${m}`,`tan bonita ${m}`,`${m} eres mi favorita`,`${m} siempre tan bonita`,`gracias ${m}`,`dios te bendiga ${m}`,`${m} te debo tanto`,`q linda ${m}`,`${m} hermosa como siempre`,`mi ${m} hermosa`,`${m} de mi corazon`,`te quiero ${m}`,`${m} tu siempre tan bonita`,`bendiciones ${m}`,`${m} eres un sol`].forEach(t=>add('fan',t));
+ }
+ if(handle)[`${handle} q bonitaaa`,`${handle} te amo`,`ame esta foto ${handle}`,`${handle} siempre hermosa`,`q linda ${handle}`,`${handle} eres mi favorita`,`gracias por existir ${handle}`,`${handle} q hermosa`,`${handle} ame tu foto`,`q guapa ${handle}`,`${handle} mi favorita`,`te quiero ${handle}`,`${handle} bendiciones`,`hola ${handle} q bonita`,`ame ${handle}`].forEach(t=>add('fan',t));
+ /* --- Cortos normales, como se comenta en IG --- */
+ const adjs=['bonita','linda','hermosa','guapa','preciosa','radiante','divina','bella','lindisima','guapisima','hermosaa','bonitaa'];
+ const frames=[a=>`q ${a}`,a=>`q ${a} te ves`,a=>`te ves muy ${a}`,a=>`saliste ${a}`,a=>`siempre ${a}`,a=>`tan ${a} siempre`,a=>`${a} como siempre`,a=>`q ${a} estas`,a=>`super ${a}`,a=>`muy ${a}`,a=>`${a} siempre`,a=>`q ${a} saliste`];
+ for(const a of adjs)for(const f of frames)add('short',f(a));
+ ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','todo de diez','ese glow','como le haces para verte asi'].forEach(t=>add('short',t));
+ if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','q porte tienes','q facha','facha de diez','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
+ if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','q porte','todo de diez','ame esta foto','q buena foto'].forEach(t=>add('short',t));
+ if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','q porte tan bueno','porte de diez','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
+ /* Solo si la visión lo vio en la foto: */
+ if(hasSmile)['esa sonrisaaa','q linda sonrisa','esa sonrisa','tu sonrisa','q bonita sonrisa tienes','tu sonrisa me alegra el dia','se te ve feliz','q feliz te ves'].forEach(t=>add('short',t));
+ if(hasHair)['q bonito pelo','ame tu pelo','ese pelo de diez'].forEach(t=>add('short',t));
+ if(hasMakeup)['q bonito maquillaje','pelo y maquillaje de diez'].forEach(t=>add('short',t));
+ if(hasBeard&&G==='m')['la barba te queda de diez','esa barba todooo'].forEach(t=>add('short',t));
+ if(hasOutfit)['ese outfit esta brutal','q bonito te queda todo','todo te queda bien','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
+ if(hasElegant)['elegante como siempre','q elegante','elegancia total','q elegancia'].forEach(t=>add('short',t));
+ /* --- Pegados a lo que se ve en la foto (ropa, fondo, pose) --- */
+ const bare=d=>d.replace(/^(ese|esa|esas|esos) /,'');
+ for(const d of det){
+  const b=bare(d),fem=/^esa/.test(d),plural=/^esas|^esos/.test(d);
+  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`,`${d} en esta foto todooo`,`ame como se ve ${d}`,`${d} de diez`,`q bien luce ${d}`,`en serio ame ${d}`,`justo ${d} fue lo primero que vi`,`${d} resalta muchisimo aqui`,`q bien elegiste ${b}`,`el detalle de ${b} me encanto`,`${fem?'esa':'ese'} ${b} esta de diez`,`con ${b} saliste hermosa`,`${b} y tu foto, todo que ver`,`ame como luce ${b} aqui`,`q bonito se ve ${b} en la foto`,`${d} hace la foto`,`sin ${d} no seria igual la foto`,`${plural?'esas':'ese'} ${b} todooo`].forEach(t=>add('detail',t));
+  if(/fondo/.test(d))[`con ${d} resaltas muchisimo`,`${d} hace que todo resalte`,`ame el contraste con ${d}`,`q bonito contraste con ${d}`].forEach(t=>add('detail',t));
+  if(/pose sentada/.test(d))['sentada asi te ves hermosa','esa pose sentada te queda de diez','ame como saliste sentada'].forEach(t=>add('detail',t));
+  if(/pose de pie/.test(d))['de pie asi te ves hermosa','esa pose de pie todooo'].forEach(t=>add('detail',t));
+ }
+ for(let i=0;i<det.length;i++)for(let j=i+1;j<det.length;j++){
+  const a=det[i],b=det[j];
+  [`${a} con ${b} se ve de diez`,`ame ${a} junto a ${b}`,`la combinacion de ${bare(a)} y ${bare(b)} todooo`,`${a} y ${b}, ame`,`con ${a} y ${b} saliste hermosa`,`q bien va ${a} con ${b}`,`${bare(a)} + ${bare(b)} = foto perfecta`,`justo ${a} con ${b} me encanto`].forEach(t=>add('detail',t));
+ }
+ for(const d of det)if(/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|look/.test(d))add('detail',`de donde es ${d}?`);
+ if(!det.length)['ame esta foto en serio','q bonita foto en serio'].forEach(t=>add('detail',t));
+ /* --- Solo emoji / reacción, muy común en fans --- */
+ ['❤️❤️❤️','😍😍','✨💕','🥹❤️','💖💖💖','😍😍😍','❤️','💕💕','🥰🥰','🔥🔥','✨✨✨','🫶🫶','💗💗💗','😍❤️'].forEach(t=>{const k=t;if(!cores.has(k)){cores.add(k);buckets.emoji.push(t);}});
+ /* Variantes naturales para llegar a cantidades grandes sin repetir:
+    intensificador o cierre corto solo en una parte, no en todos. */
+ /* Solo si piden muchos (500-1000): variantes, no salen en pedidos normales. */
+ const baseShort=[...buckets.short];
+ for(const b of baseShort)for(const c of ['en serio','de verdad','hoy','siempre','con todo','por siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ const baseFan=[...buckets.fan];
+ for(const b of baseFan)for(const c of ['siempre','con todo mi corazon','de verdad','hoy','con todo','por siempre'])if(!b.includes(c))add('extra',b+' '+c);
+ const baseDetail=[...buckets.detail];
+ for(const b of baseDetail)for(const c of ['en serio','de verdad','hoy'])if(!b.includes(c))add('extra',b+' '+c);
+ for(const a of adjs)for(const i of ['muy','super','tan'])for(const v of ['te ves','saliste','estas'])add('extra',`${v} ${i} ${a}`);
+ let s=(Number(seed)||1)>>>0||1;const rnd=()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};
+ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+ Object.values(buckets).forEach(shuffle);
+ /* Mezcla como un hilo real: mayoría fan/corto, algo de la foto, poco emoji. */
+ const dq=det.length>=3?.58:det.length===2?.48:det.length===1?.34:.13;
+ const quota={fan:Math.max(.12,.44-dq/2),short:Math.max(.14,.36-dq/2),detail:dq,emoji:.04};
+ const picked=[];
+ for(const [b,q] of Object.entries(quota))picked.push(...buckets[b].slice(0,Math.round(count*q)));
+ const rest=shuffle([...buckets.fan.slice(Math.round(count*quota.fan)),...buckets.short.slice(Math.round(count*quota.short)),...buckets.detail.slice(Math.round(count*quota.detail)),...buckets.emoji.slice(Math.round(count*quota.emoji))]);
+ rest.push(...buckets.extra);
+ for(const t of rest){if(picked.length>=count)break;picked.push(t);}
+ shuffle(picked);
+ const emojis=['😍','✨','❤️','🥹','💖','💕','🫶','🥰','🔥'];
+ const humanize=(text)=>{
+  if(/^[\p{Extended_Pictographic}\uFE0F\s]+$/u.test(text))return text;
+  let t=text;
+  if(rnd()<.5)t=t.replace(/ñ/g,'\uE000').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\uE000/g,'ñ');
+  if(rnd()<.2)t=t.replace(/\b(bonita|linda|hermosa|guapa|preciosa|guapo|guapisimo|amo|ame|wow|reina|rey|crack|sonrisa|favorita|favorito)\b/i,m=>m+m.slice(-1).repeat(2));
+  const end=rnd();t+=end<.08?'!!':end<.14?'...':end<.24?'!':'';
+  if(rnd()<.42){const em=emojis[Math.floor(rnd()*emojis.length)];t=rnd()<.1?em+' '+t:t+' '+(rnd()<.12?em+em:em);}
+  t=rnd()<.82?t.charAt(0).toLowerCase()+t.slice(1):t.charAt(0).toUpperCase()+t.slice(1);
+  /* El usuario siempre con @, nunca pelado. */
+  if(handleRaw)t=t.replace(new RegExp('(^|\\s)'+handleRaw.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=\\s|$)','g'),'$1'+handle);
+  return t.replace(/\s+/g,' ').trim();
+ };
+ const seen=new Set(),out=[];
+ /* Si alguna variante humanizada choca, se rellena con el resto del
+    surtido: siempre salen `count` comentarios, todos únicos. */
+ const pickedSet=new Set(picked);
+ const pool=[...picked,...rest.filter(t=>!pickedSet.has(t))];
+ for(const core of pool){
+  let o=humanize(core),tries=0;
+  const keyOf=x=>commentCoreKey(x)||x;
+  while(seen.has(keyOf(o))&&tries++<8)o=humanize(core);
+  if(seen.has(keyOf(o)))continue;
+  seen.add(keyOf(o));out.push(o);
+  if(out.length>=count)break;
+ }
+ return out;
+}
+/* ===== Cuentas propias de Instagram (Admin) =====
+   La cuenta propia INICIA SESIÓN una vez (usuario+contraseña solo para
+   entrar; la contraseña NO se guarda) o se conecta pegando su sessionid.
+   La sesión queda CIFRADA (AES-GCM, llave derivada del token Admin) en KV
+   y nunca se devuelve al navegador. Antes de cada comentario se verifica
+   que la sesión siga activa; si venció o Instagram pide verificación, la
+   cuenta se marca para reconectar y NO comenta. Al entrar un pedido de
+   Instagram sobre foto/reel, una cuenta propia activa y verificada va y
+   comenta sola con un comentario natural según la foto. Límites seguros
+   por cuenta (diario + espera entre comentarios); lo que no cabe queda
+   en cola y se procesa solo. Nunca se comenta sin sesión verificada. */
+const OWN_IG_DAILY_DEFAULT=8,OWN_IG_COOLDOWN_MIN_DEFAULT=18;
+const OWN_IG_SERVICE_ID=-1001,OWN_IG_PRICE_COINS=500,OWN_IG_MAX_COMMENTS=200;
+/* Modo GRATIS sin proxy: la cola del panel la procesa el navegador de
+   Muse, donde la cuenta ya inició sesión una vez y la sesión persiste.
+   El servidor NO guarda contraseña ni sessionid de esas cuentas y NO
+   inicia sesión desde su IP (eso disparaba feedback_required/429).
+   Solo el hash de la llave del procesador vive aquí; la llave la guarda
+   Muse fuera del repositorio. Ritmo humano: máximo 8 comentarios/día
+   por cuenta, espera aleatoria de 12 a 25 min entre comentarios,
+   arranque con retraso aleatorio y pausa nocturna 23:00-07:00 (México). */
+const MUSE_IG_PROCESSOR_HASH='b8821f16816e9845091415936f823f5efe81b3d885fe185144838c03a9e03368';
+const igSleep=ms=>new Promise(r=>setTimeout(r,ms));
+const igRandMs=(min,max)=>Math.round(min+Math.random()*(max-min));
+function igMexicoParts(now=Date.now()){
+ try{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(now));const o={};for(const x of p)o[x.type]=x.value;return{date:o.year+'-'+o.month+'-'+o.day,hour:Number(o.hour)%24,minute:Number(o.minute)};}
+ catch{const d=new Date(now);return{date:d.toISOString().slice(0,10),hour:d.getUTCHours(),minute:d.getUTCMinutes()};}
+}
+function igQuietWaitMs(now=Date.now()){
+ const{hour,minute}=igMexicoParts(now);
+ if(hour>=7&&hour<23)return 0;
+ const mins=hour*60+minute;
+ return ((7*60-mins+1440)%1440)*60000+igRandMs(0,20*60000);
+}
+function ownIgHumanNextAt(a,tasks,baseDelayMs=null){
+ const now=Date.now();
+ let at=now+(baseDelayMs==null?igRandMs(45000,180000):baseDelayMs);
+ if(a.nextAllowedAt)at=Math.max(at,Date.parse(a.nextAllowedAt)||0);
+ const mine=tasks.filter(t=>t.accountId===a.id&&t.status==='done');
+ const last=mine.reduce((m,t)=>Math.max(m,Date.parse(t.completedAt||t.createdAt||0)||0),0);
+ if(last)at=Math.max(at,last+12*60000);
+ const day=igMexicoParts(now).date;
+ if(mine.filter(t=>igMexicoParts(Date.parse(t.completedAt||t.createdAt||now)).date===day).length>=OWN_IG_DAILY_DEFAULT){
+  const{hour}=igMexicoParts(now);at=Math.max(at,now+(((7-hour+24)%24)||24)*3600000);
+ }
+ at+=igQuietWaitMs(at);
+ return new Date(at).toISOString();
+}
+function ownIgReady(a){const muse=a.mode==='muse';const fresh=!!(a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000);return !!(a.active!==false&&a.autoComment!==false&&(muse?(fresh&&a.museStatus==='activa'):(a.sessionEnc&&a.sessionStatus==='verified')));}
+function ownIgServiceBase(a,tasks){
+ const now=Date.now();let start=now+igRandMs(45000,180000);
+ if(a.nextAllowedAt)start=Math.max(start,Date.parse(a.nextAllowedAt)||0);
+ if(a.museBlockedUntil)start=Math.max(start,Date.parse(a.museBlockedUntil)||0);
+ const last=tasks.filter(t=>t.accountId===a.id&&t.status==='done').reduce((m,t)=>Math.max(m,Date.parse(t.completedAt||t.createdAt||0)||0),0);
+ if(last)start=Math.max(start,last+12*60000);
+ return start;
+}
+function ownIgServiceNextAt(a,tasks,seq,baseStart){
+ /* Hasta 200 comentarios sin saturar: cada cuenta ocupa lugares en su
+    propia fila. Máximo 8/día, separación humana dentro del día y pausa
+    nocturna al reclamar. Una sola cuenta con 2 comentarios: el primero
+    arranca en 1-3 min y el segundo queda unos 19 min después; al
+    publicar, la espera real entre comentarios es de 12-25 min. */
+ const now=Date.now(),day=igMexicoParts(now).date;
+ const doneToday=tasks.filter(t=>t.accountId===a.id&&t.status==='done'&&igMexicoParts(Date.parse(t.completedAt||t.createdAt||now)).date===day).length;
+ const queued=tasks.filter(t=>t.accountId===a.id&&['queued','posting'].includes(t.status)).length;
+ const slot=doneToday+queued+seq,dayOffset=Math.floor(slot/OWN_IG_DAILY_DEFAULT),within=slot%OWN_IG_DAILY_DEFAULT;
+ let at=(baseStart||ownIgServiceBase(a,tasks))+dayOffset*24*3600000+within*19*60000;
+ at+=igQuietWaitMs(at);
+ return new Date(at).toISOString();
+}
+function ownIgMarkCommented(a,atIso){
+ a.tasksDone=Number(a.tasksDone||0)+1;a.lastCommentAt=atIso;a.lastTaskAt=atIso;
+ a.nextAllowedAt=new Date(Date.parse(atIso)+igRandMs(12*60000,25*60000)).toISOString();
+}
+async function museProcessorOk(req){
+ const tok=String(req.headers.get('x-krave-processor')||'').trim();
+ if(!tok)return false;
+ const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(tok));
+ const hex=[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');
+ return timingSafe(hex,MUSE_IG_PROCESSOR_HASH);
+}
+let ownIgChain=Promise.resolve();
+function ownIgSerial(fn){const run=ownIgChain.then(fn,fn);ownIgChain=run.catch(()=>{});return run;}
+const b64uDecode=s=>{s=String(s||'').replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
+async function ownIgKey(env){
+ const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(env.KRAVE_ADMIN_TOKEN||'')),{name:'HKDF'},false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('kraveai-own-ig-v1'),info:new TextEncoder().encode('sesion-instagram-propia')},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function ownIgEncrypt(env,plain){
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},await ownIgKey(env),new TextEncoder().encode(String(plain)));
+ return{iv:b64uBytes(iv),data:b64uBytes(data)};
+}
+async function ownIgDecrypt(env,enc){
+ if(!enc?.iv||!enc?.data)return '';
+ try{const out=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64uDecode(enc.iv)},await ownIgKey(env),b64uDecode(enc.data));return new TextDecoder().decode(out);}catch{return '';}
+}
+function igCookiePairs(raw){
+ const out={};
+ for(const part of String(raw||'').split(';')){const i=part.indexOf('=');if(i<1)continue;const k=part.slice(0,i).trim(),v=part.slice(i+1).trim();if(k&&v)out[k]=v;}
+ return out;
+}
+function igCookieString(pairs){
+ const keep=['sessionid','csrftoken','ds_user_id','mid','ig_did','rur','ig_nrcb','datr','shbid','shbts','ps_l','ps_n','wd','dpr'];
+ return keep.filter(k=>pairs[k]).map(k=>k+'='+pairs[k]).join('; ');
+}
+function igParseSessionInput(raw){
+ /* Acepta lo que la persona realmente puede pegar: sessionid suelto,
+    "sessionid=...", header Cookie completo, JSON de Cookie-Editor
+    (arreglo u objeto) y cookies.txt (Netscape). */
+ let text=String(raw||'').trim().replace(/^cookie:\s*/i,'').replace(/^["']|["']$/g,'');
+ if(!text)return null;
+ let pairs={};
+ if(text.startsWith('[')||text.startsWith('{')){
+  try{const j=JSON.parse(text);
+   if(Array.isArray(j)||Array.isArray(j?.cookies)){for(const c of (Array.isArray(j)?j:j.cookies)){if(c&&c.name&&c.value)pairs[String(c.name).trim()]=String(c.value).trim();}}
+   else if(j&&typeof j==='object'){for(const[k,v]of Object.entries(j)){if(typeof v==='string')pairs[k.trim()]=v.trim();}}
+  }catch{}
+ }
+ if(!pairs.sessionid&&text.includes('\t')){
+  for(const line of text.split(/\r?\n/)){const f=line.replace(/^#HttpOnly_/,'').split('\t');if(f.length>=7&&/instagram/i.test(f[0]))pairs[f[5].trim()]=f[6].trim();}
+ }
+ if(!pairs.sessionid)pairs={...pairs,...igCookiePairs(text.replace(/\n/g,';'))};
+ if(!pairs.sessionid){const m=text.match(/sessionid["']?\s*[:=]\s*["']?([^"'\s;,}]+)/i);if(m)pairs.sessionid=m[1];}
+ if(pairs.sessionid){try{pairs.sessionid=decodeURIComponent(pairs.sessionid);}catch{}}
+ if(!pairs.sessionid&&!/[\s;=]/.test(text)&&text.length>=10)pairs={sessionid:text};
+ if(!pairs.sessionid||pairs.sessionid.length<10)return null;
+ if(!pairs.ds_user_id){const m=String(pairs.sessionid).match(/^(\d+)(?::|%3A)/i);if(m)pairs.ds_user_id=m[1];}
+ return igCookieString(pairs);
+}
+function igSetCookies(r){
+ let list=[];
+ try{list=r.headers.getSetCookie?r.headers.getSetCookie():[];}catch{}
+ if(!list.length){const one=r.headers.get('set-cookie');if(one)list=[one];}
+ const pairs={};
+ for(const c of list){const first=String(c).split(';')[0];const i=first.indexOf('=');if(i>0){const k=first.slice(0,i).trim(),v=first.slice(i+1).trim();if(k&&v&&v!=='deleted')pairs[k]=v;}}
+ return pairs;
+}
+async function igFetch(cookie,url,opts={},ms=12000){
+ const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
+ const csrf=igCookiePairs(cookie).csrftoken||'';
+ try{
+  return await fetch(url,{...opts,signal:ctl.signal,redirect:'manual',headers:{
+   'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+   'Accept':'*/*','Accept-Language':'es-MX,es;q=0.9,en;q=0.5',
+   'Origin':'https://www.instagram.com','x-ig-app-id':'936619743392459','x-requested-with':'XMLHttpRequest','x-instagram-ajax':'1','x-asbd-id':'129477','x-ig-www-claim':'0','sec-fetch-site':'same-origin','sec-fetch-mode':'cors','sec-fetch-dest':'empty',
+   ...(csrf?{'x-csrftoken':csrf}:{}),...(cookie?{Cookie:cookie}:{}),...(opts.headers||{})}});
+ }finally{clearTimeout(t);}
+}
+async function igEnrichSession(cookie){
+ /* Con solo el sessionid falta el csrftoken real para comentar: se
+    completa visitando Instagram CON esa sesión ya iniciada (no es un
+    login nuevo ni reintenta contraseña). */
+ const pairs=igCookiePairs(cookie);
+ try{
+  const r=await igFetch(cookie,'https://www.instagram.com/',{headers:{Accept:'text/html,application/xhtml+xml'}});
+  const html=(await r.text().catch(()=>'')).slice(0,600000);
+  Object.assign(pairs,igSetCookies(r));
+  const csrf=(html.match(/"csrf_token"\s*:\s*"([^"]+)"/)||[])[1];
+  if(csrf)pairs.csrftoken=csrf;
+ }catch{}
+ if(!pairs.ds_user_id&&pairs.sessionid){const m=String(pairs.sessionid).match(/^(\d+)(?::|%3A)/i);if(m)pairs.ds_user_id=m[1];}
+ if(!pairs.csrftoken)pairs.csrftoken=b64uBytes(crypto.getRandomValues(new Uint8Array(24))).replace(/[^A-Za-z0-9]/g,'').slice(0,32);
+ if(!pairs.ig_did)pairs.ig_did=crypto.randomUUID();
+ pairs.ig_nrcb='1';
+ return igCookieString(pairs);
+}
+async function igVerifySession(cookie){
+ /* Estado activa verificada: Instagram confirma quién es la sesión.
+    Si current_user frena por actividad (429), se confirma por la
+    pantalla de editar cuenta de la misma sesión, sin re-login. */
+ const tries=[
+  'https://www.instagram.com/api/v1/accounts/current_user/?edit=true',
+  'https://www.instagram.com/api/v1/accounts/edit/web_form_data/'
+ ];
+ let lastStatus=0,lastMsg='';
+ const pairs=igCookiePairs(cookie);
+ for(const url of tries){
+  try{
+   const r=await igFetch(cookie,url);lastStatus=r.status;
+   Object.assign(pairs,igSetCookies(r));
+   const d=await r.json().catch(()=>null);
+   const user=d?.user||d?.data?.user||d?.form_data||null;
+   const username=String(user?.username||'').toLowerCase();
+   if(r.ok&&username)return{ok:true,username,igUserId:String(user.pk||user.id||igCookiePairs(cookie).ds_user_id||''),cookie:igCookieString(pairs)};
+   lastMsg=String(d?.message||d?.error||'');
+   if(r.status===401||/login_required|checkpoint/i.test(lastMsg))return{ok:false,expired:true,error:'La sesión venció o Instagram pide verificación. Conecta una sesión nueva de tu navegador (sin reintentar la contraseña).'};
+  }catch{}
+ }
+ if(lastStatus===429||/feedback_required/i.test(lastMsg))return{ok:false,error:'Instagram frenó la verificación por actividad (429). La sesión quedó guardada; espera unas horas y toca Verificar sesión. No reintentes la contraseña.'};
+ return{ok:false,error:'Instagram no confirmó la sesión (HTTP '+(lastStatus||'sin respuesta')+'). Revisa que pegaste el sessionid completo de la cuenta correcta.'};
+}
+async function igLogin(username,password){
+ /* Inicia sesión UNA vez; la contraseña jamás se guarda. Instagram frena
+    logins desde servidor: se intenta como navegador real (csrf de la
+    página, ig_did fijo, cabeceras completas) por dos rutas; si pide
+    código 2FA se devuelve pendiente para completarlo en la app; si pide
+    checkpoint se devuelve el enlace para confirmar en el teléfono. */
+ const home=await igFetch('','https://www.instagram.com/accounts/login/',{headers:{Accept:'text/html,application/xhtml+xml'}});
+ const html=(await home.text().catch(()=>'')).slice(0,600000);
+ const jar=igSetCookies(home);
+ const csrfHtml=(html.match(/"csrf_token"\s*:\s*"([^"]+)"/)||[])[1];
+ if(csrfHtml)jar.csrftoken=csrfHtml;
+ if(!jar.csrftoken)jar.csrftoken=b64uBytes(crypto.getRandomValues(new Uint8Array(24))).replace(/[^A-Za-z0-9]/g,'').slice(0,32);
+ if(!jar.ig_did)jar.ig_did=crypto.randomUUID();
+ if(!jar.mid)jar.mid=b64uBytes(crypto.getRandomValues(new Uint8Array(18))).replace(/[^A-Za-z0-9]/g,'').slice(0,26);
+ jar.ig_nrcb='1';
+ const preCookie=igCookieString(jar);
+ const enc='#PWD_INSTAGRAM_BROWSER:0:'+Math.floor(Date.now()/1000)+':'+password;
+ /* UN solo intento: reintentar por otra ruta tras un freno de
+    Instagram solo alarga el bloqueo (feedback_required / 429). */
+ const routes=[
+  {url:'https://www.instagram.com/api/v1/web/accounts/login/ajax/',form:new URLSearchParams({username,enc_password:enc,queryParams:'{}',optIntoOneTap:'false',trustedDeviceRecords:'{}'})}
+ ];
+ let lastMsg='',lastStatus=0;
+ for(const route of routes){
+  await igSleep(igRandMs(1500,3500));
+  const r=await igFetch(preCookie,route.url,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Referer':'https://www.instagram.com/accounts/login/'},body:route.form.toString()});
+  const d=await r.json().catch(()=>null);
+  const got={...jar,...igSetCookies(r)};
+  lastStatus=r.status;lastMsg=String(d?.message||'');
+  if(d?.two_factor_required&&d?.two_factor_info?.two_factor_identifier){
+   return{twoFactor:{username,identifier:String(d.two_factor_info.two_factor_identifier),cookie:igCookieString(got),methods:(d.two_factor_info.totp_two_factor_on?'app de códigos ':'')+(d.two_factor_info.sms_two_factor_on?'SMS':'')}};
+  }
+  if(d?.checkpoint_url||/checkpoint|challenge/i.test(lastMsg)){
+   const cp=d?.checkpoint_url?('https://www.instagram.com'+String(d.checkpoint_url)):'https://www.instagram.com/accounts/login/';
+   throw Object.assign(new Error('Instagram pidió confirmar que fuiste tú para @'+username+'. Toca el botón para abrir Instagram, confirma el inicio de sesión y vuelve a tocar Iniciar sesión aquí.'),{status:422,checkpointUrl:cp});
+  }
+  if((d?.authenticated||d?.userId)&&got.sessionid){if(!got.csrftoken)got.csrftoken=jar.csrftoken;return{cookie:igCookieString(got)};}
+  if(r.status===429||/feedback_required|rate|too many|action blocked/i.test(lastMsg)){
+   throw Object.assign(new Error('Instagram frenó el inicio con contraseña (feedback_required, HTTP 429). NO reintentes la contraseña: usa abajo la alternativa que sí funciona, conectar la sesión ya iniciada de tu navegador.'),{status:429,needSession:true,retryAfterMinutes:180});
+  }
+  if(/password|contrase|incorrect/i.test(lastMsg))break;
+ }
+ throw Object.assign(new Error(lastMsg?('Instagram no dejó iniciar sesión: '+lastMsg.slice(0,160)+(lastStatus?' (HTTP '+lastStatus+')':'')):'Instagram bloqueó el inicio desde el servidor. Confirma en la app de Instagram que fuiste tú y reintenta; si sigue, conecta pegando las cookies/sessionid de tu navegador.'),{status:422});
+}
+async function igLoginTwoFactor(username,identifier,code,cookie){
+ const form=new URLSearchParams({username,verificationCode:String(code||'').replace(/\D/g,''),identifier,queryParams:'{}',trustThisDevice:'1'});
+ const r=await igFetch(cookie,'https://www.instagram.com/api/v1/web/accounts/login/ajax/two_factor/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Referer':'https://www.instagram.com/accounts/login/two_factor/'},body:form.toString()});
+ const d=await r.json().catch(()=>null);
+ const got={...igCookiePairs(cookie),...igSetCookies(r)};
+ if((d?.authenticated||d?.userId)&&got.sessionid)return igCookieString(got);
+ throw Object.assign(new Error(d?.message?('Código no aceptado: '+String(d.message).slice(0,140)):'Código incorrecto o vencido. Pide uno nuevo en Instagram y reintenta.'),{status:422});
+}
+function igShortcode(link){
+ try{const u=new URL(String(link||''));const m=u.pathname.match(/\/(?:p|reel|tv)\/([A-Za-z0-9_-]+)/);return m?m[1]:'';}catch{return '';}
+}
+function igCanonicalLink(link){
+ /* Enlace EXACTO: se guarda solo el código de la publicación, sin
+    parámetros de rastreo ni ruta de usuario que pueda redirigir. */
+ try{const u=new URL(String(link||''));const m=u.pathname.match(/\/(p|reel|tv)\/([A-Za-z0-9_-]+)/);if(!m)return '';return 'https://www.instagram.com/'+(m[1]==='reel'?'reel':'p')+'/'+m[2]+'/';}catch{return '';}
+}
+function igLinkFromRedirect(value,base){
+ try{
+  const u=new URL(String(value||''),base);
+  const direct=igCanonicalLink(u.toString());if(direct)return direct;
+  for(const key of ['next','url','u','redirect','redirect_uri']){
+   const nested=u.searchParams.get(key);if(!nested)continue;
+   const found=igCanonicalLink(new URL(nested,u).toString());if(found)return found;
+  }
+ }catch{}
+ return '';
+}
+function igLinkFromHtml(html){
+ const text=String(html||'');
+ const metaPatterns=[
+  /<meta[^>]+(?:property|name)=["']og:url["'][^>]+content=["']([^"']+)["']/i,
+  /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:url["']/i,
+  /<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i,
+  /<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i
+ ];
+ for(const re of metaPatterns){const m=text.match(re);const found=m&&igLinkFromRedirect(decodeHtmlText(m[1]),'https://www.instagram.com/');if(found)return found;}
+ /* Solo campos estructurados de la publicación principal; no se toma
+    cualquier /p/ relacionado que aparezca en la página. */
+ const shortcode=igField(text,'shortcode');
+ if(shortcode&&/^[A-Za-z0-9_-]+$/.test(shortcode)){
+  const product=igField(text,'product_type');
+  return 'https://www.instagram.com/'+(/clips|reel/i.test(product)?'reel':'p')+'/'+shortcode+'/';
+ }
+ return '';
+}
+async function resolveIgExactLink(link){
+ const raw=String(link||'').trim();if(!raw)return '';
+ let start;try{start=new URL(/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{return '';}
+ if(!/(^|\.)instagram\.com$/i.test(start.hostname))return '';
+ const direct=igCanonicalLink(start.toString());if(direct)return direct;
+ if(!/^\/share(?:\/|$)/i.test(start.pathname))return '';
+ /* Instagram comparte enlaces /share/… que redirigen a la foto/reel.
+    Se resuelven en servidor y SOLO se guarda el /p/ o /reel/ exacto. */
+ start.protocol='https:';start.hostname='www.instagram.com';
+ const variants=[start.toString()];
+ if(!start.pathname.endsWith('/')){const slash=new URL(start);slash.pathname+='/';variants.push(slash.toString());}
+ const headersList=[
+  {'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'text/html,application/xhtml+xml','accept-language':'es-MX,es;q=0.9,en;q=0.5'},
+  {'user-agent':'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36','accept':'text/html,application/xhtml+xml','accept-language':'es-MX,es;q=0.9,en;q=0.5'}
+ ];
+ for(const variant of variants){
+  for(const headers of headersList){
+   let current=variant;
+   for(let hop=0;hop<7;hop++){
+    const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),7000);
+    let r;try{r=await fetch(current,{signal:ctl.signal,redirect:'manual',headers});}catch{clearTimeout(timer);break;}
+    clearTimeout(timer);
+    const fromFinal=igLinkFromRedirect(r.url||'',current);if(fromFinal)return fromFinal;
+    const location=r.headers.get('location')||'';
+    if(location){
+     const found=igLinkFromRedirect(location,current);if(found)return found;
+     let next;try{next=new URL(location,current);}catch{break;}
+     if(!/(^|\.)instagram\.com$/i.test(next.hostname))break;
+     current=next.toString();continue;
+    }
+    if(r.status>=200&&r.status<300){
+     const html=(await r.text().catch(()=>'')).slice(0,1200000);
+     const found=igLinkFromHtml(html);if(found)return found;
+    }
+    break;
+   }
+  }
+ }
+ return '';
+}
+function igMediaIdFromShortcode(code){
+ const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';let id=0n;
+ for(const ch of String(code||'')){const i=alphabet.indexOf(ch);if(i<0)return '';id=id*64n+BigInt(i);}
+ return id>0n?id.toString():'';
+}
+async function igResolveMediaId(cookie,link){
+ /* Exacto por código: el media id se deriva del shortcode del enlace
+    puesto; nunca se toma el primer id que aparezca en la página
+    (podría ser de otra publicación relacionada). */
+ const code=igShortcode(link);if(!code)return '';
+ return igMediaIdFromShortcode(code);
+}
+async function igPostComment(cookie,link,comment){
+ const mediaId=await igResolveMediaId(cookie,link);
+ if(!mediaId)throw Object.assign(new Error('No se encontró la publicación de ese enlace'),{status:422});
+ const form=new URLSearchParams({comment_text:comment,replied_to_comment_id:''});
+ await igSleep(igRandMs(2500,6000)); /* pausa humana antes de publicar */
+ const r=await igFetch(cookie,'https://www.instagram.com/api/v1/web/comments/'+encodeURIComponent(mediaId)+'/add/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Referer':String(link)},body:form.toString()});
+ const d=await r.json().catch(()=>null);
+ if(r.ok&&(d?.status==='ok'||d?.comment))return{commentId:String(d.comment?.pk||d.comment?.id||''),mediaId,cookie:igCookieString({...igCookiePairs(cookie),...igSetCookies(r)})};
+ const msg=String(d?.message||d?.feedback_message||d?.error||'');
+ if(r.status===401||r.status===403||/login_required|checkpoint/i.test(msg))throw Object.assign(new Error('La sesión venció o Instagram pide verificación. Reconecta la cuenta.'),{status:401,expired:true});
+ if(/feedback_required|spam|rate|too many|action blocked/i.test(msg))throw Object.assign(new Error('Instagram frenó el comentario por actividad (límite temporal). La cuenta queda en pausa de comentarios unas horas.'),{status:429,blocked:true});
+ throw Object.assign(new Error(msg?('Instagram rechazó el comentario: '+msg.slice(0,180)):'Instagram rechazó el comentario (HTTP '+r.status+')'),{status:502});
+}
+async function loadOwnIg(env){
+ const load=async k=>(await env.KRAVE_SMM.get(k,'json').catch(()=>[]))||[];
+ return{accounts:await load('own-ig-accounts'),tasks:await load('own-ig-tasks')};
+}
+async function saveOwnIg(env,accounts,tasks){
+ await env.KRAVE_SMM.put('own-ig-accounts',JSON.stringify(accounts.slice(0,50)));
+ await env.KRAVE_SMM.put('own-ig-tasks',JSON.stringify(tasks.slice(0,1000)));
+}
+async function syncOwnServiceOrders(env,orders){
+ const own=(orders||[]).filter(o=>o&&o.ownService);if(!own.length||!env.KRAVE_SMM)return orders;
+ const{tasks}=await loadOwnIg(env);
+ for(const o of own){
+  const mine=tasks.filter(t=>t.orderId===o.id),done=mine.filter(t=>t.status==='done').length,failed=mine.filter(t=>t.status==='failed').length,active=mine.filter(t=>['queued','posting'].includes(t.status)).length;
+  o.delivered=done;o.remains=Math.max(0,Number(o.quantity||0)-done);
+  o.ownTasks={done,failed,queued:active,nextAttemptAt:mine.filter(t=>t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null};
+  if(done>=Number(o.quantity||0)){o.status='Completed';o.providerStatus='Completed';}
+  else if(failed&&!active){o.status=done?'Partial':'send_failed';o.providerStatus=done?'Partial':'No se envió';}
+  else if(done){o.status='In progress';o.providerStatus='In progress';}
+  else{o.status='queued';o.providerStatus='En cola · cuentas propias';}
+  if(failed&&o.coinsCharged&&o.username&&o.username!=='Admin'){
+   const due=coinCents(failed*OWN_IG_PRICE_COINS),already=coinCents(o.coinsRefunded||0);
+   if(due>already){try{await refundOrderCoins(env,o,due-already,'Reembolso automático: comentario de cuenta propia no publicado','own-failed:'+o.id+':'+due);}catch{}}
+  }
+  await saveOrder(env,o).catch(()=>{});
+ }
+ return orders;
+}
+function publicOwnIg(accounts,tasks){
+ return{ok:true,
+  accounts:accounts.map(a=>{const muse=a.mode==='muse';const fresh=!!(a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000);const ready=!!(a.active!==false&&a.autoComment!==false&&(muse?(fresh&&a.museStatus==='activa'):(a.sessionEnc&&a.sessionStatus==='verified')));return{id:a.id,username:a.username,label:a.label||'',mode:muse?'muse':'session',active:a.active!==false,autoComment:a.autoComment!==false,hasSession:!!a.sessionEnc,sessionStatus:muse?(a.museStatus||'esperando_navegador'):(a.sessionEnc?(a.sessionStatus||'verified'):'sin_sesion'),ready,statusText:(a.active===false?'Pausada':a.autoComment===false?'Automático apagado':muse?(a.museStatus==='vencida'?'Sesión vencida en navegador Muse':(fresh&&a.museStatus==='activa')?'Activa en navegador Muse · esperando orden':a.museStatus==='esperando_login'?'Esperando inicio de sesión en Instagram':'Esperando navegador Muse'):( !a.sessionEnc?'Sin sesión conectada en el panel':a.sessionStatus==='vencida'?'Sesión vencida':a.sessionStatus!=='verified'?'Sin verificar':'Activa · esperando orden')),verifiedAt:a.verifiedAt||null,museLastSeenAt:a.museLastSeenAt||null,loginRequestedAt:a.loginRequestedAt||null,nextAllowedAt:a.nextAllowedAt||null,lastError:a.lastError||null,tasksDone:Number(a.tasksDone||0),dailyLimit:Math.min(OWN_IG_DAILY_DEFAULT,Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT)),cooldownMinutes:OWN_IG_COOLDOWN_MIN_DEFAULT,lastCommentAt:a.lastCommentAt||null,createdAt:a.createdAt||null};}),
+  tasks:tasks.slice(0,50).map(t=>({id:t.id,accountId:t.accountId,username:t.username,link:igCanonicalLink(t.link)||t.link,shortcode:t.shortcode||igShortcode(t.link),comment:t.comment,status:t.status,processor:t.processor||'session',claimedAt:t.claimedAt||null,source:t.source||'manual',orderId:t.orderId||null,client:t.client||null,error:t.error||null,commentId:t.commentId||null,createdAt:t.createdAt,completedAt:t.completedAt||null,nextAttemptAt:t.nextAttemptAt||null})),
+  queue:{waiting:tasks.filter(t=>t.status==='queued').length,museWaiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length,nextAttemptAt:tasks.filter(t=>t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null,readyAccounts:accounts.filter(a=>a.active!==false&&a.autoComment!==false&&((a.mode==='muse'&&a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000&&a.museStatus==='activa')||(a.mode!=='muse'&&a.sessionEnc&&a.sessionStatus==='verified'))).length},limits:{perAccountPerDay:OWN_IG_DAILY_DEFAULT,cooldownMinutes:'12-25 aleatorio',quietHours:'23:00-07:00 America/Mexico_City',mode:'gratis_navegador_muse_sin_proxy_ritmo_humano'}};
+}
+function ownIgLimits(a){return{daily:Math.min(OWN_IG_DAILY_DEFAULT,Math.max(1,Number(a.dailyLimit||OWN_IG_DAILY_DEFAULT))),cooldownMs:12*60000};}
+function ownIgWaitMs(a,tasks,now=Date.now()){
+ const mine=tasks.filter(t=>t.accountId===a.id&&t.status==='done');
+ const day=igMexicoParts(now).date;
+ if(mine.filter(t=>igMexicoParts(Date.parse(t.completedAt||t.createdAt||now)).date===day).length>=ownIgLimits(a).daily){
+  const{hour}=igMexicoParts(now);return (((7-hour+24)%24)||24)*3600000;
+ }
+ let wait=igQuietWaitMs(now);
+ if(a.nextAllowedAt)wait=Math.max(wait,(Date.parse(a.nextAllowedAt)||0)-now);
+ if(a.museBlockedUntil)wait=Math.max(wait,(Date.parse(a.museBlockedUntil)||0)-now);
+ const last=mine.reduce((m,t)=>Math.max(m,Date.parse(t.completedAt||t.createdAt||0)||0),0);
+ if(last)wait=Math.max(wait,last+12*60000-now);
+ return Math.max(0,wait);
+}
+async function ownIgPostWithAccount(env,accounts,tasks,a,task,{force=false}={}){
+ /* Verifica sesión activa ANTES de comentar; sin verificación no comenta. */
+ const stored=await ownIgDecrypt(env,a.sessionEnc);
+ if(!stored){a.sessionStatus='vencida';a.lastError='Sesión no legible: vuelve a iniciar sesión con la cuenta.';task.status='failed';task.error=a.lastError;await saveOwnIg(env,accounts,tasks);return task;}
+ const storedPairs=igCookiePairs(stored);
+ const staleVerify=!a.verifiedAt||Date.now()-Date.parse(a.verifiedAt)>2*3600000;
+ let cookie=stored;
+ if(!storedPairs.csrftoken||!storedPairs.ds_user_id||!storedPairs.mid||!a.verifiedAt||Date.now()-Date.parse(a.verifiedAt)>12*3600000){
+  cookie=await igEnrichSession(stored);
+  if(cookie!==stored)a.sessionEnc=await ownIgEncrypt(env,cookie);
+ }
+ const verified=(staleVerify||a.sessionStatus!=='verified')?await igVerifySession(cookie):{ok:true,username:a.username,igUserId:a.igUserId||'',cookie};
+ if(verified.ok&&verified.cookie&&verified.cookie!==cookie){cookie=verified.cookie;a.sessionEnc=await ownIgEncrypt(env,cookie);}
+ if(!verified.ok){
+  a.sessionStatus=verified.expired?'vencida':'sin_verificar';a.lastError=verified.error;
+  task.status=verified.expired?'failed':'queued';task.error=verified.error;
+  if(task.status==='queued')task.nextAttemptAt=new Date(Date.now()+igRandMs(3*3600000,6*3600000)).toISOString();
+  await saveOwnIg(env,accounts,tasks);return task;
+ }
+ a.username=verified.username;a.igUserId=verified.igUserId||a.igUserId||'';a.sessionStatus='verified';a.verifiedAt=new Date().toISOString();a.lastError=null;
+ task.username=a.username;
+ const exactLink=igCanonicalLink(task.link);
+ if(!exactLink||(task.shortcode&&task.shortcode!==igShortcode(exactLink))){task.status='failed';task.error='El enlace no coincide exactamente con la publicación pedida; no se comentó.';await saveOwnIg(env,accounts,tasks);return task;}
+ task.link=exactLink;task.shortcode=igShortcode(exactLink);task.status='posting';await saveOwnIg(env,accounts,tasks);
+ try{
+  const posted=await igPostComment(cookie,task.link,task.comment);
+  task.status='done';task.commentId=posted.commentId||null;task.completedAt=new Date().toISOString();task.error=null;task.nextAttemptAt=null;
+  if(posted.cookie&&posted.cookie!==cookie)a.sessionEnc=await ownIgEncrypt(env,posted.cookie);
+  ownIgMarkCommented(a,task.completedAt);
+ }catch(e){
+  task.error=e.message||'No se pudo comentar';
+  if(e.expired){a.sessionStatus='vencida';a.lastError=task.error;task.status='failed';}
+  else if(e.blocked){a.lastError=task.error;task.status='queued';task.nextAttemptAt=new Date(Date.now()+igRandMs(6*3600000,12*3600000)).toISOString();a.nextAllowedAt=task.nextAttemptAt;}
+  else task.status='failed';
+ }
+ await saveOwnIg(env,accounts,tasks);return task;
+}
+async function processOwnIgQueue(env,{forceTaskId=null}={}){
+ if(!env.KRAVE_SMM)return null;
+ return ownIgSerial(async()=>{
+  const{accounts,tasks}=await loadOwnIg(env);
+  const now=Date.now();
+  const due=tasks.filter(t=>t.status==='queued'&&t.processor!=='muse'&&(forceTaskId?t.id===forceTaskId:(!t.nextAttemptAt||Date.parse(t.nextAttemptAt)<=now))).sort((x,y)=>String(x.createdAt).localeCompare(String(y.createdAt)));
+  let processed=0;
+  for(const task of due.slice(0,1)){ /* ritmo humano: uno por corrida */
+   const a=accounts.find(x=>x.id===task.accountId);
+   if(!a||a.active===false||a.mode==='muse'||!a.sessionEnc){task.status='failed';task.error='Cuenta pausada o sin sesión conectada';continue;}
+   const wait=forceTaskId?0:ownIgWaitMs(a,tasks);
+   if(wait>0){task.nextAttemptAt=new Date(now+wait).toISOString();continue;}
+   await ownIgPostWithAccount(env,accounts,tasks,a,task,{force:!!forceTaskId});processed++;
+  }
+  await saveOwnIg(env,accounts,tasks);
+  const ownOrders=[...new Set(due.filter(t=>t.source==='own_service'&&t.orderId).map(t=>t.orderId))];
+  if(ownOrders.length){const os=[];for(const id of ownOrders){const o=await getOrder(env,id);if(o)os.push(o);}await syncOwnServiceOrders(env,os).catch(()=>null);}
+  return{accounts,tasks,processed};
+ });
+}
+async function ownIgAutoCommentForOrder(env,order){
+ /* Pedido Instagram foto/reel -> cuenta propia verificada comenta sola.
+    Nunca tumba el pedido: cualquier fallo queda registrado en la tarea. */
+ try{
+  if(!env.KRAVE_SMM||!order||order.network!=='instagram'||!igShortcode(order.link))return null;
+  return await ownIgSerial(async()=>{
+   const{accounts,tasks}=await loadOwnIg(env);
+   if(tasks.some(t=>t.orderId===order.id&&['done','posting','queued','failed'].includes(t.status)))return null;
+   const candidates=accounts.filter(a=>a.active!==false&&a.autoComment!==false&&(a.mode==='muse'||a.sessionEnc))
+    .sort((x,y)=>((y.mode==='muse')-(x.mode==='muse'))||(Number(x.tasksDone||0)-Number(y.tasksDone||0))||String(x.lastCommentAt||'').localeCompare(String(y.lastCommentAt||'')));
+   if(!candidates.length)return null;
+   const analyzed=await analyzeIgLink(env,order.link).catch(()=>null);
+   if(!analyzed?.read)return null;
+   const seed=[...String(order.id||'')].reduce((n,c)=>n+c.charCodeAt(0),7);
+   for(const a of candidates){
+    if(analyzed?.username&&analyzed.username.toLowerCase()===a.username)continue; /* no comentar su propia foto */
+    let comment='';
+    for(let s=seed;s<seed+6&&!comment;s++){
+     const c=naturalComments(analyzed.name||'',analyzed.context||'',1,analyzed.details||[],s,analyzed.username||'',analyzed.gender||'')[0]||'';
+     if(!tasks.some(t=>t.accountId===a.id&&igShortcode(t.link)===igShortcode(order.link)&&commentCoreKey(t.comment)===commentCoreKey(c)))comment=c;
+    }
+    if(!comment)continue;
+    const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:igCanonicalLink(order.link),shortcode:igShortcode(order.link),comment,status:'queued',processor:a.mode==='muse'?'muse':'session',source:'pedido',orderId:order.id,client:order.username||null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:ownIgHumanNextAt(a,tasks),error:null};
+    tasks.unshift(task);
+    await saveOwnIg(env,accounts,tasks);return task;
+   }
+   await saveOwnIg(env,accounts,tasks);return null;
+  });
+ }catch{return null;}
+}
+async function ownIgKeepAlive(env){
+ /* Sesión persistente sin re-login: una cuenta por corrida, solo de
+    día, verificación cada 12-20 h; si Instagram frena (429) se espera
+    12 h sin marcar la sesión como vencida. Las cuentas en modo
+    navegador Muse no se tocan desde el servidor. */
+ if(!env.KRAVE_SMM||igQuietWaitMs()>0)return null;
+ return ownIgSerial(async()=>{
+  const{accounts,tasks}=await loadOwnIg(env);
+  const stale=accounts.filter(a=>a.active!==false&&a.mode!=='muse'&&a.sessionEnc&&(!a.verifiedAt||Date.now()-Date.parse(a.verifiedAt)>12*3600000)&&(!a.keepAliveRetryAt||Date.parse(a.keepAliveRetryAt)<=Date.now()))
+   .sort((x,y)=>String(x.verifiedAt||'').localeCompare(String(y.verifiedAt||'')))[0];
+  if(!stale)return null;
+  const stored=await ownIgDecrypt(env,stale.sessionEnc);
+  if(!stored){stale.sessionStatus='vencida';stale.lastError='Sesión no legible: vuelve a conectar la cuenta.';await saveOwnIg(env,accounts,tasks);return stale;}
+  const cookie=await igEnrichSession(stored);
+  if(cookie!==stored)stale.sessionEnc=await ownIgEncrypt(env,cookie);
+  const verified=await igVerifySession(cookie);
+  if(verified.ok){
+   if(verified.cookie&&verified.cookie!==cookie)stale.sessionEnc=await ownIgEncrypt(env,verified.cookie);
+   stale.sessionStatus='verified';stale.verifiedAt=new Date().toISOString();stale.lastError=null;
+   stale.keepAliveRetryAt=new Date(Date.now()+igRandMs(12*3600000,20*3600000)).toISOString();
+   stale.username=verified.username;stale.igUserId=verified.igUserId||stale.igUserId||'';
+  }else if(verified.expired){
+   stale.sessionStatus='vencida';stale.lastError=verified.error;
+  }else{
+   stale.keepAliveRetryAt=new Date(Date.now()+12*3600000).toISOString();
+   stale.lastError=verified.error;
+  }
+  await saveOwnIg(env,accounts,tasks);return stale;
+ });
+}
+function scheduleOwnIgAutoComment(env,ctx,order){
+ const job=ownIgAutoCommentForOrder(env,order).catch(()=>null);
+ if(ctx?.waitUntil)ctx.waitUntil(job);return job;
+}
+
+// Almacén principal: Supabase (tabla krave_kv) vía REST con service_role.
+// KV queda solo como respaldo de lectura para migrar datos viejos sin copiarlos
+// a mano: si una llave no está en Supabase pero sí en KV, se copia al leerla.
+// Las escrituras van a Supabase (KV gratis se quedó sin cuota diaria).
+
+/* ===== Kravion AutoBoost — Community Manager 24/7 (MVP realista) =====
+   Detecta publicación nueva por ID único, analiza la foto/video para
+   comentarios, decide DENTRO de las reglas del cliente (topes, pausa
+   nocturna, modo parcial, saldo), ejecuta el combo por partes, mide
+   solo métricas públicas verificables y reporta/recomienda con datos
+   reales. Nada corre antes del clic de activar. Sin métricas que
+   Instagram no expone: sin alcance, sin ROI, sin benchmark. */
+const AB_SIZES=[5000,10000,25000,50000];
+const AB_SIZE_NAMES={5000:'Pequeño',10000:'Mediano',25000:'Grande',50000:'Artista'};
+const AB_MODES=['natural','rapido','vip'];
+/* Esperas por parte según modo (minutos, rango aleatorio). */
+const AB_DELAYS={natural:{views:[3,10],likes:[1,5],comments:[2,8],saves:[3,10],shares:[5,15]},
+ rapido:{views:[1,3],likes:[0.5,2],comments:[1,3],saves:[1,3],shares:[2,5]},
+ vip:{views:[0,0.5],likes:[0,0.5],comments:[1,2],saves:[1,2],shares:[2,4]}};
+const abRandMin=([a,b])=>a+Math.random()*Math.max(0,b-a);
+const abKey=u=>'autoboost:'+u, abReportsKey=u=>'autoboost-reports:'+u;
+async function abLoad(env,username){return env.KRAVE_SMM?await env.KRAVE_SMM.get(abKey(username),'json').catch(()=>null):null;}
+async function abSave(env,cfg){
+ await env.KRAVE_SMM.put(abKey(cfg.username),JSON.stringify(cfg));
+ const idx=await env.KRAVE_SMM.get('autoboost-index','json').catch(()=>[])||[];
+ if(!idx.includes(cfg.username)){idx.push(cfg.username);await env.KRAVE_SMM.put('autoboost-index',JSON.stringify(idx.slice(0,500)));}
+ return cfg;
+}
+async function abReports(env,username){return env.KRAVE_SMM?await env.KRAVE_SMM.get(abReportsKey(username),'json').catch(()=>[])||[]:[];}
+async function abSaveReports(env,username,reports){await env.KRAVE_SMM.put(abReportsKey(username),JSON.stringify(reports.slice(0,60)));}
+function abMexicoParts(now=Date.now()){
+ const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date(now));
+ const g=t=>p.find(x=>x.type===t)?.value||'';
+ return{day:`${g('year')}-${g('month')}-${g('day')}`,month:`${g('year')}-${g('month')}`,mins:(Number(g('hour'))%24)*60+Number(g('minute'))};
+}
+function abInNight(cfg,now=Date.now()){
+ if(!cfg.nightOn)return false;
+ const toMin=s=>{const m=String(s||'').match(/^(\d{1,2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null;};
+ const a=toMin(cfg.nightStart),b=toMin(cfg.nightEnd);if(a==null||b==null||a===b)return false;
+ const cur=abMexicoParts(now).mins;
+ return a<b?(cur>=a&&cur<b):(cur>=a||cur<b);
+}
+/* Últimas publicaciones públicas de un perfil: API web pública primero,
+   HTML después. Devuelve null si Instagram no deja leer (honesto). */
+async function igLatestPosts(username){
+ const raw=String(username||'').trim().replace(/^@/,'').toLowerCase();
+ const u=(typeof IG_ALIAS!=='undefined'&&IG_ALIAS[raw])||raw;
+ if(!/^[a-z0-9._]{1,30}$/.test(u))return null;
+ try{
+  const r=await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username='+encodeURIComponent(u),{
+   headers:{'x-ig-app-id':'936619743392459','User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','Accept':'application/json'},
+   cf:{cacheTtl:300,cacheEverything:true}}).catch(()=>null);
+  if(r&&r.ok){
+   const d=await r.json().catch(()=>null);const user=d&&d.data&&d.data.user;
+   if(user){
+    const edges=user.edge_owner_to_timeline_media?.edges||[];
+    const posts=edges.map(e=>e.node).filter(n=>n&&n.shortcode).map(n=>({
+     id:String(n.id||n.shortcode),shortcode:n.shortcode,
+     kind:n.is_video?'video':(n.__typename==='GraphSidecar'?'carrusel':'foto'),
+     link:'https://www.instagram.com/'+(n.is_video?'reel':'p')+'/'+n.shortcode+'/',
+     takenAt:n.taken_at_timestamp?new Date(n.taken_at_timestamp*1000).toISOString():null,
+     likes:n.edge_liked_by?.count??n.edge_media_preview_like?.count??null,
+     comments:n.edge_media_to_comment?.count??null,
+     views:n.video_view_count??n.video_play_count??null,
+     thumb:n.thumbnail_src||n.display_url||''}));
+    return{username:u,private:!!user.is_private,followers:user.edge_followed_by?.count??null,
+     following:user.edge_follow?.count??null,mediaCount:user.edge_owner_to_timeline_media?.count??null,
+     fullName:user.full_name||'',pic:user.profile_pic_url_hd||user.profile_pic_url||'',posts,source:'instagram-publico'};
+   }
+  }
+ }catch(e){}
+ try{
+  const r=await fetch('https://www.instagram.com/'+encodeURIComponent(u)+'/',{
+   headers:{'User-Agent':'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)','Accept':'text/html','Accept-Language':'en-US,en;q=0.9'},
+   cf:{cacheTtl:300,cacheEverything:true}}).catch(()=>null);
+  if(!r||!r.ok)return null;
+  const html=await r.text().catch(()=>'');
+  const followers=igNum(html,'follower_count');
+  if(followers==null&&!/"shortcode"/.test(html))return null;
+  const posts=[];const seen=new Set();
+  const re=/"shortcode":"([A-Za-z0-9_-]{5,20})"/g;let m;
+  while((m=re.exec(html))&&posts.length<12){
+   const code=m[1];if(seen.has(code))continue;seen.add(code);
+   const around=html.slice(Math.max(0,m.index-600),m.index+1200);
+   const isVideo=/"is_video":true/.test(around);
+   const likesM=around.match(/"edge_liked_by":\{"count":(\d+)\}/)||around.match(/"edge_media_preview_like":\{"count":(\d+)\}/);
+   const comM=around.match(/"edge_media_to_comment":\{"count":(\d+)\}/);
+   const viewsM=around.match(/"video_view_count":(\d+)/);
+   const takenM=around.match(/"taken_at_timestamp":(\d+)/);
+   posts.push({id:code,shortcode:code,kind:isVideo?'video':'foto',
+    link:'https://www.instagram.com/'+(isVideo?'reel':'p')+'/'+code+'/',
+    takenAt:takenM?new Date(Number(takenM[1])*1000).toISOString():null,
+    likes:likesM?Number(likesM[1]):null,comments:comM?Number(comM[1]):null,
+    views:viewsM?Number(viewsM[1]):null,thumb:''});
+  }
+  return{username:u,private:/"is_private":true/.test(html),followers,
+   following:igNum(html,'following_count'),mediaCount:igNum(html,'media_count'),
+   fullName:igStr(html,'full_name'),pic:igStr(html,'profile_pic_url'),posts,source:'instagram-html'};
+ }catch(e){return null;}
+}
+/* Plan del combo en servidor: mismos servicios/rentabilidad que el
+   Servicio Premium Artista manual (badge combo-fast), cantidades
+   proporcionales y precio Pequeño fijo 5,000 / resto -50%. */
+async function abComboPlan(env,size,kind){
+ const prep=await preparedCatalog(env);
+ const isVideo=kind==='video';
+ const badge=size===5000?(isVideo?'combo-fast-small-video':'combo-fast-small-photo'):'combo-fast';
+ const ratios={likes:1,views:20,comments:.01,saves:.15,shares:.10};
+ const fixedCoins=isVideo?{likes:2400,views:2400,comments:100,saves:70,shares:30}:{likes:4800,comments:100,saves:70,shares:30};
+ const fixedQty={likes:5000,views:100000,comments:100,saves:1000,shares:1000};
+ const rows=[];
+ for(const type of['likes','views','comments','saves','shares']){
+  if(type==='views'&&!isVideo)continue;
+  const opts=prep.services.filter(s=>s.network==='instagram'&&s.type===type&&s._effEnabled&&s._effPrice>0);
+  const svc=opts.find(s=>s._stats?.badges?.includes(badge))||opts.find(s=>s._stats?.badges?.includes('combo-fast'))||opts.find(s=>s._stats?.badges?.includes('recommended'));
+  if(!svc)continue;
+  const sale=effectivePrice(svc,prep.prices);
+  if(!sale.enabled||sale.price<svc._minSafePrice)continue;
+  let qty=size===5000?fixedQty[type]:Math.round(size*ratios[type]);
+  if(type==='comments')qty=Math.min(Math.max(qty,100),300);
+  qty=Math.max(svc.min,Math.min(svc.max||qty,qty));
+  if(size===5000&&qty!==fixedQty[type])continue; /* fijo exacto o no entra */
+  const fullMXN=orderAmountMXN(svc,sale.price,qty);
+  const coins=size===5000?fixedCoins[type]:mxnToCoins(Math.round(fullMXN/2*100)/100);
+  rows.push({type,service:svc.id,serviceName:brandText(svc.name),qty,coins,fullCoins:mxnToCoins(fullMXN)});
+ }
+ return{size,kind:isVideo?'video':'foto',rows,total:Math.round(rows.reduce((a,r)=>a+r.coins,0)*100)/100};
+}
+function abCommittedCoins(reports,now=Date.now()){
+ const{day,month}=abMexicoParts(now);let d=0,mo=0;
+ for(const r of reports){
+  const rp=abMexicoParts(Date.parse(r.detectedAt||r.createdAt||now)||now);
+  const coins=(r.parts||[]).filter(p=>['pending','sent'].includes(p.status)).reduce((a,p)=>a+Number(p.coins||0),0);
+  if(rp.day===day)d+=coins;if(rp.month===month)mo+=coins;
+ }
+ return{day:Math.round(d*100)/100,month:Math.round(mo*100)/100};
+}
+function abPublicCfg(cfg,reports,walletCoins){
+ if(!cfg)return null;
+ const committed=abCommittedCoins(reports||[]);
+ const{seenIds,baselineIds,...rest}=cfg;
+ return{...rest,seenCount:(seenIds||[]).length,committed,walletCoins:walletCoins??null,
+  reports:(reports||[]).slice(0,20)};
+}
+async function abNotify(env,cfg,title,body,dedupe){
+ return notifyKrave(env,['admin',cfg.username], 'autoboost',title,body,dedupe||null);
+}
+/* Ejecuta una parte: revalida saldo, descuenta exacto, envía, registra
+   como pedido normal (entra a guardia/rescate). Si falla el envío,
+   reembolso automático. Nunca endeuda. */
+async function abExecutePart(env,cfg,report,part){
+ const link=report.link;
+ let commentsText=null;
+ if(part.type==='comments'){
+  let lines=[];let analysis=null;
+  try{
+   analysis=await analyzeIgLink(env,link);
+   if(analysis.read)lines=naturalComments(analysis.name||'',analysis.context||'',part.qty,analysis.details||[],Date.now()%100000,cfg.igUsername,analysis.gender||'');
+  }catch(e){}
+  part.analysis=analysis?{read:!!analysis.read,visionVerified:!!analysis.visionVerified,gender:analysis.gender||'',context:analysis.context||'',details:analysis.details||[],source:analysis.source||'',reason:analysis.reason||''}:null;
+  if(!analysis?.read){part.status='skipped';part.error='Kravion no pudo verificar la foto/video con visión: comentarios no enviados, sin inventar y sin descontar coins.';await abNotify(env,cfg,'🛡️ Kravion AutoBoost','Detecté tu publicación, pero no pude verificar la foto/video para comentarios. No envié comentarios inventados ni desconté esa parte.','ab-vision:'+report.id);return part;}
+  const uniq=[];const keys=new Set();
+  for(const c of lines){const k=commentCoreKey(c);if(k&&!keys.has(k)){keys.add(k);uniq.push(c);}}
+  commentsText=uniq.slice(0,part.qty).join('\n');
+  part.qty=uniq.slice(0,part.qty).length;
+  if(!part.qty){part.status='failed';part.error='No se pudieron generar comentarios únicos';return part;}
+ }
+ const record={id:orderId(),requestId:'autoboost:'+report.id+':'+part.type,username:cfg.username,
+  accountName:cfg.accountName||cfg.username,service:part.service,serviceName:part.serviceName,
+  network:'instagram',type:part.type,link,quantity:part.qty,
+  ...(commentsText?{customComments:part.qty,commentsText}:{}),
+  amountMXN:coinsToMXN(part.coins),amountCoins:part.coins,combo:true,comboSize:cfg.comboSize,
+  comboDiscount:cfg.comboSize===5000?'precio fijo 5,000 coins':'-50%',autoboost:true,autoboostReport:report.id,
+  coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:part.coins,coinsRefunded:0,
+  paymentStatus:'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+ let debit=null;
+ try{
+  debit=await walletMove(env,cfg.username,-coinCents(part.coins),'order','AutoBoost '+report.id+' · '+part.type,'autoboost:'+report.id+':'+part.type);
+ }catch(e){
+  part.status='skipped';part.error='Saldo insuficiente al ejecutar: no se envió ni se descontó nada.';
+  await abNotify(env,cfg,'🛡️ Kravion AutoBoost','Detecté tu publicación pero no alcanzó el saldo para '+part.type+': no se envió ni se descontó nada. Recarga coins o ajusta tu tope.','ab-saldo:'+report.id+':'+part.type);
+  return part;
+ }
+ if(debit.duplicate){part.status='sent';part.error='Ya estaba enviado (sin doble cobro)';return part;}
+ record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);
+ try{
+  await saveOrder(env,record);
+  const extra={service:String(part.service),link,quantity:String(part.qty)};
+  if(commentsText)extra.comments=commentsText;
+  const sent=await provider(env,'add',extra);
+  if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
+  record.providerOrder=sent.order;record.orderedAt=new Date().toISOString();
+  record.status='Pending';record.providerStatus='Pending';
+  await saveOrder(env,record).catch(()=>{});
+  part.status='sent';part.orderId=record.id;part.sentAt=new Date().toISOString();part.error=null;
+ }catch(e){
+  record.status='send_failed';record.lastError=e.message||'No se pudo enviar';
+  try{await refundOrderCoins(env,record,coinCents(part.coins),'Reembolso automático AutoBoost: no se aceptó el pedido','refund:'+record.id);}catch{record.status='refund_pending';record.paymentStatus='refund_pending';}
+  await saveOrder(env,record).catch(()=>{});
+  part.status='failed';part.orderId=record.id;part.error='No se aceptó el envío; coins reembolsados automáticamente.';
+ }
+ return part;
+}
+function abReportStatus(report){
+ const parts=report.parts||[];
+ if(report.status==='skipped')return'skipped';
+ if(parts.some(p=>p.status==='pending'))return'ejecutando';
+ if(parts.length&&parts.every(p=>p.status==='sent'))return'entregada';
+ if(parts.some(p=>p.status==='sent'))return'parcial';
+ return'fallida';
+}
+/* Recomendación solo con datos reales de reportes entregados:
+   formato con mejor delta visible de likes; si no hay datos, nada. */
+function abRecommendation(reports){
+ const done=(reports||[]).filter(r=>r.after&&r.before&&r.before.likes!=null&&r.after.likes!=null);
+ if(done.length<2)return null;
+ const byKind={};
+ for(const r of done){const k=r.kind||'foto';byKind[k]=byKind[k]||{n:0,delta:0};byKind[k].n++;byKind[k].delta+=r.after.likes-r.before.likes;}
+ const entries=Object.entries(byKind).filter(([,v])=>v.n>=1).sort((a,b)=>(b[1].delta/b[1].n)-(a[1].delta/a[1].n));
+ if(!entries.length)return null;
+ const[k,v]=entries[0];
+ return`Con tus datos reales, tu formato ${k} promedia +${Math.round(v.delta/v.n).toLocaleString('es-MX')} likes visibles por publicación atendida (${v.n} medida${v.n>1?'s':''}). Kravion recomienda priorizar ese formato.`;
+}
+async function abCheckConfig(env,cfg,{force=false}={}){
+ const now=Date.now();
+ let reports=await abReports(env,cfg.username);
+ let changed=false;
+ /* Partes vencidas primero (entrega por partes según modo). */
+ for(const report of reports){
+  for(const part of report.parts||[]){
+   if(part.status==='pending'&&Date.parse(part.executeAt||0)<=now&&cfg.active&&!cfg.paused&&!abInNight(cfg,now)){
+    await abExecutePart(env,cfg,report,part);changed=true;
+   }
+  }
+  const st=abReportStatus(report);
+  if(st!==report.status){report.status=st;changed=true;
+   if(['entregada','parcial'].includes(st)){
+    const w=await getWallet(env,cfg.username).catch(()=>null);
+    report.balanceAfter=w?centsCoins(w.balanceCents):null;
+    await abNotify(env,cfg,'🛡️ Kravion AutoBoost · reporte',
+     `Publicación ${report.kind} atendida (${st}). Coins usados: ${report.parts.filter(p=>p.status==='sent').reduce((a,p)=>a+p.coins,0).toLocaleString('es-MX')}. Saldo: ${report.balanceAfter!=null?report.balanceAfter.toLocaleString('es-MX')+' coins':'—'}.`,'ab-report:'+report.id+':'+st);
+   }
+  }
+  /* Medición después (24 h) solo si la publicación sigue visible. */
+  if(!report.after&&report.afterCheckAt&&Date.parse(report.afterCheckAt)<=now&&['entregada','parcial'].includes(report.status)){
+   const info=await igLatestPosts(cfg.igUsername).catch(()=>null);
+   const post=info?.posts?.find(p=>p.shortcode===report.shortcode);
+   report.after=post?{likes:post.likes,comments:post.comments,views:post.views,followers:info.followers,at:new Date(now).toISOString()}
+    :{likes:null,comments:null,views:null,followers:info?info.followers:null,at:new Date(now).toISOString(),note:'La publicación ya no aparece en las recientes públicas; métrica después no disponible.'};
+   changed=true;
+  }
+ }
+ if(!cfg.active||cfg.paused){if(changed)await abSaveReports(env,cfg.username,reports);return{cfg,reports,checked:false};}
+ if(!force&&cfg.lastCheckAt&&now-Date.parse(cfg.lastCheckAt)<9*60000){
+  if(changed)await abSaveReports(env,cfg.username,reports);
+  return{cfg,reports,checked:false};
+ }
+ cfg.lastCheckAt=new Date(now).toISOString();
+ const info=await igLatestPosts(cfg.igUsername).catch(()=>null);
+ if(!info||info.private||!info.posts.length){
+  cfg.lastError=info&&info.private?'El perfil es privado: Kravion solo monitorea perfiles públicos.'
+   :'Instagram no dejó leer el perfil en esta revisión; se reintenta solo.';
+  await abSave(env,cfg);if(changed)await abSaveReports(env,cfg.username,reports);
+  return{cfg,reports,checked:true,read:false};
+ }
+ cfg.lastError=null;cfg.followers=info.followers;cfg.profilePic=info.pic||cfg.profilePic||'';
+ const seen=new Set(cfg.seenIds||[]);
+ if(!cfg.baselineDone){
+  /* Primera lectura: línea base. Nunca se cobra por publicaciones viejas. */
+  for(const p of info.posts)seen.add(p.id);
+  cfg.seenIds=[...seen].slice(-200);cfg.baselineDone=true;cfg.baselineAt=new Date(now).toISOString();
+  await abSave(env,cfg);if(changed)await abSaveReports(env,cfg.username,reports);
+  return{cfg,reports,checked:true,baseline:true};
+ }
+ const fresh=info.posts.filter(p=>!seen.has(p.id)).reverse(); /* viejas primero */
+ for(const post of fresh){
+  seen.add(post.id);
+  if(abInNight(cfg,now)){
+   reports.unshift({id:'AB-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6),
+    shortcode:post.shortcode,link:post.link,kind:post.kind,thumb:post.thumb||'',
+    detectedAt:new Date(now).toISOString(),takenAt:post.takenAt,status:'skipped',
+    reason:'Detectada en tu pausa nocturna: no se envió nada ni se descontó nada.',
+    before:{likes:post.likes,comments:post.comments,views:post.views,followers:info.followers},after:null,parts:[]});
+   changed=true;continue;
+  }
+  const plan=await abComboPlan(env,cfg.comboSize,post.kind);
+  const wallet=await getWallet(env,cfg.username);
+  const balance=centsCoins(wallet.balanceCents);
+  const committed=abCommittedCoins(reports,now);
+  const capPost=cfg.capPost>0?cfg.capPost:Infinity;
+  const capDay=cfg.capDay>0?Math.max(0,cfg.capDay-committed.day):Infinity;
+  const capMonth=cfg.capMonth>0?Math.max(0,cfg.capMonth-committed.month):Infinity;
+  const budget=Math.min(capPost,capDay,capMonth,balance);
+  let chosen=plan.rows;
+  if(plan.total>budget){
+   if(cfg.partial){
+    chosen=[];let sum=0;
+    for(const r of plan.rows){if(sum+r.coins<=budget){chosen.push(r);sum+=r.coins;}}
+   }else chosen=[];
+  }
+  const report={id:'AB-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6),
+   shortcode:post.shortcode,link:post.link,kind:post.kind,thumb:post.thumb||'',
+   detectedAt:new Date(now).toISOString(),takenAt:post.takenAt,
+   comboSize:cfg.comboSize,mode:cfg.mode,
+   before:{likes:post.likes,comments:post.comments,views:post.views,followers:info.followers},
+   after:null,afterCheckAt:new Date(now+24*3600000).toISOString(),
+   requestedCoins:plan.total,balanceAtDetection:balance,parts:[]};
+  if(!chosen.length){
+   report.status='skipped';
+   report.reason=balance<plan.total
+    ?`Faltan ${Math.round((plan.total-balance)*100)/100} coins para el combo ${AB_SIZE_NAMES[cfg.comboSize]}: no se envió nada ni se descontó nada. Recarga o ajusta tu tope.`
+    :'El combo supera tu tope configurado: no se envió nada ni se descontó nada.';
+   await abNotify(env,cfg,'🛡️ Kravion AutoBoost',`Detecté tu publicación ${post.kind} pero no se envió: ${report.reason}`,'ab-skip:'+report.id);
+  }else{
+   report.status='ejecutando';
+   report.partial=chosen.length<plan.rows.length;
+   report.parts=chosen.map(r=>({...r,status:'pending',
+    executeAt:new Date(now+abRandMin(AB_DELAYS[cfg.mode][r.type]||[1,3])*60000).toISOString(),
+    sentAt:null,orderId:null,error:null}));
+   await abNotify(env,cfg,'🛡️ Kravion AutoBoost',
+    `Detecté tu publicación ${post.kind} y ya estoy trabajando: combo ${AB_SIZE_NAMES[cfg.comboSize]}${report.partial?' (parcial por tu tope/saldo)':''} por partes en modo ${cfg.mode}.`,'ab-detect:'+report.id);
+  }
+  reports.unshift(report);changed=true;
+ }
+ cfg.seenIds=[...seen].slice(-200);
+ await abSave(env,cfg);
+ if(changed)await abSaveReports(env,cfg.username,reports);
+ return{cfg,reports,checked:true,fresh:fresh.length};
+}
+async function processAutoBoost(env){
+ if(!env.KRAVE_SMM)return;
+ const idx=await env.KRAVE_SMM.get('autoboost-index','json').catch(()=>[])||[];
+ for(const username of idx.slice(0,50)){
+  const cfg=await abLoad(env,username).catch(()=>null);
+  if(!cfg)continue;
+  await abCheckConfig(env,cfg).catch(()=>null);
+ }
+}
+function abValidateConfig(input,username,accountName,prev){
+ const ig=String(input.igUsername||'').trim().replace(/^@/,'').toLowerCase();
+ if(!/^[a-z0-9._]{1,30}$/.test(ig)||ig.startsWith('.')||ig.endsWith('.')||ig.includes('..'))
+  throw Object.assign(new Error('Usuario de Instagram inválido'),{status:400});
+ const comboSize=AB_SIZES.includes(Number(input.comboSize))?Number(input.comboSize):5000;
+ const mode=AB_MODES.includes(input.mode)?input.mode:'natural';
+ const cap=v=>{const n=Math.round(Number(v)||0);return n>0?Math.min(n,10000000):0;};
+ const time=v=>/^\d{1,2}:\d{2}$/.test(String(v||''))?String(v):'23:00';
+ const sameProfile=prev&&prev.igUsername===ig;
+ return{username,accountName:accountName||username,igUsername:ig,comboSize,mode,
+  capPost:cap(input.capPost),capDay:cap(input.capDay),capMonth:cap(input.capMonth),
+  nightOn:!!input.nightOn,nightStart:time(input.nightStart),nightEnd:/^\d{1,2}:\d{2}$/.test(String(input.nightEnd||''))?String(input.nightEnd):'07:00',
+  partial:!!input.partial,active:true,paused:false,
+  seenIds:sameProfile?(prev.seenIds||[]):[],baselineDone:sameProfile?!!prev.baselineDone:false,
+  baselineAt:sameProfile?prev.baselineAt||null:null,lastCheckAt:null,lastError:null,
+  followers:sameProfile?prev.followers??null:null,profilePic:sameProfile?prev.profilePic||'':'',
+  createdAt:prev?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
+}
+
+function supabaseStore(env){
+  const base=String(env.SUPABASE_URL||'').replace(/\/$/,'');
+  const key=String(env.SUPABASE_SERVICE_ROLE_KEY||'');
+  if(!base||!key)return null;
+  const kv=env.KRAVE_SMM||null;
+  const headers={apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'};
+  const url=k=>base+'/rest/v1/krave_kv?key=eq.'+encodeURIComponent(k);
+  async function sbGet(k){
+    const r=await fetch(url(k)+'&select=value,expires_at',{headers});
+    if(!r.ok)throw new Error('supabase get '+r.status);
+    const rows=await r.json().catch(()=>[]);
+    const row=Array.isArray(rows)?rows[0]:null;
+    if(!row)return null;
+    if(row.expires_at&&Date.parse(row.expires_at)<Date.now()){await sbDelete(k).catch(()=>{});return null;}
+    return row.value;
+  }
+  async function sbPut(k,value,ttl){
+    const body={key:k,value:String(value),expires_at:ttl?new Date(Date.now()+ttl*1000).toISOString():null,updated_at:new Date().toISOString()};
+    const r=await fetch(base+'/rest/v1/krave_kv',{method:'POST',headers:{...headers,Prefer:'resolution=merge-duplicates'},body:JSON.stringify(body)});
+    if(!r.ok)throw new Error('supabase put '+r.status);
+  }
+  async function sbDelete(k){
+    const r=await fetch(url(k),{method:'DELETE',headers});
+    if(!r.ok)throw new Error('supabase delete '+r.status);
+  }
+  return {
+    async get(k,type){
+      let raw=null;
+      try{raw=await sbGet(k);}catch(e){raw=null;}
+      if(raw==null&&kv){
+        raw=await kv.get(k).catch(()=>null);
+        if(raw!=null)await sbPut(k,raw).catch(()=>{});
+      }
+      if(raw==null)return null;
+      if(type==='json'){try{return JSON.parse(raw);}catch(e){return null;}}
+      return raw;
+    },
+    async put(k,value,opts){
+      const ttl=opts&&opts.expirationTtl?Number(opts.expirationTtl):0;
+      try{await sbPut(k,value,ttl);}
+      catch(e){if(kv){await kv.put(k,value,opts);}else throw e;}
+    },
+    async delete(k){
+      await sbDelete(k).catch(()=>{});
+      if(kv)await kv.delete(k).catch(()=>{});
+    }
+  };
+}
+function withStore(env){
+  const store=supabaseStore(env);
+  if(!store)return env;
+  return new Proxy(env,{get(t,p){return p==='KRAVE_SMM'?store:t[p];}});
+}
+
+export default {
+  async scheduled(event, env, ctx) { env=withStore(env);
+    /* Cola automática exacta: cada minuto procesa comentarios vencidos
+       y mantiene verificadas las sesiones esperando una orden. */
+    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);await processAutoBoost(env).catch(()=>null);})());
+  },
+  async fetch(req, env, ctx) { env=withStore(env);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, coinsPerMXN:COINS_PER_MXN });
+    if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
+    let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
+    const action = String(input.action || '');
+    const admin = await timingSafe(String(req.headers.get('x-krave-admin')||'').trim(), String(env.KRAVE_ADMIN_TOKEN||'').trim());
+    try {
+      if (action === 'auth') { if (!admin) return json(env, req, 401, { error:'Contraseña Admin incorrecta' }); return json(env, req, 200, { ok:true, admin:true }); }
+      if(action==='admin-create-user'||action==='admin-list-users'||action==='admin-update-user'){
+        if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+        if(action==='admin-list-users'){const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];const users=[];for(const name of idx){const u=await getUser(env,name);if(u){const ew=await ensureWalletLevel(env,name);users.push({...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level});}}return json(env,req,200,{users});}
+        const username=normUsername(input.username);if(!/^[a-z0-9._-]{3,32}$/.test(username)||username==='admin')return json(env,req,400,{error:'Usuario inválido: 3 a 32 letras, números, punto, guión o _'});
+        let u=await getUser(env,username);
+        if(action==='admin-create-user'){
+          if(u)return json(env,req,409,{error:'Ese usuario ya existe'});
+          const password=String(input.password||'');if(password.length<6)return json(env,req,400,{error:'La contraseña debe tener mínimo 6 caracteres'});
+          u={username,name:String(input.name||username).trim().slice(0,80)||username,active:true,createdAt:new Date().toISOString(),password:await makePassword(password)};
+          await saveUser(env,u);return json(env,req,200,{ok:true,user:publicUser(u)});
+        }
+        if(!u)return json(env,req,404,{error:'Usuario no existe'});
+        if(input.delete){await env.KRAVE_SMM.delete('user:'+username);const idx=(await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[]).filter(x=>x!==username);await env.KRAVE_SMM.put('users-index',JSON.stringify(idx));return json(env,req,200,{ok:true,deleted:username});}
+        if(input.name!=null)u.name=String(input.name).trim().slice(0,80)||username;
+        if(input.active!=null)u.active=!!input.active;
+        if(input.password){const password=String(input.password);if(password.length<6)return json(env,req,400,{error:'La contraseña debe tener mínimo 6 caracteres'});u.password=await makePassword(password);}
+        u.updatedAt=new Date().toISOString();await saveUser(env,u);return json(env,req,200,{ok:true,user:publicUser(u)});
+      }
+      if(action==='ig-muse-heartbeat'||action==='ig-muse-peek'||action==='ig-muse-claim'||action==='ig-muse-complete'){
+        /* Cola gratis procesada por el navegador de Muse: sin proxy,
+           sin contraseña/sessionid en el servidor. Llave propia. */
+        if(!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+        return ownIgSerial(async()=>{
+          const{accounts,tasks}=await loadOwnIg(env);
+          const username=String(input.username||'').trim().replace(/^@/,'').toLowerCase();
+          let account=username?accounts.find(a=>a.username===username):null;
+          const now=Date.now();
+          if(action==='ig-muse-heartbeat'&&username){
+            /* El procesador solo manda heartbeat tras verificar esa cuenta
+               iniciada en el navegador real. Si Karmean inició sesión desde
+               KraveAI pero el registro quedó en modo sesión/sin registrar,
+               se corrige aquí: nunca 404 ni panel en "sin sesión". */
+            if(!/^[a-z0-9._]{1,30}$/.test(username)||username.startsWith('.')||username.endsWith('.')||username.includes('..'))return json(env,req,400,{error:'Usuario de Instagram inválido',username});
+            if(!account){account={id:crypto.randomUUID(),username,createdAt:new Date(now).toISOString(),tasksDone:0};accounts.unshift(account);}
+            account.mode='muse';account.active=true;account.autoComment=true;
+          }
+          if(account&&account.mode==='muse'){account.museLastSeenAt=new Date(now).toISOString();account.museStatus='activa';account.loginRequestedAt=null;account.lastError=null;}
+          if(action==='ig-muse-heartbeat'){
+            /* Sesión reconfirmada: reintento inmediato, sin esperar la
+               reencolada anterior (antes +1 h). El claim sigue imponiendo
+               ritmo humano/diario/nocturno. */
+            if(account)for(const t of tasks){if(t.processor==='muse'&&t.status==='queued'&&t.accountId===account.id&&t.nextAttemptAt&&Date.parse(t.nextAttemptAt)>now)t.nextAttemptAt=new Date(now).toISOString();}
+            await saveOwnIg(env,accounts,tasks);
+            return json(env,req,200,{ok:true,username:username||null,registered:!!account,ready:!!account,statusText:account?'Activa en navegador Muse · esperando orden':null,waiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length});
+          }
+          if(action==='ig-muse-peek'){
+            /* Migra reencoladas viejas (+1 h por sesión vencida) a
+               reintento inmediato: quedan listas en cuanto la sesión
+               se reconfirme, sin castigo de una hora. */
+            let pulled=false;for(const t of tasks){if(t.processor==='muse'&&t.status==='queued'&&t.nextAttemptAt&&Date.parse(t.nextAttemptAt)>now&&/Sesión vencida/.test(t.error||'')){t.nextAttemptAt=new Date(now).toISOString();pulled=true;}}
+            if(pulled)await saveOwnIg(env,accounts,tasks);
+            const due=tasks.filter(t=>{if(!(t.processor==='muse'&&t.status==='queued'&&(!t.nextAttemptAt||Date.parse(t.nextAttemptAt)<=now)))return false;const a=accounts.find(x=>x.id===t.accountId);return !!(a&&a.mode==='muse'&&a.active!==false&&a.autoComment!==false&&a.museStatus==='activa');})
+              .sort((x,y)=>String(x.nextAttemptAt||x.createdAt).localeCompare(String(y.nextAttemptAt||y.createdAt)))[0];
+            const next=tasks.filter(t=>t.processor==='muse'&&t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null;
+            const pendingAccounts=accounts.filter(a=>a.active!==false&&a.autoComment!==false&&((a.mode==='muse'&&['esperando_login','esperando_navegador','vencida'].includes(a.museStatus||'esperando_navegador'))||(a.mode!=='muse'&&!a.sessionEnc))).map(a=>({username:a.username,museStatus:a.mode==='muse'?(a.museStatus||'esperando_navegador'):'esperando_login',loginRequestedAt:a.loginRequestedAt||null}));
+            return json(env,req,200,{ok:true,task:due?{id:due.id,username:due.username,link:igCanonicalLink(due.link)||due.link,shortcode:due.shortcode||igShortcode(due.link),comment:due.comment,orderId:due.orderId||null}:null,nextAttemptAt:next,waiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length,pendingAccounts});
+          }
+          if(action==='ig-muse-claim'){
+            for(const t of tasks){if(t.processor==='muse'&&t.status==='posting'&&t.leaseUntil&&Date.parse(t.leaseUntil)<=now){t.status='queued';t.claimedAt=null;t.leaseUntil=null;t.nextAttemptAt=new Date(now).toISOString();}}
+            const due=tasks.filter(t=>t.processor==='muse'&&t.status==='queued'&&(!t.nextAttemptAt||Date.parse(t.nextAttemptAt)<=now))
+              .sort((x,y)=>String(x.nextAttemptAt||x.createdAt).localeCompare(String(y.nextAttemptAt||y.createdAt)));
+            for(const t of due){
+              const a=accounts.find(x=>x.id===t.accountId);
+              if(!a||a.mode!=='muse'||a.active===false||a.autoComment===false||a.museStatus==='vencida')continue;
+              if(username&&a.username!==username)continue;
+              const wait=ownIgWaitMs(a,tasks,now);
+              if(wait>0){t.nextAttemptAt=new Date(now+wait).toISOString();continue;}
+              t.status='posting';t.claimedAt=new Date(now).toISOString();t.leaseUntil=new Date(now+15*60000).toISOString();t.error=null;
+              a.museLastSeenAt=new Date(now).toISOString();if(a.museStatus!=='vencida')a.museStatus='activa';
+              await saveOwnIg(env,accounts,tasks);
+              return json(env,req,200,{ok:true,task:{id:t.id,username:a.username,link:igCanonicalLink(t.link)||t.link,shortcode:t.shortcode||igShortcode(t.link),comment:t.comment,orderId:t.orderId||null,source:t.source||'manual'}});
+            }
+            await saveOwnIg(env,accounts,tasks);
+            const next=tasks.filter(t=>t.processor==='muse'&&t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null;
+            return json(env,req,200,{ok:true,task:null,nextAttemptAt:next,waiting:tasks.filter(t=>t.status==='queued'&&t.processor==='muse').length});
+          }
+          const t=tasks.find(x=>x.id===input.taskId&&x.processor==='muse');
+          if(!t)return json(env,req,404,{error:'Tarea no encontrada'});
+          const a=accounts.find(x=>x.id===t.accountId);
+          const result=String(input.result||'');
+          t.claimedAt=null;t.leaseUntil=null;
+          if(a&&result!=='session_expired'){a.museLastSeenAt=new Date(now).toISOString();}
+          if(result==='done'){
+            t.status='done';t.completedAt=new Date(now).toISOString();t.error=null;t.nextAttemptAt=null;
+            t.commentId=String(input.commentId||'').slice(0,80)||null;
+            if(a){ownIgMarkCommented(a,t.completedAt);a.museStatus='activa';a.lastError=null;}
+          }else if(result==='blocked'){
+            t.status='queued';t.error=String(input.error||'Instagram frenó el comentario por actividad').slice(0,300);
+            t.nextAttemptAt=new Date(now+igRandMs(6*3600000,12*3600000)).toISOString();
+            if(a){a.museBlockedUntil=t.nextAttemptAt;a.nextAllowedAt=t.nextAttemptAt;a.lastError=t.error;}
+          }else if(result==='session_expired'){
+            t.status='queued';t.error='Sesión vencida en el navegador de Muse: hay que volver a iniciar sesión ahí.';
+            /* Reintento inmediato al reconfirmar sesión (heartbeat la
+               jala a ahora); nada de esperar 1 h. */
+            t.nextAttemptAt=new Date(now).toISOString();
+            if(a){a.museStatus='vencida';a.museLastSeenAt=null;a.loginRequestedAt=new Date(now).toISOString();a.lastError=t.error;}
+          }else{
+            t.status='failed';t.error=String(input.error||'No se pudo comentar').slice(0,300);t.nextAttemptAt=null;
+            if(a)a.lastError=t.error;
+          }
+          await saveOwnIg(env,accounts,tasks);
+          if(t.orderId){const o=await getOrder(env,t.orderId);if(o)await syncOwnServiceOrders(env,[o]).catch(()=>null);}
+          return json(env,req,200,{ok:true,task:{id:t.id,status:t.status,nextAttemptAt:t.nextAttemptAt||null}});
+        });
+      }
+      if(action.startsWith('admin-ig-own-')){
+        if(!admin)return json(env,req,401,{error:'Admin requerido'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+        if(action==='admin-ig-own-list'){
+          /* Al abrir Cuentas se procesa la cola vencida (comentarios en espera). */
+          const done=await processOwnIgQueue(env).catch(()=>null);
+          const state=done||await loadOwnIg(env);
+          return json(env,req,200,publicOwnIg(state.accounts,state.tasks));
+        }
+        if(action==='admin-ig-own-run-queue'){
+          const done=await processOwnIgQueue(env);
+          return json(env,req,200,{...publicOwnIg(done.accounts,done.tasks),processed:done.processed});
+        }
+        const{accounts,tasks}=await loadOwnIg(env);
+        const save=()=>saveOwnIg(env,accounts,tasks);
+        const pub=()=>publicOwnIg(accounts,tasks);
+        const upsertConnected=async(rawCookie,label)=>{
+          const cookie=await igEnrichSession(rawCookie);
+          const verified=await igVerifySession(cookie);
+          if(!verified.ok)throw Object.assign(new Error(verified.error),{status:422});
+          let a=accounts.find(x=>x.username===verified.username);
+          if(!a){a={id:crypto.randomUUID(),username:verified.username,createdAt:new Date().toISOString(),tasksDone:0};accounts.unshift(a);}
+          a.label=String(label||a.label||'').trim().slice(0,60);
+          a.active=true;a.autoComment=a.autoComment!==false;if(!a.mode)a.mode='session';
+          a.sessionEnc=await ownIgEncrypt(env,cookie);
+          a.sessionStatus='verified';a.verifiedAt=new Date().toISOString();a.igUserId=verified.igUserId||'';a.lastError=null;
+          await save();return a;
+        };
+        try{
+        if(action==='admin-ig-own-login'){
+          /* La cuenta inicia sesión; la contraseña no se guarda. */
+          const username=String(input.username||'').trim().replace(/^@/,'').toLowerCase();
+          const password=String(input.password||'');
+          if(!/^[a-z0-9._]{1,30}$/.test(username))return json(env,req,400,{error:'Escribe el usuario de Instagram de tu cuenta'});
+          if(password.length<6)return json(env,req,400,{error:'Escribe la contraseña de esa cuenta (solo se usa para iniciar sesión, no se guarda)'});
+          /* La cuenta se guarda visible aunque Instagram frene el login:
+             aparece abajo como sin sesión, nunca "no pasa nada". */
+          let pendingAccount=accounts.find(x=>x.username===username);
+          if(!pendingAccount){pendingAccount={id:crypto.randomUUID(),username,label:String(input.label||'').trim().slice(0,60),active:true,autoComment:true,sessionEnc:null,sessionStatus:'sin_sesion',createdAt:new Date().toISOString(),tasksDone:0};accounts.unshift(pendingAccount);}
+          if(input.label)pendingAccount.label=String(input.label).trim().slice(0,60);
+          await save();
+          /* Enfriamiento POR CUENTA en servidor: el freno de una cuenta
+             no bloquea iniciar sesión con otra. */
+          const cooldowns=(await env.KRAVE_SMM.get('own-ig-login-cooldowns','json').catch(()=>null))||{};
+          const cooldownLeft=Number(cooldowns[username]||0)-Date.now();
+          if(cooldownLeft>0){
+            pendingAccount.lastError='Instagram frenó el inicio con contraseña de @'+username+'. Solo esta cuenta está en enfriamiento; conecta su sesión ya iniciada o prueba otra cuenta.';
+            await save();
+            return json(env,req,429,{...pub(),error:pendingAccount.lastError,needSession:true,username,retryAfterMinutes:Math.max(1,Math.ceil(cooldownLeft/60000))});
+          }
+          let res;
+          try{res=await igLogin(username,password);}
+          catch(e){
+            pendingAccount.lastError=e.message;
+            if(!pendingAccount.sessionEnc)pendingAccount.sessionStatus='sin_sesion';
+            await save();
+            if(e.needSession){
+              cooldowns[username]=Date.now()+(e.retryAfterMinutes||180)*60000;
+              Object.keys(cooldowns).forEach(k=>{if(!(Number(cooldowns[k])>Date.now()))delete cooldowns[k];});
+              await env.KRAVE_SMM.put('own-ig-login-cooldowns',JSON.stringify(cooldowns));
+              return json(env,req,429,{...pub(),error:e.message,needSession:true,username,retryAfterMinutes:e.retryAfterMinutes||180});
+            }
+            return json(env,req,e.status||422,{...pub(),error:e.message,username,...(e.checkpointUrl?{checkpointUrl:e.checkpointUrl}:{})});
+          }
+          if(cooldowns[username]){delete cooldowns[username];await env.KRAVE_SMM.put('own-ig-login-cooldowns',JSON.stringify(cooldowns));}
+          if(res.twoFactor){
+            const pendingId=crypto.randomUUID();
+            await env.KRAVE_SMM.put('own-ig-2fa:'+pendingId,JSON.stringify({username,identifier:res.twoFactor.identifier,cookieEnc:await ownIgEncrypt(env,res.twoFactor.cookie),label:String(input.label||'').slice(0,60)}),{expirationTtl:600});
+            return json(env,req,200,{...pub(),twoFactor:true,pendingId,username,message:'📲 Instagram envió un código de verificación'+(res.twoFactor.methods?' ('+res.twoFactor.methods.trim()+')':'')+' para @'+username+'. Escríbelo abajo y toca Confirmar código.'});
+          }
+          let a;try{a=await upsertConnected(res.cookie,input.label);}catch(e){pendingAccount.lastError=e.message;await save();return json(env,req,e.status||422,{...pub(),error:e.message,username});}
+          return json(env,req,200,{...pub(),connected:a.username,message:'✅ @'+a.username+' inició sesión y quedó activa y verificada. Comentará sola los pedidos de foto/reel.'});
+        }
+        if(action==='admin-ig-own-login-2fa'){
+          const pendingId=String(input.pendingId||'');
+          const pend=pendingId?await env.KRAVE_SMM.get('own-ig-2fa:'+pendingId,'json').catch(()=>null):null;
+          if(!pend)return json(env,req,410,{error:'El código venció (10 minutos). Vuelve a iniciar sesión.'});
+          const preCookie=await ownIgDecrypt(env,pend.cookieEnc);
+          const cookie=await igLoginTwoFactor(pend.username,pend.identifier,input.code,preCookie);
+          await env.KRAVE_SMM.delete('own-ig-2fa:'+pendingId).catch(()=>{});
+          const a=await upsertConnected(cookie,pend.label);
+          return json(env,req,200,{...pub(),connected:a.username,message:'✅ @'+a.username+' inició sesión y quedó activa y verificada. Comentará sola los pedidos de foto/reel.'});
+        }
+        if(action==='admin-ig-own-connect'){
+          const cookie=igParseSessionInput(input.session||input.sessionid||'');
+          if(!cookie)return json(env,req,400,{error:'No encontré el sessionid en lo pegado. Pega el sessionid suelto, el JSON de cookies o el archivo cookies.txt de tu cuenta.'});
+          const a=await upsertConnected(cookie,input.label);
+          return json(env,req,200,{...pub(),connected:a.username,message:'✅ @'+a.username+' quedó activa y verificada. Comentará sola los pedidos de foto/reel.'});
+        }
+        if(action==='admin-ig-own-muse-enable'){
+          /* Gratis, sin proxy: la cuenta vive iniciada en el navegador
+             de Muse; aquí solo se registra el usuario y la cola. */
+          const username=String(input.username||'').trim().replace(/^@/,'').toLowerCase();
+          if(!/^[a-z0-9._]{1,30}$/.test(username)||username.startsWith('.')||username.endsWith('.')||username.includes('..'))return json(env,req,400,{error:'Usuario de Instagram inválido'});
+          let a=accounts.find(x=>x.username===username);
+          if(!a){a={id:crypto.randomUUID(),username,createdAt:new Date().toISOString(),tasksDone:0};accounts.unshift(a);}
+          a.mode='muse';a.active=true;a.autoComment=true;
+          if(input.label)a.label=String(input.label).trim().slice(0,60);
+          const fresh=!!(a.museLastSeenAt&&Date.now()-Date.parse(a.museLastSeenAt)<26*3600000&&a.museStatus==='activa');
+          if(input.loginRequested&&!fresh){a.museStatus='esperando_login';a.loginRequestedAt=new Date().toISOString();}
+          else if(a.museStatus==='vencida'||!a.museStatus)a.museStatus='esperando_navegador';
+          a.lastError=null;
+          await save();
+          return json(env,req,200,{...pub(),connected:a.username,instagramUrl:'https://www.instagram.com/accounts/login/',message:fresh?'🟢 @'+a.username+' ya está ACTIVA en el navegador de Muse · esperando orden.':'📸 @'+a.username+' añadida a la cola. Inicia sesión normal en Instagram; la sesión queda en el navegador de Muse y al confirmarse verás 🟢 ACTIVA · esperando orden.'});
+        }
+        if(action==='admin-ig-own-add'){
+          const username=String(input.username||'').trim().replace(/^@/,'').toLowerCase();
+          if(!/^[a-z0-9._]{1,30}$/.test(username)||username.startsWith('.')||username.endsWith('.')||username.includes('..'))return json(env,req,400,{error:'Usuario de Instagram inválido'});
+          if(accounts.some(a=>a.username===username))return json(env,req,409,{error:'Esa cuenta ya está agregada'});
+          accounts.unshift({id:crypto.randomUUID(),username,label:String(input.label||'').trim().slice(0,60),active:true,autoComment:true,sessionEnc:null,sessionStatus:'sin_sesion',createdAt:new Date().toISOString(),lastTaskAt:null,tasksDone:0});
+          await save();return json(env,req,200,pub());
+        }
+        if(action==='admin-ig-own-update'){
+          const a=accounts.find(x=>x.id===input.id);if(!a)return json(env,req,404,{error:'Cuenta no encontrada'});
+          if(input.delete){const rest=accounts.filter(x=>x.id!==a.id);await saveOwnIg(env,rest,tasks.filter(t=>t.accountId!==a.id));return json(env,req,200,publicOwnIg(rest,tasks.filter(t=>t.accountId!==a.id)));}
+          if(input.disconnect){a.sessionEnc=null;a.sessionStatus='sin_sesion';a.verifiedAt=null;a.lastError=null;a.mode='session';a.museStatus=null;a.museLastSeenAt=null;}
+          if(input.active!=null)a.active=!!input.active;
+          if(input.autoComment!=null)a.autoComment=!!input.autoComment;
+          if(input.dailyLimit!=null)a.dailyLimit=Math.min(30,Math.max(1,Math.round(Number(input.dailyLimit)||OWN_IG_DAILY_DEFAULT)));
+          if(input.cooldownMinutes!=null)a.cooldownMinutes=Math.min(120,Math.max(1,Math.round(Number(input.cooldownMinutes)||OWN_IG_COOLDOWN_MIN_DEFAULT)));
+          if(input.label!=null)a.label=String(input.label).trim().slice(0,60);
+          await save();return json(env,req,200,pub());
+        }
+        if(action==='admin-ig-own-verify'){
+          const a=accounts.find(x=>x.id===input.id);if(!a)return json(env,req,404,{error:'Cuenta no encontrada'});
+          if(!a.sessionEnc)return json(env,req,409,{error:'@'+a.username+' no tiene sesión conectada. Inicia sesión con la cuenta primero.'});
+          const cookie=await ownIgDecrypt(env,a.sessionEnc);
+          const verified=cookie?await igVerifySession(cookie):{ok:false,expired:true,error:'Sesión no legible: vuelve a iniciar sesión.'};
+          a.sessionStatus=verified.ok?'verified':(verified.expired?'vencida':'sin_verificar');
+          a.verifiedAt=verified.ok?new Date().toISOString():a.verifiedAt;
+          a.lastError=verified.ok?null:verified.error;
+          if(verified.ok)a.username=verified.username;
+          await save();
+          return json(env,req,verified.ok?200:422,{...pub(),verified:verified.ok,...(verified.ok?{message:'✅ @'+a.username+' está activa y verificada'}:{error:verified.error})});
+        }
+        if(action==='admin-ig-own-test'||action==='admin-ig-own-task-create'){
+          const a=accounts.find(x=>x.id===input.accountId)||accounts.find(x=>x.active!==false&&(x.mode==='muse'||x.sessionEnc));
+          if(!a)return json(env,req,404,{error:'Primero conecta una cuenta propia e inicia sesión'});
+          if(a.active===false)return json(env,req,409,{error:'Esa cuenta está pausada'});
+          const resolvedLink=await resolveIgExactLink(String(input.link||'').trim());
+          if(!resolvedLink)return json(env,req,400,{error:'El enlace debe ser una foto o reel de Instagram, o un enlace /share/ que Instagram deje resolver'});
+          const u=new URL(resolvedLink);
+          let comment=String(input.comment||'').trim().replace(/\s+/g,' ');
+          if(!comment){
+            const analyzed=await analyzeIgLink(env,u.toString()).catch(()=>null);
+            if(!analyzed?.read)return json(env,req,422,{error:'No pude verificar la foto/video con visión, así que no inventé un comentario. Escribe el comentario manual o sube otra foto.'});
+            comment=naturalComments(analyzed.name||'',analyzed.context||'',1,analyzed.details||[],Date.now()%100000,analyzed.username||'',analyzed.gender||'')[0]||'';
+          }
+          if(comment.length<2||comment.length>220)return json(env,req,400,{error:'Escribe un comentario de 2 a 220 caracteres'});
+          const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:igCanonicalLink(u.toString()),shortcode:igShortcode(u.toString()),comment,status:(a.sessionEnc||a.mode==='muse')?'queued':'ready',processor:a.mode==='muse'?'muse':'session',source:action==='admin-ig-own-test'?'prueba':'manual',orderId:null,client:null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:a.mode==='muse'?ownIgHumanNextAt(a,tasks,igRandMs(20000,60000)):null,error:null};
+          tasks.unshift(task);await save();
+          if(a.mode==='muse')return json(env,req,200,{...pub(),task:publicOwnIg(accounts,[task]).tasks[0],message:'🆓 En cola para el navegador de Muse: @'+a.username+' comentará en el enlace exacto con ritmo humano (siguiente intento '+task.nextAttemptAt+').'});
+          if(!a.sessionEnc)return json(env,req,200,{...pub(),task:publicOwnIg(accounts,[task]).tasks[0],message:'🟠 @'+a.username+' no tiene sesión: tarea lista para copiar y pegar. Inicia sesión con la cuenta para que comente sola.'});
+          /* Prueba real: verifica sesión activa y comenta sola ahora mismo. */
+          const done=await ownIgSerial(async()=>{const st=await loadOwnIg(env);const acc=st.accounts.find(x=>x.id===a.id);const t=st.tasks.find(x=>x.id===task.id);await ownIgPostWithAccount(env,st.accounts,st.tasks,acc,t,{force:true});return st;});
+          const finalTask=done.tasks.find(x=>x.id===task.id);
+          return json(env,req,finalTask.status==='done'?200:422,{...publicOwnIg(done.accounts,done.tasks),task:publicOwnIg(done.accounts,[finalTask]).tasks[0],...(finalTask.status==='done'?{message:'✅ @'+a.username+' comentó sola: “'+comment+'”'}:{error:finalTask.error||'No se pudo comentar'})});
+        }
+        if(action==='admin-ig-own-task-retry'){
+          const t=tasks.find(x=>x.id===input.id);if(!t)return json(env,req,404,{error:'Tarea no encontrada'});
+          if(t.processor==='muse'){const a=accounts.find(x=>x.id===t.accountId);t.status='queued';t.error=null;t.claimedAt=null;t.leaseUntil=null;t.nextAttemptAt=a?ownIgHumanNextAt(a,tasks,igRandMs(60000,180000)):new Date(Date.now()+120000).toISOString();await save();return json(env,req,200,{...pub(),message:'🆓 De vuelta en la cola del navegador de Muse · siguiente intento '+t.nextAttemptAt});}
+          t.status='queued';t.nextAttemptAt=null;t.error=null;await save();
+          const done=await processOwnIgQueue(env,{forceTaskId:t.id});
+          const finalTask=done.tasks.find(x=>x.id===t.id);
+          return json(env,req,finalTask.status==='done'?200:422,{...publicOwnIg(done.accounts,done.tasks),task:publicOwnIg(done.accounts,[finalTask]).tasks[0],...(finalTask.status==='done'?{message:'✅ Comentario publicado'}:{error:finalTask.error||'Sigue en cola'})});
+        }
+        if(action==='admin-ig-own-task-complete'){
+          const t=tasks.find(x=>x.id===input.id);if(!t)return json(env,req,404,{error:'Tarea no encontrada'});
+          if(t.status!=='ready'&&t.status!=='queued')return json(env,req,200,pub());
+          t.status=input.result==='skipped'?'skipped':'done';t.completedAt=new Date().toISOString();
+          if(t.status==='done'){const a=accounts.find(x=>x.id===t.accountId);if(a){a.tasksDone=Number(a.tasksDone||0)+1;a.lastCommentAt=t.completedAt;}}
+          await save();return json(env,req,200,pub());
+        }
+        return json(env,req,400,{error:'Acción no permitida'});
+        }catch(e){return json(env,req,e.status||502,{error:e.message||'No se pudo completar la acción de Instagram'});}
+      }
+      if(action==='user-login'){
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Cuentas no configuradas'});
+        const username=normUsername(input.username),u=await getUser(env,username);
+        if(!u||u.active===false||!u.password)return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
+        const hash=await hashPassword(String(input.password||''),u.password.salt,Math.min(u.password.iterations||100000,100000));
+        if(!await timingSafe(hash,u.password.hash))return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
+        u.lastLoginAt=new Date().toISOString();await saveUser(env,u);
+        const session=await createUserSession(env,u);const ew=await ensureWalletLevel(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level},wallet:publicWallet(ew.wallet),level:ew.level,sessionToken:session.token,expiresAt:session.expiresAt});
+      }
+      if(action==='user-me'){const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});const ew=await ensureWalletLevel(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level},wallet:publicWallet(ew.wallet),level:ew.level});}
+      if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
+      if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
+      if (action === 'clients-snapshot') { const snap = await clientsSnapshot(env, ctx); if(!snap) return json(env, req, 503, { error:'Clientes no disponibles' }); return json(env, req, 200, snap); }
+      if (action === 'clients-stats') { const stats = await clientsStats(env, input.username, ctx); if(!stats) return json(env, req, 404, { error:'Artista no encontrado' }); return json(env, req, 200, stats); }
+      if (action === 'clients-snapshot-ingest') {
+        /* Renovación interna: la tarea automática de Muse lee Instagram y
+           entrega aquí la lista con llave propia. Sin GitHub, sin aprobaciones. */
+        const okKey = env.KRAVE_INGEST_TOKEN && await timingSafe(String(req.headers.get('x-krave-ingest')||'').trim(), String(env.KRAVE_INGEST_TOKEN).trim());
+        if(!okKey) return json(env, req, 401, { error:'No autorizado' });
+        const incoming = (input.usuarios && typeof input.usuarios==='object') ? input.usuarios : {};
+        const prev = await clientsSnapshotStored(env);
+        const usuarios = { ...((prev && prev.usuarios) || {}) };
+        let updated = 0;
+        for(const u of CLIENTS_IG){ const info = incoming[u];
+          if(info && typeof info==='object' && info.follower_count != null && Number.isFinite(Number(info.follower_count))){
+            usuarios[u] = { username:u, full_name:String(info.full_name||''), follower_count:Number(info.follower_count),
+              following_count:info.following_count==null?null:Number(info.following_count),
+              media_count:info.media_count==null?null:Number(info.media_count),
+              biography:String(info.biography||''), is_verified:!!info.is_verified, is_private:!!info.is_private,
+              profile_pic_url:String(info.profile_pic_url||''), updatedAt:String(info.updatedAt||new Date().toISOString()), source:'kraveai-interno' };
+            updated++;
+          }
+        }
+        const snap = { usuarios, total: CLIENTS_IG.length, updated, updatedAt: updated ? new Date().toISOString() : ((prev && prev.updatedAt) || new Date().toISOString()), checkedAt: new Date().toISOString(), source:'kraveai-interno' };
+        if(env.KRAVE_SMM) await env.KRAVE_SMM.put(CLIENTS_SNAP_KEY, JSON.stringify(snap)).catch(()=>{});
+        await clientsHistoryRecord(env, usuarios).catch(()=>null);
+        return json(env, req, 200, { ok:true, total:snap.total, updated, updatedAt:snap.updatedAt });
+      }
+
+      if(action==='wallet'||action==='create-recharge'||action==='upload-recharge-receipt'||action==='recharges'||action==='approve-recharge'||action==='reject-recharge'||action==='admin-adjust-coins'||action==='admin-set-coins'){
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Wallet no configurada'});
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(action==='wallet'){
+          if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
+          const username=admin&&input.username?normUsername(input.username):account.username;
+          if(username==='Admin')return json(env,req,200,{ok:true,wallet:{username:'Admin',coins:null,coinsPerMXN:COINS_PER_MXN,transactions:[]},bank:await paymentConfig(env),recharges:[]});
+          const [ew,rs,bank]=await Promise.all([ensureWalletLevel(env,username),listRecharges(env,username),paymentConfig(env)]);const w=ew.wallet;await cleanupRecharges(env,rs,bank);
+          return json(env,req,200,{ok:true,wallet:publicWallet(w,admin),level:ew.level,bank,bankConfigured:Object.keys(RECHARGE_METHODS).some(m=>methodConfigured(bank,m)),methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),recharges:(admin?rs.filter(r=>r.status!=='cancelled').slice(0,30):visibleClientRecharges(rs,bank)).map(r=>{const out=publicRecharge(r,admin);if(admin&&r.username===username){out.accountCoins=centsCoins(w.balanceCents);out.balanceAfterCoins=out.accountCoins+out.coinsToCredit;}return out;})});
+        }
+        if(action==='create-recharge'){
+          if(admin)return json(env,req,400,{error:'Admin no recarga coins: entra como cliente'});
+          if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para recargar'});
+          const coins=Math.round(Number(input.coins!=null?input.coins:mxnToCoins(input.amountMXN||0)));
+          const ew=await ensureWalletLevel(env,account.username);const minRecharge=ew.level?.minRecharge||10000;
+          if(!(coins>=minRecharge)||coins>1000000)return json(env,req,400,{error:`Recarga mínima ${minRecharge.toLocaleString('es-MX')} coins para tu nivel ${ew.level?.name||'Nuevo'} y máxima 1,000,000 coins`,level:ew.level});
+          const amountMXN=Math.round(coinsToMXN(coins)*100)/100;
+          const method=RECHARGE_METHODS[input.method]?input.method:'';
+          const bank=await paymentConfig(env),configured=!!method&&methodConfigured(bank,method);
+          if(!configured)return json(env,req,409,{error:'Ese método de recarga no está disponible',methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(bank,m)])),bank});
+          for(const old of await listRecharges(env,account.username)){if(old.status==='pending'&&!old.receipt){old.status='cancelled';old.cancelledAt=new Date().toISOString();old.cancelReason='superseded';await saveRecharge(env,old);}}
+          let code=rechargeCode(coins);while(await getRecharge(env,code))code=rechargeCode(coins);
+          const due=rechargeDue(bank,method,amountMXN);
+          const r={code,username:account.username,accountName:account.name||account.username,level:ew.level,method,methodLabel:RECHARGE_METHODS[method],amountMXN,...due,coins,coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+          await saveRecharge(env,r);await notifyKrave(env,['admin',account.username],'recharge_created','🧾 Recarga creada',`@${account.username} · ${coins.toLocaleString('es-MX')} coins · código ${code}`,'recharge-created:'+code);
+          const dest=method==='bank'?`${bank.bank||'la cuenta indicada'}${bank.clabe?' CLABE '+bank.clabe:bank.account?' cuenta '+bank.account:''}`:method==='card'?'el enlace de pago con tarjeta':method==='binance'?`Binance Pay ID ${bank.binancePayId}`:`la wallet USDT ${bank.usdtAddress}${bank.usdtNetwork?' ('+bank.usdtNetwork+')':''}`;
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r),bank,bankConfigured:configured,methodConfigured:configured,instructions:`Paga exactamente ${due.amountDue} ${due.currencyDue} por ${RECHARGE_METHODS[method]} a ${dest} y pon como concepto/nota ${code}. Sube tu comprobante; al aprobar Admin recibes ${coins.toLocaleString('es-MX')} coins.`});
+        }
+        if(action==='upload-recharge-receipt'){
+          if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
+          const r=await getRecharge(env,String(input.code||'').toUpperCase());if(!r)return json(env,req,404,{error:'Recarga no encontrada'});
+          if(!admin&&r.username!==account.username)return json(env,req,404,{error:'Recarga no encontrada'});
+          if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
+          if(r.status==='cancelled'||r.status==='rejected')return json(env,req,409,{error:'Esta recarga ya no está activa; genera una nueva'});
+          const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
+          if(!r.receipt&&rechargeExpired(r))return json(env,req,410,{error:'Este código venció; genera una recarga nueva y paga con el código nuevo'});
+          r.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString(),hash:await receiptHash(data)};r.status='receipt_uploaded';r.adminNotice={type:'recharge_receipt',seen:false,at:new Date().toISOString()};
+          r.fraud=await fraudCheckRecharge(env,r);await saveRecharge(env,r);
+          const fraudWarn=r.fraud.level==='critical'||r.fraud.level==='high';
+          await notifyKrave(env,['admin',r.username],'recharge_receipt',fraudWarn?'⚠️ Comprobante repetido':'📎 Comprobante recibido',`@${r.username} subió comprobante · ${correspondingCoins(r).toLocaleString('es-MX')} coins · código ${r.code}`+(fraudWarn?' · ⚠️ '+r.fraud.reasons.join('; '):''),'recharge-receipt:'+r.code+':'+r.receipt.uploadedAt);
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r,admin)});
+        }
+        if(action==='recharges'){
+          if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta'});
+          const rs=await listRecharges(env,admin?null:account.username),bank=await paymentConfig(env);await cleanupRecharges(env,rs,bank);
+          const visible=admin?rs.filter(r=>r.status!=='cancelled').slice(0,100):visibleClientRecharges(rs,bank);
+          const balances=new Map();
+          if(admin)for(const name of [...new Set(visible.map(r=>r.username).filter(Boolean))])balances.set(name,centsCoins((await getWallet(env,name)).balanceCents));
+          const pending=rs.filter(r=>['pending','receipt_uploaded'].includes(r.status));
+          return json(env,req,200,{ok:true,recharges:visible.map(r=>{const out=publicRecharge(r,admin);if(admin){out.accountCoins=balances.get(r.username)??0;out.balanceAfterCoins=out.accountCoins+out.coinsToCredit;}return out;}),bank,pendingReceipts:admin?rs.filter(r=>r.status==='receipt_uploaded').length:0,pendingRecharges:admin?pending.length:0,pendingCoins:admin?pending.reduce((a,r)=>a+correspondingCoins(r),0):0});
+        }
+        if(action==='approve-recharge'||action==='reject-recharge'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          const r=await getRecharge(env,String(input.code||'').toUpperCase());if(!r)return json(env,req,404,{error:'Recarga no encontrada'});
+          if(input.confirm!==true)return json(env,req,400,{error:'Confirma Sí o No antes de decidir este pago'});
+          if(action==='reject-recharge'){
+            if(r.status==='approved')return json(env,req,409,{error:'Recarga ya aprobada'});
+            if(r.status==='cancelled'||r.status==='rejected')return json(env,req,200,{ok:true,duplicate:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
+            r.status='rejected';r.rejectedAt=new Date().toISOString();r.rejectedBy='Admin';await saveRecharge(env,r);await notifyKrave(env,['admin',r.username],'recharge_rejected','❌ Recarga rechazada',`@${r.username} · código ${r.code}`,'recharge-rejected:'+r.code);
+            return json(env,req,200,{ok:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
+          }
+          if(r.status==='approved')return json(env,req,200,{ok:true,duplicate:true,recharge:publicRecharge(r,true),wallet:publicWallet(await getWallet(env,r.username),true)});
+          if(r.status==='cancelled'||r.status==='rejected')return json(env,req,409,{error:'Esta recarga ya no está activa'});
+          if(r.receipt){r.fraud=await fraudCheckRecharge(env,r);await saveRecharge(env,r);
+           if((r.fraud.level==='critical'||r.fraud.level==='high')&&input.fraudOverride!==true)return json(env,req,409,{error:'⚠️ Antifraude: '+r.fraud.reasons.join('; ')+'. Revisa el comprobante; si de verdad llegó otro pago, aprueba de nuevo confirmando la alerta.',fraud:r.fraud,needsFraudOverride:true});
+           if(input.fraudOverride===true)r.fraudOverride={at:new Date().toISOString(),by:'Admin',level:r.fraud.level};}
+          const coins=correspondingCoins(r),approvedMXN=Math.round(Number(r.amountMXN||coinsToMXN(coins))*100)/100;
+          if(!(coins>0)||coins>1000000)return json(env,req,400,{error:'Coins de la recarga inválidos'});
+          const moved=await walletMove(env,r.username,coinCents(coins),'recharge',`Recarga aprobada ${r.code}`,'recharge:'+r.code);
+          r.status='approved';r.approvedMXN=approvedMXN;r.coins=coins;r.coinsCredited=coins;r.coinScaleVersion=COIN_SCALE_VERSION;r.approvedAt=new Date().toISOString();r.approvedBy='Admin';r.confirmedByAdmin=true;await saveRecharge(env,r);
+          return json(env,req,200,{ok:true,recharge:publicRecharge(r,true),wallet:publicWallet(moved.wallet,true)});
+        }
+        if(action==='admin-set-coins'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          if(input.confirm!==true)return json(env,req,400,{error:'Confirma Sí antes de cambiar el saldo'});
+          const username=normUsername(input.username);const u=await getUser(env,username);if(!u)return json(env,req,404,{error:'Usuario no existe'});
+          const cancel=input.mode==='cancel';
+          const balanceCoins=cancel?0:Math.round(Number(input.balanceCoins)*100)/100;
+          if(!Number.isFinite(balanceCoins)||balanceCoins<0||balanceCoins>1000000)return json(env,req,400,{error:'Saldo exacto inválido: escribe de 0 a 1,000,000 coins'});
+          const moved=await walletSetBalance(env,username,coinCents(balanceCoins),cancel?'admin_cancel_coins':'admin_set_balance',String(input.note||(cancel?'Coins cancelados por Admin desde Cuentas':'Saldo exacto fijado por Admin desde Cuentas')).slice(0,160));
+          return json(env,req,200,{ok:true,mode:cancel?'cancel':'set',beforeCoins:centsCoins(moved.beforeCents),deltaCoins:centsCoins(moved.deltaCents),user:{...publicUser(u),coins:centsCoins(moved.wallet.balanceCents)},wallet:publicWallet(moved.wallet,true)});
+        }
+        if(action==='admin-adjust-coins'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          if(input.confirm!==true)return json(env,req,400,{error:'Confirma Sí antes de ajustar coins'});
+          const username=normUsername(input.username);const u=await getUser(env,username);if(!u)return json(env,req,404,{error:'Usuario no existe'});
+          const coins=Math.round(Number(input.coins||0)*100)/100;if(!coins||Math.abs(coins)>1000000)return json(env,req,400,{error:'Cantidad de coins inválida'});
+          const moved=await walletMove(env,username,coinCents(coins),'admin_adjust',String(input.note||'Ajuste Admin').slice(0,160),null);
+          return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(moved.wallet.balanceCents)},wallet:publicWallet(moved.wallet,true)});
+        }
+      }
+      if(action==='own-ig-service-accounts'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver las cuentas propias activas'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+        const{accounts,tasks}=await loadOwnIg(env),pub=publicOwnIg(accounts,tasks);
+        const list=pub.accounts.filter(a=>admin||a.ready).map(a=>({id:a.id,username:a.username,ready:a.ready,statusText:a.statusText,mode:a.mode,tasksDone:a.tasksDone,nextAllowedAt:a.nextAllowedAt}));
+        return json(env,req,200,{ok:true,accounts:list,readyAccounts:list.filter(a=>a.ready).length,priceCoins:OWN_IG_PRICE_COINS,maxComments:OWN_IG_MAX_COMMENTS,limits:{perAccountPerDay:OWN_IG_DAILY_DEFAULT,cooldownMinutes:'12-25 aleatorio',quietHours:'23:00-07:00 America/Mexico_City'}});
+      }
+      if (action === 'catalog') {
+        const snap = await snapshotCatalog(env, req, input, admin, ctx);
+        if (snap) return snap;
+        const prep = await preparedCatalog(env, !!input.refresh && admin);
+        const sort=String(input.sort||'recommended');
+        let list = prep.sorted[sort] || prep.sorted.recommended;
+        if (input.network || input.type || input.category || input.q) {
+          const q = input.q ? norm(input.q) : '';
+          list = list.filter(sv => (!input.network || sv.network === input.network) && (!input.type || sv.type === input.type) && (!input.category || brandText(sv.category) === brandText(input.category)) && (!q || (sv._search || norm(`${sv.id} ${sv.category} ${sv.name}`)).includes(q)));
+        }
+        const total = list.length, offset = Math.max(0, Number(input.offset || 0)), limit = Math.min(500, Math.max(1, Number(input.limit || 100)));
+        const pageKey = (!input.network && !input.type && !input.category && !input.q) ? `${admin?1:0}|${sort}|${offset}|${limit}` : null;
+        if (pageKey && prep.pageCache.has(pageKey)) return jsonRaw(env, req, 200, prep.pageCache.get(pageKey));
+        const body = { total, totalCatalog:prep.services.length, pricing:{coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(prep.cfg.anchorMXN),anchor:'Instagram Seguidores 100,000 = '+(mxnToCoins(prep.cfg.anchorMXN)*100).toLocaleString('es-MX')+' coins'}, categories:prep.categories, syncedAt:new Date(prep.at).toISOString(), services:list.slice(offset, offset+limit).map(sv=>publicService(sv,prep.prices,admin)) };
+        const text = JSON.stringify(body);
+        if (pageKey) prep.pageCache.set(pageKey, text);
+        return jsonRaw(env, req, 200, text);
+      }
+      if(action==='analyze-link'||action==='generate-comments'||action==='analyze-photo'){
+        const link=String(input.link||'').trim();
+        if(!link&&action!=='analyze-photo')return json(env,req,400,{error:'Pega primero el enlace de la foto: KraveAI lo lee antes de generar los comentarios.'});
+        const analyzed=action==='analyze-photo'?await analyzeUploadedPhoto(env,input.image):await analyzeIgLink(env,link);
+        const manualName=String(input.name||'').trim().slice(0,60),manualContext=String(input.context||'').trim().slice(0,160);
+        const name=manualName||analyzed.name||'';
+        /* Nada de caption: solo lo visto en la foto + lo que la persona
+           escribió como contexto. */
+        const merged=commentDetailsFrom('',manualContext);
+        const details=[...new Set([...(analyzed.details||[]),...merged.details])].slice(0,8);
+        const context=manualContext||analyzed.context||merged.labels.join(' · ');const gender=analyzed.gender||merged.gender||input.gender||'';
+        if(action==='analyze-link'||action==='analyze-photo'){
+          const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
+          const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender,Array.isArray(input.exclude)?input.exclude.slice(0,1000):[]):[];
+          return json(env,req,200,{ok:true,...analyzed,name,context,details,gender,comments,unique:new Set(comments.map(commentCoreKey)).size});
+        }
+        if(!analyzed.read&&!manualContext)return json(env,req,422,{error:'No pude verificar la foto/video con visión, así que no generé comentarios inventados. Sube la foto o escribe qué se ve y genero sobre eso.',analysis:analyzed});
+        const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
+        const comments=naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender);
+        const unique=new Set(comments.map(commentCoreKey)).size;
+        return json(env,req,200,{ok:true,name,context,details,gender,detected:analyzed.detected,analysis:{...analyzed,name,context,details,gender},comments,unique});
+      }
+      if(action==='intelligence-audit'){if(!admin)return json(env,req,401,{error:'Admin requerido'});return json(env,req,200,await intelligenceAudit(env));}
+      if(action==='pricing-config'){const cfg=await pricingConfig(env);return json(env,req,200,admin?{ok:true,...cfg,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)}:{ok:true,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)});}
+      if(action==='set-pricing-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});const cfg=mergePricing({...await pricingConfig(env),anchorMXN:input.anchorMXN,fxMXN:input.fxMXN,minMargin:input.minMargin,floors:input.floors});await env.KRAVE_SMM.put('pricing-config',JSON.stringify(cfg));invalidateCatalog();return json(env,req,200,{ok:true,...cfg});}
+      if(action==='payment-config'){return json(env,req,200,await paymentConfig(env));}
+      if(action==='set-payment-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const prev=await paymentConfig(env);const pick=(...keys)=>{for(const k of keys)if(input[k]!=null)return input[k];return undefined;};const merged={...prev};const fields={bank:pick('bank'),holder:pick('holder','cardHolder'),clabe:pick('clabe'),account:pick('account'),cardLink:pick('cardLink','card'),binancePayId:pick('binancePayId','binanceId'),usdtAddress:pick('usdtAddress'),usdtNetwork:pick('usdtNetwork'),usdtRateMXN:pick('usdtRateMXN','usdtRate')};for(const[k,v]of Object.entries(fields))if(v!==undefined)merged[k]=v;merged.clabe=String(merged.clabe||'').replace(/\D/g,'').slice(0,18);merged.account=String(merged.account||'').replace(/[^\d-]/g,'').slice(0,30);merged.bank=String(merged.bank||'').slice(0,80);merged.holder=String(merged.holder||'').slice(0,120);merged.cardLink=String(merged.cardLink||'').slice(0,300);merged.binancePayId=String(merged.binancePayId||'').trim().slice(0,80);merged.usdtAddress=String(merged.usdtAddress||'').trim().slice(0,120);merged.usdtNetwork=String(merged.usdtNetwork||'').slice(0,30);const cfg=normalizePaymentConfig(merged);if(cfg.cardLink&&!/^https:\/\//.test(cfg.cardLink))return json(env,req,400,{error:'El enlace de tarjeta debe empezar con https://'});if(cfg.clabe&&cfg.clabe.length!==18)return json(env,req,400,{error:'La CLABE debe tener 18 dígitos'});await env.KRAVE_SMM.put('payment-config',JSON.stringify(cfg));const saved=await paymentConfig(env);await cleanupRecharges(env,await listRecharges(env),saved);return json(env,req,200,{ok:true,...saved,methods:Object.fromEntries(Object.keys(RECHARGE_METHODS).map(m=>[m,methodConfigured(saved,m)]))});}
+      if(action==='create-payment'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para pedir'});
+        const prep=await preparedCatalog(env),svc=prep.byId.get(Number(input.service));if(!svc)return json(env,req,400,{error:'Servicio no existe'});
+        const sale=effectivePrice(svc,prep.prices);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});if(sale.price<svc._minSafePrice)return json(env,req,409,{error:'Precio bajo costo seguro: no se cobra para no perder'}); // cargo = precio premium, jamás costo API
+        let customLines;try{customLines=parseCustomComments(svc,input);}catch(e){return json(env,req,e.status||400,{error:e.message});}const quantity=customLines?customLines.length:Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
+        let u;try{u=new URL(link.startsWith('http')?link:`https://${link}`);}catch{return json(env,req,400,{error:'Enlace inválido'});}
+        const cfg=await paymentConfig(env);const bankConfigured=!!(cfg.clabe||cfg.account);
+        let code=payCode();while(await getPayment(env,code))code=payCode();
+        const pay={code,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{comments:customLines.join('\n'),customComments:customLines.length}:{}) ,amountMXN:orderAmountMXN(svc,sale.price,quantity),amountCoins:mxnToCoins(orderAmountMXN(svc,sale.price,quantity)),coinScaleVersion:COIN_SCALE_VERSION,concept:code,status:'pending',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+86400000).toISOString()};
+        await savePayment(env,pay);const order=await syncPaymentOrder(env,pay,svc);return json(env,req,200,{ok:true,payment:publicPayment(pay,admin),order:publicOrder(order,admin),bank:cfg,bankConfigured,instructions:bankConfigured?`Transfiere exactamente $${pay.amountMXN.toFixed(2)} MXN (pesos mexicanos) a ${cfg.bank||'la cuenta indicada'}${cfg.clabe?' CLABE '+cfg.clabe:cfg.account?' cuenta '+cfg.account:''} y pon como concepto ${code}. Total: ${mxnToCoins(pay.amountMXN).toLocaleString('es-MX')} coins.`:'Pedido registrado. Admin aún debe configurar la cuenta bancaria para pagar.'});
+      }
+      if(action==='upload-receipt'){const code=String(input.code||'').toUpperCase(),pay=await getPayment(env,code);if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});
+        const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
+        pay.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};pay.status='receipt_uploaded';await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay,admin),order:publicOrder(order,admin)});}
+      if(action==='payment-status'){const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});return json(env,req,200,{payment:publicPayment(pay,admin),bank:await paymentConfig(env)});}
+      if(action==='payments'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];const list=[];for(const code of idx.slice(0,100)){const pay=await getPayment(env,code);if(pay)list.push(admin&&input.includeReceipt?{...pay,amountCoins:mxnToCoins(pay.amountMXN)}:publicPayment(pay,true));}return json(env,req,200,{payments:list});}
+      if(action==='confirm-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});
+        if(pay.status!=='paid'&&input.createOrder!==false&&!pay.order){const prep=await preparedCatalog(env);const svc=prep.byId.get(pay.service);if(!svc)return json(env,req,409,{error:'Servicio ya no existe: no se ordenó'});const minTotal=svc._minSafePrice*pay.quantity/1000;if(pay.amountMXN<minTotal)return json(env,req,409,{error:'El costo subió y el pago ya no deja ganancia mínima: no se ordenó, revisar con Admin',minTotalMXN:+minTotal.toFixed(2)});}
+        if(pay.status!=='paid'){
+          if(input.createOrder!==false&&!pay.order){
+            try{const sent=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity),...(pay.comments?{comments:String(pay.comments)}:{})});
+              if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
+              pay.order=sent.order;pay.orderedAt=new Date().toISOString();
+            }catch(e){pay.lastError=e.message||'No se pudo enviar con KraveAI';await savePayment(env,pay);const failed=await syncPaymentOrder(env,pay);failed.status='send_failed';failed.lastError=pay.lastError;await saveOrder(env,failed);throw e;}
+          }
+          pay.status='paid';pay.paidAt=new Date().toISOString();pay.confirmedBy='Admin';pay.lastError=null;
+          await savePayment(env,pay);}
+        let order=await syncPaymentOrder(env,pay);if(order?.providerOrder){order=await refreshOrder(env,order);scheduleOwnIgAutoComment(env,ctx,order);}
+        return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:order?publicOrder(order,true):null});}
+      if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:publicOrder(order,admin)});}
+
+      if(action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'||action==='avg-times'){
+        if(!admin&&!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
+        if(action==='ticket-queue'){
+          await monitorIncidents(env,null,30).catch(()=>null);
+          const allOrders=await listOrders(env),speedPending=pendingSpeedTickets(allOrders),cancelPending=pendingCancelTickets(allOrders);
+          const tickets=[];
+          if(cancelPending.length)tickets.push({request:'Cancel',ids:cancelPending,message:`Please cancel these orders, they have not delivered anything after speed up and we will reorder with a faster service: ${cancelPending.join(', ')}. Thank you.`});
+          if(speedPending.length)tickets.push({request:'Speed Up',ids:speedPending,message:`Please speed up these orders, they have not started or are moving too slowly: ${speedPending.join(', ')}. Thank you.`});
+          const pending=[...new Set([...cancelPending,...speedPending])];
+          if(pending.length)await notifyKrave(env,['admin'],'ticket_pending','🎫 Ticket automático en proceso',`Estoy enviando ticket para ${pending.length} pedido(s): ${pending.join(', ')}`,'ticket-queue:'+pending.join(','));
+          return json(env,req,200,{ok:true,pending,speedPending,cancelPending,tickets,subject:'Order',request:tickets[0]?.request||'Speed Up',message:tickets[0]?.message||null,checkedAt:new Date().toISOString()});
+        }
+        if(action==='avg-times'){
+          const incoming=input.times&&typeof input.times==='object'?input.times:{};
+          const clean={};for(const [k,v] of Object.entries(incoming)){const id=String(k).replace(/\D/g,''),mins=Number(v);if(id&&mins>0&&mins<100000)clean[id]=Math.round(mins);}
+          const prev=await env.KRAVE_SMM.get('service-avg-times','json').catch(()=>null)||{};
+          const times={...(prev.times||{}),...clean};
+          await env.KRAVE_SMM.put('service-avg-times',JSON.stringify({times,updatedAt:new Date().toISOString()}));
+          return json(env,req,200,{ok:true,saved:Object.keys(clean).length,total:Object.keys(times).length});
+        }
+        if(action==='rescue-status'){
+          const wanted=new Set((input.providerOrders||[]).map(String));
+          let orders=(await listOrders(env)).filter(o=>!wanted.size||wanted.has(String(o.providerOrder||'')));
+          if(input.refresh)for(const o of orders)await refreshOrder(env,o).catch(()=>o);
+          orders=(await listOrders(env)).filter(o=>!wanted.size||wanted.has(String(o.providerOrder||'')));
+          return json(env,req,200,{ok:true,orders:orders.map(o=>({id:o.id,providerOrder:o.providerOrder,username:o.username,service:o.service,type:o.type,quantity:o.quantity,delivered:o.delivered,remains:o.remains,status:o.providerStatus||o.status,orderedAt:o.orderedAt||o.createdAt,serviceCancel:o.serviceCancel,rescueState:o.rescueState||null,rescueCheckedAt:o.rescueCheckedAt||null,replacementProviderOrder:o.replacementProviderOrder||null,rescueCandidates:(o.rescuePlan?.candidates||[]).map(c=>({id:c.id,avgMins:c.avgMins||null,estMins:c.estMins||null,minsSource:c.minsSource||null,costMXN:c.costMXN})),incidents:(o.incidents||[]).map(i=>({type:i.type,status:i.status,ticketId:i.ticketId||null,ticketSentAt:i.ticketSentAt||null,ticketReplyAt:i.ticketReplyAt||null,ticketAttempts:i.ticketAttempts||null,actionLabel:i.actionLabel}))})),checkedAt:new Date().toISOString()});
+        }
+        if(action==='ticket-open'){
+          const open=[];for(const o of await listOrders(env))for(const inc of (o.incidents||[]))if(inc.ticketId&&inc.status!=='resolved')open.push({ticketId:String(inc.ticketId),providerOrder:String(o.providerOrder||''),username:o.username||'',lastReplyAt:inc.ticketReplyAt||null,lastReply:inc.ticketReply?ticketReplyText(inc.ticketReply):null});
+          return json(env,req,200,{ok:true,open,checkedAt:new Date().toISOString()});
+        }
+        const ticketId=String(input.ticketId||'').replace(/\D/g,'').slice(0,20);
+        if(action==='ticket-reply'){
+          if(!ticketId||!String(input.text||'').trim())return json(env,req,400,{error:'Falta número de ticket o respuesta'});
+          const providerOrders=Array.isArray(input.providerOrders)?input.providerOrders.map(x=>String(x).replace(/\D/g,'')).filter(Boolean).slice(0,50):[];
+          const r=await recordTicketReply(env,ticketId,input.text,input.status||'',providerOrders);
+          return json(env,req,200,{ok:true,ticketId,...r});
+        }
+        const providerOrders=Array.isArray(input.providerOrders)?input.providerOrders.map(x=>String(x).replace(/\D/g,'')).filter(Boolean).slice(0,50):[];
+        if(!ticketId||!providerOrders.length)return json(env,req,400,{error:'Falta número de ticket o pedidos'});
+        const marked=await markTicketSent(env,ticketId,providerOrders);
+        return json(env,req,200,{ok:true,ticketId,providerOrders,marked});
+      }
+if(action==='support-history'||action==='support-send'||action==='support-admin-list'||action==='support-admin-reply'||action==='support-admin-agent'){
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Soporte no configurado'});
+        if(action==='support-admin-list'||action==='support-admin-reply'||action==='support-admin-agent'){
+          if(!admin)return json(env,req,401,{error:'Admin requerido'});
+          if(action==='support-admin-agent')return json(env,req,200,await kravionAgentData(env));
+          if(action==='support-admin-list'){
+            const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
+            const threads=[];for(const u of idx.slice(0,50)){const t=await supportThread(env,u);if(t.messages.length){const ew=await ensureWalletLevel(env,u).catch(()=>({level:null}));threads.push({username:u,level:ew.level,updatedAt:t.updatedAt,last:t.messages[t.messages.length-1],messages:t.messages.slice(-20)});}}threads.sort((a,b)=>Number(b.level?.rank||0)-Number(a.level?.rank||0)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+            threads.sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+            return json(env,req,200,{ok:true,threads});
+          }
+          const username=String(input.username||'').trim().toLowerCase().replace(/^@/,'');
+          const text=brandText(String(input.text||'').slice(0,1200));
+          if(!username||!text)return json(env,req,400,{error:'Falta cliente o mensaje'});
+          const t=await supportThread(env,username);
+          t.messages.push({from:'admin',text,at:new Date().toISOString()});
+          await saveSupportThread(env,t);
+          await notifyKrave(env,[username],'support_reply','💬 Karmean te respondió en KraveAI',text.slice(0,180),'support-admin:'+username+':'+Date.now());
+          return json(env,req,200,{ok:true,messages:t.messages.slice(-30)});
+        }
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para hablar con Kravion'});
+        const thread=await supportThread(env,account.username);
+        if(action==='support-history')return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),greeting:'Karmean está ocupado o durmiendo, pero yo puedo resolver: soy Kravion, el Supremo, guardián de KraveAI 🛡️ Cuéntame el problema y lo reviso en vivo.'});
+        const text=String(input.text||'').trim().slice(0,1000);
+        if(!text)return json(env,req,400,{error:'Escribe tu problema'});
+        const recent=thread.messages.filter(m=>m.from==='client'&&Date.now()-Date.parse(m.at||0)<3600000).length;
+        if(recent>=30)return json(env,req,429,{error:'Kravion ya tiene tu caso. Espera un poco antes de escribir más.'});
+        thread.messages.push({from:'client',text:brandText(text),at:new Date().toISOString()});
+        const resolved=await supportResolve(env,account,text,admin);
+        thread.messages.push({from:'kravion',text:brandText(resolved.reply),action:resolved.action,agent:resolved.agent||null,at:new Date().toISOString()});
+        await saveSupportThread(env,thread);
+        await notifyKrave(env,['admin'],'support_client','🛡️ Kravion atendió a @'+account.username,`${resolved.level&&resolved.level.rank>0?'◆ '+resolved.level.name+' VIP · prioridad '+resolved.level.priority+' · ':''}${brandText(text).slice(0,140)} → ${resolved.action}${resolved.escalate?' · necesita a Karmean':''}`,'support:'+account.username+':'+Date.now());
+        await notifyKrave(env,[account.username],'support_reply','💬 Kravion te respondió',brandText(resolved.reply).slice(0,180),'support-reply:'+account.username+':'+Date.now());
+        return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action,agent:resolved.agent||null});
+      }
+      if(action==='catalog-updates'||action==='catalog-update-post'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver las actualizaciones'});
+        if(action==='catalog-update-post'){if(!admin)return json(env,req,401,{error:'Admin requerido'});return json(env,req,200,await postCreatorUpdate(env,input));}
+        return json(env,req,200,publicUpdates(await catalogUpdates(env,!!input.refresh)));
+      }
+      if(action==='notifications'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver notificaciones'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Notificaciones no configuradas'});
+        const since=String(input.since||'');
+        const all=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
+        const mine=all.filter(n=>(n.audiences||[]).includes(admin?'admin':account.username)&&(!since||String(n.createdAt)>since)).slice(0,100);
+        return json(env,req,200,{ok:true,notifications:mine,latest:mine[0]?.createdAt||since||null,checkedAt:new Date().toISOString(),admin});
+      }
+      if(action==='incidents'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver tus incidencias'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
+        await monitorIncidents(env,admin?null:account.username,30).catch(()=>null);
+        let list=await listOrders(env);if(!admin)list=list.filter(o=>o.username===account.username);
+        const incidents=allPublicIncidents(list,admin);
+        const watched=list.filter(o=>o.providerOrder&&!o.ownService);return json(env,req,200,{ok:true,incidents,open:incidents.filter(i=>i.status!=='resolved').length,monitoring:{orders:watched.length,refillProtected:watched.filter(o=>o.serviceRefill).length,active:watched.filter(o=>/pending|processing|progress/i.test(o.providerStatus||o.status||'')).length},checkedAt:new Date().toISOString(),admin,automatic:true});
+      }
+      if(action==='orders'||action==='order-status'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver tus pedidos'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'Pedidos no configurados'});
+        let list=await listOrders(env);
+        if(!admin)list=list.filter(o=>o.username===account.username);
+        list=await syncOwnServiceOrders(env,list);
+        await retryPendingRefunds(env,list);
+        if(action==='order-status'){
+          const wanted=String(input.id||input.code||input.order||'');
+          let o=list.find(x=>x.id===wanted||String(x.providerOrder||'')===wanted||x.paymentCode===wanted);
+          if(!o)return json(env,req,404,{error:'Pedido no encontrado'});
+          if(o.ownService)o=(await syncOwnServiceOrders(env,[o]))[0];else if(o.providerOrder)o=await refreshOrder(env,o);
+          return json(env,req,200,{ok:true,order:publicOrder(o,admin),checkedAt:new Date().toISOString()});
+        }
+        if(admin&&ctx?.waitUntil)ctx.waitUntil(processOwnIgQueue(env).catch(()=>null));
+        if(input.refresh!==false){
+          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>15000)).slice(0,30);
+          for(let i=0;i<active.length;i+=5)await Promise.all(active.slice(i,i+5).map(o=>refreshOrder(env,o)));
+          list=await listOrders(env);if(!admin)list=list.filter(o=>o.username===account.username);
+        }
+        const incidents=allPublicIncidents(list,admin);return json(env,req,200,{ok:true,orders:list.slice(0,100).map(o=>publicOrder(o,admin)),incidents,openIncidents:incidents.filter(i=>i.status!=='resolved').length,checkedAt:new Date().toISOString(),admin});
+      }
+      if (action === 'set-price') {
+        if (!admin) return json(env, req, 401, { error:'Admin requerido' });
+        if (!env.KRAVE_SMM) return json(env, req, 503, { error:'KraveAI no configurado' });
+        const id = String(Number(input.service)); if (!(Number(id)>0)) return json(env, req, 400, { error:'Servicio inválido' });
+        const p = await prices(env);
+        if (input.price === null || input.price === '') delete p[id]; // vuelve al precio automático premium
+        else { const price = input.priceCoins!=null ? coinsToMXN(input.priceCoins) : Number(input.price); if (!(price>0)) return json(env, req, 400, { error:'Precio inválido' });
+          const prep = await preparedCatalog(env);
+          const svc = prep.byId.get(Number(id)); if (!svc) return json(env, req, 400, { error:'Servicio no existe' });
+          if (price < svc._minSafePrice) return json(env, req, 409, { error:`Precio bajo costo seguro: mínimo ${mxnToCoins(svc._minSafePrice).toLocaleString('es-MX')} coins / 1,000 ($${svc._minSafePrice.toFixed(2)} MXN) para no perder`, minSafePricePer1000:svc._minSafePrice, minSafeCoinsPer1000:mxnToCoins(svc._minSafePrice), autoPricePer1000:svc._autoPrice, autoPriceCoinsPer1000:mxnToCoins(svc._autoPrice) });
+          p[id] = { price, priceCoins:mxnToCoins(price), currency:'MXN', enabled:input.enabled !== false, updatedAt:new Date().toISOString() }; }
+        await env.KRAVE_SMM.put('sale-prices', JSON.stringify(p)); invalidateCatalog();
+        return json(env, req, 200, { ok:true, service:Number(id), sale:p[id] || null });
+      }
+      if (action === 'balance') { if (!admin) return json(env, req, 401, { error:'Admin requerido' }); return json(env, req, 200, await provider(env,'balance')); }
+      if (action === 'add') {
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if (!account) return json(env, req, 401, { error:'Inicia sesión con tu cuenta para pedir' });
+        if(Number(input.service)===OWN_IG_SERVICE_ID){
+          if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+          const requestId=String(input.requestId||'').slice(0,80);
+          if(!admin&&!requestId)return json(env,req,400,{error:'Falta identificador del pedido'});
+          if(requestId){const existing=(await listOrders(env)).find(o=>o.requestId===requestId&&o.username===account.username);if(existing){await syncOwnServiceOrders(env,[existing]);return json(env,req,200,{ok:true,order:existing.id,record:publicOrder(existing,admin),duplicate:true,coinsCharged:existing.coinsCharged||0,wallet:admin?null:publicWallet(await getWallet(env,account.username))});}}
+          const lines=String(input.comments||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+          const quantity=Number(input.quantity);
+          if(!Number.isInteger(quantity)||quantity<1||quantity>OWN_IG_MAX_COMMENTS||lines.length!==quantity)return json(env,req,400,{error:`Cuentas propias: escribe de 1 a ${OWN_IG_MAX_COMMENTS} comentarios, uno por línea, y que la cantidad coincida. Llevas ${lines.length}. No se descontó nada.`});
+          if(new Set(lines.map(commentCoreKey)).size!==lines.length)return json(env,req,400,{error:'Hay comentarios repetidos: cada uno debe ser diferente. No se descontó nada.'});
+          if(lines.some(x=>x.length>500)||lines.join('\n').length>50000)return json(env,req,400,{error:'Cada comentario puede tener máximo 500 caracteres. No se descontó nada.'});
+          const rawLink=String(input.link||'').trim();
+          const link=await resolveIgExactLink(rawLink),shortcode=igShortcode(link);
+          if(!link||!shortcode)return json(env,req,400,{error:/instagram\.com\/share\//i.test(rawLink)?'Instagram no dejó resolver ese enlace compartido a la foto o reel exacto. Pega de nuevo el enlace de Compartir o el URL /p/ o /reel/. No se descontó nada.':'Pega el URL exacto de una foto o reel de Instagram. No se descontó nada.'});
+          const selectedIds=[...new Set((Array.isArray(input.ownAccountIds)?input.ownAccountIds:[]).map(x=>String(x)).filter(Boolean))].slice(0,50);
+          if(!selectedIds.length)return json(env,req,400,{error:'Selecciona al menos una cuenta propia activa. No se descontó nada.'});
+          const beforeState=await loadOwnIg(env);
+          const selected=selectedIds.map(id=>beforeState.accounts.find(a=>a.id===id));
+          if(selected.some(a=>!a||!ownIgReady(a)))return json(env,req,409,{error:'Una cuenta seleccionada ya no está activa. Recarga la lista y elige una cuenta 🟢 ACTIVA. No se descontó nada.'});
+          if(selected.some(a=>String(input.link||'').toLowerCase().includes('/'+a.username+'/')))return json(env,req,400,{error:'Una cuenta propia no puede comentar su propia foto. Elige otra cuenta o otro enlace. No se descontó nada.'});
+          const amountCoins=quantity*OWN_IG_PRICE_COINS,amountMXN=coinsToMXN(amountCoins);
+          let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:OWN_IG_SERVICE_ID,serviceName:'Instagram Comentarios · Cuentas propias',network:'instagram',type:'comments',link,shortcode,quantity,customComments:quantity,ownService:true,ownAccountIds:selectedIds,ownUsernames:selected.map(a=>a.username),amountMXN,amountCoins,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'queued',providerStatus:'En cola · cuentas propias',providerOrder:null,delivered:0,remains:quantity,createdAt:new Date().toISOString()};
+          let debit=null;
+          if(!admin){
+            const before=await getWallet(env,account.username);
+            if(before.balanceCents<coinCents(amountCoins))return json(env,req,409,{error:`Coins insuficientes: tienes ${centsCoins(before.balanceCents)} y necesitas ${amountCoins}. Recarga ${Math.round((amountCoins-centsCoins(before.balanceCents))*100)/100} coins. No se creó ningún pedido.`,coins:centsCoins(before.balanceCents),needed:amountCoins,missing:Math.round((amountCoins-centsCoins(before.balanceCents))*100)/100});
+            try{debit=await walletMove(env,account.username,-coinCents(amountCoins),'order',`Pedido ${record.id} · Comentarios cuentas propias`,'order:'+requestId);}
+            catch(e){return json(env,req,e.status||409,{error:e.message,coins:e.coins??null,needed:e.needed??amountCoins,missing:e.missing??null});}
+            if(debit.duplicate)return json(env,req,409,{error:'Este pedido ya se está procesando. Revisa Pedidos.',wallet:publicWallet(debit.wallet)});
+            record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);record.level=walletLevel(debit.wallet);record.levelRank=record.level.rank;
+          }
+          try{
+            record=await saveOrder(env,record);
+            const queued=await ownIgSerial(async()=>{
+              const{accounts,tasks}=await loadOwnIg(env);
+              const chosen=selectedIds.map(id=>accounts.find(a=>a.id===id));
+              if(chosen.some(a=>!a||!ownIgReady(a)))throw Object.assign(new Error('Una cuenta seleccionada dejó de estar activa antes de encolar'),{status:409});
+              const seqByAccount=new Map(),created=[],snapshotTasks=[...tasks],baseByAccount=new Map(chosen.map(a=>[a.id,ownIgServiceBase(a,snapshotTasks)]));
+              lines.forEach((comment,i)=>{
+                const a=chosen[i%chosen.length],seq=seqByAccount.get(a.id)||0;seqByAccount.set(a.id,seq+1);
+                const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link,shortcode,comment,status:'queued',processor:a.mode==='muse'?'muse':'session',source:'own_service',orderId:record.id,client:account.username,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:ownIgServiceNextAt(a,snapshotTasks,seq,baseByAccount.get(a.id)),error:null};
+                tasks.push(task);created.push(task);
+              });
+              await saveOwnIg(env,accounts,tasks);
+              return created;
+            });
+            const allocation=selected.map(a=>({id:a.id,username:a.username,count:queued.filter(t=>t.accountId===a.id).length})).filter(x=>x.count>0);
+            record.ownAccounts=allocation;record.ownTaskIds=queued.map(t=>t.id);
+            record.ownTasks={done:0,failed:0,queued:queued.length,nextAttemptAt:queued.map(t=>t.nextAttemptAt).sort()[0]||null};
+            record=await saveOrder(env,record);await notifyOrder(env,record,'order_created','📦 Pedido en cola',`Comentarios cuentas propias · ${quantity} · @${account.username}`,'order-created:'+record.id);
+            return json(env,req,200,{ok:true,order:record.id,record:publicOrder(record,admin),service:OWN_IG_SERVICE_ID,quantity,saleTotalCoins:amountCoins,...(admin?{saleTotalMXN:amountMXN}:{}),coinsCharged:record.coinsCharged||0,queued:queued.length,accounts:allocation,nextAttemptAt:record.ownTasks.nextAttemptAt,wallet:admin?null:publicWallet(await getWallet(env,account.username))});
+          }catch(e){
+            record.status='send_failed';record.providerStatus='No se envió';record.lastError=e.message||'No se pudo encolar';
+            let refunded=false;
+            if(debit){try{await refundOrderCoins(env,record,coinCents(record.coinsCharged),'Reembolso automático: no se pudo encolar en cuentas propias','refund:'+record.id);refunded=coinCents(record.coinsRefunded)>=coinCents(record.coinsCharged);}catch{record.status='refund_pending';record.paymentStatus='refund_pending';}}
+            await saveOrder(env,record).catch(()=>{});
+            throw Object.assign(new Error('No se encoló: '+(e.message||'error')+(debit?(refunded?` · Se te regresaron ${record.coinsCharged} coins.`:' · Tus coins quedaron en reembolso automático, revisa Pedidos.'):'')),{status:e.status||502,orderRecord:publicOrder(record,admin),wallet:debit?publicWallet(await getWallet(env,account.username)):null});
+          }
+        }
+        const prep = await preparedCatalog(env), svc = prep.byId.get(Number(input.service));
+        if (!svc) return json(env, req, 400, { error:'Servicio no existe en catálogo sincronizado' });
+        const sale = effectivePrice(svc, prep.prices);
+        if (!sale.enabled || !(sale.price>0)) return json(env, req, 409, { error:'Precio a consultar' });
+        if (sale.price < svc._minSafePrice) return json(env, req, 409, { error:'Precio bajo costo seguro: no se ordena para no perder' });
+        let customLines; try { customLines = parseCustomComments(svc, input); } catch(e) { return json(env, req, e.status || 400, { error:e.message }); }
+        const quantity = customLines ? customLines.length : Number(input.quantity), link = String(input.link||'').trim();
+        if (!Number.isInteger(quantity) || quantity < svc.min || (svc.max && quantity > svc.max)) return json(env, req, 400, { error:`Cantidad debe estar entre ${svc.min} y ${svc.max}` });
+        let u; try { u = new URL(link.startsWith('http') ? link : `https://${link}`); } catch { return json(env, req, 400, { error:'Enlace inválido' }); }
+        if (!['http:','https:'].includes(u.protocol)) return json(env, req, 400, { error:'Enlace inválido' });
+        const extra = { service:String(svc.id), link:u.toString(), quantity:String(quantity) };
+        if (customLines) extra.comments = customLines.join('\n');
+        if (input.runs && svc.dripfeed) { extra.runs=String(Math.max(1,Number(input.runs))); extra.interval=String(Math.max(1,Number(input.interval||60))); }
+        const requestId=String(input.requestId||'').slice(0,80);
+        if(!admin&&!requestId)return json(env,req,400,{error:'Falta identificador del pedido'});
+        if(requestId&&env.KRAVE_SMM){const existing=(await listOrders(env)).find(o=>o.requestId===requestId&&o.username===account.username);if(existing){await retryPendingRefunds(env,[existing]);return json(env,req,200,{ok:true,order:existing.providerOrder,record:publicOrder(existing,admin),duplicate:true,wallet:admin?null:publicWallet(await getWallet(env,account.username))});}}
+        /* Combo foto/video (solo Instagram, tipos del combo, link de foto/reel):
+           tamaños normales a mitad de precio; Pequeño (5,000 me gusta base)
+           precio fijo exacto 5,000 coins = $500 MXN en foto o video, con
+           reparto interno validado aquí (suma 5,000 con todo activado) y
+           cantidades exactas del tamaño, para que el cargo no se pueda
+           manipular desde el cliente. Cada parte queda sobre costo. */
+        const comboEligible=input.combo===true&&svc.network==='instagram'&&['likes','views','comments','saves','shares'].includes(svc.type)&&/instagram\.com\/(p|reel|tv|share)\//i.test(link);
+        const comboIsPhoto=/instagram\.com\/p\//i.test(link);
+        const comboSmallQty={likes:5000,views:100000,comments:100,saves:1000,shares:1000};
+        const comboSmallCoins=comboIsPhoto?{likes:4800,comments:100,saves:70,shares:30}:{likes:2400,views:2400,comments:100,saves:70,shares:30};
+        const comboFixedSmall=comboEligible&&Number(input.comboSize)===5000&&comboSmallCoins[svc.type]!=null&&quantity===comboSmallQty[svc.type];
+        if(comboEligible&&Number(input.comboSize)===5000&&!comboFixedSmall)return json(env,req,400,{error:'El Servicio Premium Artista Pequeño tiene cantidades fijas. Recarga la app e inténtalo otra vez. No se descontó nada.'});
+        const comboHalf=comboEligible&&!comboFixedSmall;
+        const fullMXN=orderAmountMXN(svc,sale.price,quantity);
+        const amountMXN=comboFixedSmall?coinsToMXN(comboSmallCoins[svc.type]):comboHalf?Math.round(fullMXN/2*100)/100:fullMXN,amountCoins=comboFixedSmall?comboSmallCoins[svc.type]:mxnToCoins(amountMXN);
+        if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*2)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
+        let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length,commentsText:customLines.join('\n')}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboFixedSmall?'precio fijo 5,000 coins':'-50%',fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+        let debit=null;
+        if(!admin){
+          /* ESTRICTO: saldo menor que el cargo = no se guarda pedido, no se
+             descuenta nada y nunca se llama a crear el pedido. */
+          if(!(amountCoins>0))return json(env,req,409,{error:'Cargo en coins inválido: no se creó el pedido'});
+          const before=await getWallet(env,account.username);
+          if(before.balanceCents<coinCents(amountCoins))return json(env,req,409,{error:`Coins insuficientes: tienes ${centsCoins(before.balanceCents)} y necesitas ${amountCoins}. Recarga ${Math.round((amountCoins-centsCoins(before.balanceCents))*100)/100} coins. No se creó ningún pedido.`,coins:centsCoins(before.balanceCents),needed:amountCoins,missing:Math.round((amountCoins-centsCoins(before.balanceCents))*100)/100});
+          try{debit=await walletMove(env,account.username,-coinCents(amountCoins),'order',`Pedido ${record.id} · ${svc.name}`,'order:'+requestId);}
+          catch(e){return json(env,req,e.status||409,{error:e.message,coins:e.coins??null,needed:e.needed??amountCoins,missing:e.missing??null});}
+          if(debit.duplicate)return json(env,req,409,{error:'Este pedido ya se está procesando. Revisa Pedidos.',wallet:publicWallet(debit.wallet)});
+          record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);record.level=walletLevel(debit.wallet);record.levelRank=record.level.rank;
+        }
+        try{record=await saveOrder(env,record);}
+        catch(e){
+          if(debit){try{await refundOrderCoins(env,record,coinCents(amountCoins),'Reembolso automático: no se pudo registrar el pedido','refund:'+record.id);}catch{record.status='refund_pending';await saveOrder(env,record).catch(()=>{});}}
+          throw e;
+        }
+        let sent;
+        try{
+          sent=await provider(env,'add',extra);
+          if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
+        }catch(e){
+          record.status='send_failed';record.lastError=e.message||'No se pudo enviar con KraveAI';
+          let refunded=false;
+          if(debit){
+            try{await refundOrderCoins(env,record,coinCents(record.coinsCharged),'Reembolso automático: KraveAI no aceptó el pedido','refund:'+record.id);refunded=coinCents(record.coinsRefunded)>=coinCents(record.coinsCharged);}
+            catch{record.status='refund_pending';record.paymentStatus='refund_pending';}
+          }
+          await saveOrder(env,record).catch(()=>{});
+          throw Object.assign(new Error('No se envió con KraveAI: '+(e.message||'error de KraveAI')+(debit?(refunded?` · Se te regresaron ${record.coinsCharged} coins.`:' · Tus coins quedaron en reembolso automático, revisa Pedidos.'):'')),{status:e.status||502,orderRecord:publicOrder(record,admin),wallet:debit?publicWallet(await getWallet(env,account.username)):null});
+        }
+        /* KraveAI ya aceptó: desde aquí jamás se reembolsa por un fallo local
+           de guardado/consulta, porque el pedido sí existe. */
+        record.providerOrder=sent.order;record.orderedAt=new Date().toISOString();record.status='Pending';record.providerStatus='Pending';record.lastError=null;
+        try{record=await saveOrder(env,record);record=await refreshOrder(env,record);}
+        catch{await saveOrder(env,record).catch(()=>{});}
+        await notifyOrder(env,record,'order_created','📦 Pedido enviado',`${brandText(record.serviceName||svc.name||'Pedido KraveAI')} · ${Number(quantity||record.quantity||0).toLocaleString('es-MX')} · @${record.username||account.username}`,'order-created:'+record.id);
+        scheduleOwnIgAutoComment(env,ctx,record); /* cuenta propia comenta sola la foto del pedido */
+        return json(env, req, 200, { ok:true, order:sent.order, record:publicOrder(record,admin), service:svc.id, quantity, saleTotalCoins:record.amountCoins, ...(admin?{saleTotalMXN:record.amountMXN}:{}), coinsCharged:record.coinsCharged||0, wallet:admin?null:publicWallet(await getWallet(env,account.username)) });
+      }
+      if(action.startsWith('autoboost-')){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para usar Kravion AutoBoost'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+        if(action==='autoboost-get'){
+          if(admin){
+            const idx=await env.KRAVE_SMM.get('autoboost-index','json').catch(()=>[])||[];
+            const all=[];
+            for(const u of idx.slice(0,50)){const c=await abLoad(env,u);if(c)all.push(abPublicCfg(c,await abReports(env,u),null));}
+            return json(env,req,200,{ok:true,admin:true,configs:all});
+          }
+          const cfg=await abLoad(env,account.username);
+          const reports=cfg?await abReports(env,account.username):[];
+          const w=await getWallet(env,account.username);
+          const plans={};
+          for(const size of AB_SIZES){plans[size]={foto:await abComboPlan(env,size,'foto'),video:await abComboPlan(env,size,'video')};}
+          return json(env,req,200,{ok:true,config:abPublicCfg(cfg,reports,centsCoins(w.balanceCents)),plans,
+            recommendation:abRecommendation(reports),walletCoins:centsCoins(w.balanceCents)});
+        }
+        if(admin)return json(env,req,400,{error:'AutoBoost se activa desde la cuenta del cliente'});
+        if(action==='autoboost-save'){
+          const prev=await abLoad(env,account.username);
+          const cfg=abValidateConfig(input,account.username,account.name,prev);
+          await abSave(env,cfg);
+          const res=await abCheckConfig(env,cfg,{force:true}).catch(()=>null);
+          const reports=await abReports(env,account.username);
+          const w=await getWallet(env,account.username);
+          return json(env,req,200,{ok:true,config:abPublicCfg(res?.cfg||cfg,reports,centsCoins(w.balanceCents)),
+            baseline:!!res?.baseline,read:res?res.read!==false:null});
+        }
+        if(action==='autoboost-pause'){
+          const cfg=await abLoad(env,account.username);
+          if(!cfg)return json(env,req,404,{error:'AutoBoost no está configurado'});
+          if(input.off){cfg.active=false;cfg.paused=false;}else{cfg.paused=!cfg.paused;if(!cfg.paused)cfg.active=true;}
+          cfg.updatedAt=new Date().toISOString();await abSave(env,cfg);
+          const reports=await abReports(env,account.username);
+          const w=await getWallet(env,account.username);
+          return json(env,req,200,{ok:true,config:abPublicCfg(cfg,reports,centsCoins(w.balanceCents))});
+        }
+        if(action==='autoboost-check'){
+          const cfg=await abLoad(env,account.username);
+          if(!cfg)return json(env,req,404,{error:'AutoBoost no está configurado'});
+          const res=await abCheckConfig(env,cfg,{force:true});
+          const w=await getWallet(env,account.username);
+          return json(env,req,200,{ok:true,config:abPublicCfg(res.cfg,res.reports,centsCoins(w.balanceCents)),
+            fresh:res.fresh||0,read:res.read!==false,recommendation:abRecommendation(res.reports)});
+        }
+        return json(env,req,400,{error:'Acción AutoBoost no permitida'});
+      }
+      if (action === 'status') { const account=admin?{username:'Admin'}:await sessionUser(env,req); if(!account)return json(env,req,401,{error:'Inicia sesión'}); const wanted=String(input.order||input.id||''); const known=env.KRAVE_SMM?(await listOrders(env)).find(o=>o.id===wanted||String(o.providerOrder||'')===wanted):null; if(known&&!admin&&known.username!==account.username)return json(env,req,404,{error:'Pedido no encontrado'}); if(known?.providerOrder){const refreshed=await refreshOrder(env,known);return json(env,req,200,{ok:true,order:publicOrder(refreshed,admin)});} if(!admin)return json(env,req,404,{error:'Pedido no encontrado'}); return json(env, req, 200, await provider(env,'status',{order:wanted})); }
+      return json(env, req, 400, { error:'Acción no permitida' });
+    } catch (e) { return json(env, req, e.status || 502, { error:brandText(e.message || 'Error de KraveAI'), ...(e.orderRecord?{order:e.orderRecord}:{}), ...(e.coins!=null?{coins:e.coins,needed:e.needed,missing:e.missing}:{}) }); }
+  }
+};

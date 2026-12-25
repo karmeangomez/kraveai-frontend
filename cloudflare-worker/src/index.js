@@ -1665,10 +1665,12 @@ function commentDetailsFrom(text,manual=''){
  const GARMENTS=[[/vestido|\bdress\b/i,'vestido'],[/conjunto|\boutfit\b|\blook\b/i,'outfit'],[/blusa|\bblouse\b/i,'blusa'],[/\btop\b/i,'top'],[/falda|\bskirt\b/i,'falda'],[/pantal[oó]n|\bpants\b|\bjeans\b/i,'pantalón'],[/\bshorts?\b/i,'short'],[/bikini|traje de ba[ñn]o|\bswimsuit\b/i,'traje de baño'],[/camiseta|playera|camisa|\bshirt\b|\bt-shirt\b/i,'camisa'],[/chaqueta|\bjacket\b/i,'chaqueta'],[/sudadera|\bhoodie\b/i,'sudadera'],[/tacones|\bheels\b/i,'tacones'],[/sandalias|\bsandals\b/i,'sandalias'],[/zapatos|\bshoes\b|\bsneakers\b/i,'zapatos'],[/\bmedias\b|\btights\b|\bleggings\b/i,'medias'],[/\btraje\b|\bsuit\b/i,'traje']];
  const low=hay.toLowerCase();
  const FEMG=new Set(['blusa','falda','camisa','chaqueta','sudadera']);
- for(const[gre,g]of GARMENTS){const gm=visibleMatch(gre,low);if(!gm)continue;const start=Math.max(0,gm.index-30);const around=low.slice(start,gm.index+45);const col=nearestColor(around,gm.index-start);const fem=FEMG.has(g);const colTxt=col?(fem?col.replace(/o$/,'a'):col):'';const plural=/s$/.test(g);const d=plural?`ese detalle de ${g}${col?' '+col+'s':''}`:(col?`${fem?'esa':'ese'} ${g} ${colTxt}`:`${fem?'esa':'ese'} ${g}`);if(!details.includes(d)){details.push(d);labels.push(col?`${g} ${colTxt}`:g);}if(details.length>=3)break;}
- const bg=low.match(/fondo[^.;]{0,60}|background[^.;]{0,60}/);if(bg&&!/fondo\s*:\s*(no se ve|ninguno)/.test(bg[0])){const col=COLORS.find(([cre])=>visibleMatch(cre,bg[0]));if(col){details.push(`ese fondo ${col[1]}`);labels.push(`fondo ${col[1]}`);}}
+ for(const[gre,g]of GARMENTS){const gm=visibleMatch(gre,low);if(!gm)continue;const start=Math.max(0,gm.index-30);const around=low.slice(start,gm.index+45);const col=nearestColor(around,gm.index-start);const fem=FEMG.has(g);const colTxt=col?(fem?col.replace(/o$/,'a'):col):'';const plural=/s$/.test(g);const colPlural=col?(col.endsWith('o')?col.slice(0,-1)+'as':col.endsWith('a')?col+'s':col+'s'):'';const d=plural?`esas ${g}${col?' '+colPlural:''}`:(col?`${fem?'esa':'ese'} ${g} ${colTxt}`:`${fem?'esa':'ese'} ${g}`);if(!details.includes(d)){details.push(d);labels.push(col?`${g} ${plural?colPlural:colTxt}`:g);}if(details.length>=3)break;}
+ const bg=low.match(/fondo[^.;]{0,60}|background[^.;]{0,60}/);if(bg&&!/fondo\s*:\s*(no se ve|ninguno)/.test(bg[0])){const col=COLORS.find(([cre])=>visibleMatch(cre,bg[0]));const oscuro=/oscuro|dark/.test(bg[0])?' oscuro':/claro|light/.test(bg[0])?' claro':'';if(col){details.push(`ese fondo ${col[1]}${oscuro}`);labels.push(`fondo ${col[1]}${oscuro}`);}}
  const POSES=[[/agachad|\bcrouch/i,'esa pose agachada','pose agachada'],[/sentad|\bsitting\b/i,'esa pose sentada','pose sentada'],[/de pie|\bstanding\b/i,'esa pose de pie','pose de pie'],[/acostad|\blying\b/i,'esa pose acostada','pose acostada'],[/primer plano|close[- ]up/i,'ese primer plano','primer plano'],[/mirando a la c[aá]mara|looking at (the )?camera/i,'esa mirada a la cámara','mirada a cámara'],[/de espaldas|back to/i,'esa pose de espaldas','de espaldas'],[/de perfil|\bprofile\b/i,'esa pose de perfil','de perfil'],[/\bselfie\b/i,'esa selfie','selfie'],[/al rev[eé]s|upside down/i,'esa foto al revés','foto al revés']];
  for(const[re,d,l]of POSES)if(visibleMatch(re,hay)&&!details.includes(d)){details.push(d);labels.push(l);}
+ if(/expresi[oó]n\s*:\s*sonriendo|sonriendo|smiling/.test(low)&&!labels.includes('sonriendo')){details.push('esa sonrisa');labels.push('sonriendo');}
+ if(/expresi[oó]n\s*:\s*serio/.test(low)&&!labels.includes('expresión seria'))labels.push('expresión seria');
  const OBJECTS=[[/flores rosas|\bpink flowers\b/i,'ese detalle de flores rosas','flores rosas'],[/flores|\bflowers\b/i,'ese detalle de flores','flores'],[/tel[eé]fono|celular|\bphone\b/i,'ese celular en la foto','celular'],[/espejo|\bmirror\b/i,'ese espejo','espejo'],[/\bsilla\b|\bchair\b/i,'esa silla','silla'],[/bolso|bolsa|\bbag\b/i,'ese bolso','bolso'],[/gafas|lentes|\bsunglasses\b|\bglasses\b/i,'ese detalle de lentes','lentes'],[/sombrero|gorra|\bhat\b|\bcap\b/i,'ese sombrero','sombrero'],[/\blibro\b|\bbook\b/i,'ese libro','libro'],[/caf[eé](?![a-záéíóúñ])|\bcoffee\b/i,'ese café','café'],[/\bcollar\b|\bnecklace\b/i,'ese collar','collar'],[/aretes|\bearrings\b/i,'ese detalle de aretes','aretes']];
  for(const[re,d,l]of OBJECTS)if(visibleMatch(re,hay)&&!details.includes(d)){details.push(d);labels.push(l);}
  for(const[re,detail,label]of COMMENT_DETAIL_RULES){if(visibleMatch(re,hay)){if(!details.includes(detail))details.push(detail);if(!labels.includes(label))labels.push(label);}}
@@ -1678,8 +1680,10 @@ function commentDetailsFrom(text,manual=''){
  const pm=low.match(/persona\s*:\s*(hombre|mujer|grupo|no se distingue)/);
  if(pm)gender=pm[1]==='hombre'?'hombre':pm[1]==='mujer'?'mujer':'';
  if(!gender){const masc=!!visibleMatch(/\b(hombre|chico|masculino|barba|bigote)\b/i,low),fem=!!visibleMatch(/\b(mujer|chica|femenina)\b|vestido|falda|tacones|bikini|maquillaje/i,low);if(masc&&!fem)gender='hombre';else if(fem&&!masc)gender='mujer';}
- const dedup=details.filter(d=>!details.some(o=>o!==d&&o.includes(d.replace(/^(ese|esa) /,''))));
- return{details:dedup.slice(0,8),labels:[...new Set(labels)].slice(0,6),gender};
+ let dedup=details.filter(d=>!details.some(o=>o!==d&&o.includes(d.replace(/^(ese|esa|esas|esos) /,''))));
+ dedup=[...new Set(dedup)];
+ let cleanLabels=[...new Set(labels)].filter(l=>!labels.some(o=>o!==l&&o.startsWith(l+' ')));
+ return{details:dedup.slice(0,8),labels:cleanLabels.slice(0,6),gender};
 }
 async function fetchTextTimeout(url,ms=9000){
  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),ms);
@@ -1769,24 +1773,25 @@ async function analyzeIgLink(env,link){
  /* Detalles SOLO de la imagen: descripción de la foto (alt) y visión.
     El caption y la ubicación nunca crean detalles: pueden mencionar
     cosas que no se ven en la foto. */
- let found=commentDetailsFrom(alt||'');let gender=found.gender||'';
- context=found.labels.join(' · ');
- let source=alt?'descripción de la imagen de Instagram':caption?'texto de la publicación':image?'foto de la publicación':'';
+ let found={details:[],labels:[],gender:''};let gender='';let visionVerified=false,visionText='',imageBytes=0;
+ context='';
+ let source='';
  /* Visión real de la imagen cuando el binding Workers AI (AI) existe. */
  if(env&&env.AI&&image){
   try{const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),9000);
    const ir=await fetch(image,{signal:ctl.signal,headers:{'user-agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','accept':'image/avif,image/webp,image/jpeg,image/png,*/*','referer':'https://www.instagram.com/'}});clearTimeout(t);
-   const bytes=new Uint8Array(await ir.arrayBuffer());
-   const vision=bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
-   if(vision){let vf=commentDetailsFrom(vision);vf=await verifyVisibleObjects(env,bytes,vf);
+   const bytes=new Uint8Array(await ir.arrayBuffer());imageBytes=bytes.length;
+   const vision=ir.ok&&bytes.length&&bytes.length<4000000?await visionDescribe(env,bytes):'';
+   if(vision){visionText=vision;let vf=commentDetailsFrom(vision);vf=await verifyVisibleObjects(env,bytes,vf);visionVerified=!!vf.gender||vf.details.length>0;
     if(vf.gender)gender=vf.gender;
     /* La visión de la foto manda: reemplaza cualquier detalle previo. */
     found=vf;context=vf.labels.join(' · ');alt=vision;source='visión de la imagen';}
   }catch(e){}
  }
  if(found.details.includes('ese vestido rojo')){found.details=found.details.filter(d=>d!=='ese vestido');const li=found.labels.indexOf('vestido');if(li>-1)found.labels.splice(li,1);context=found.labels.join(' · ');}
- const read=!!(image||caption||alt||name);
- return{read,name,username,context,details:found.details.slice(0,8),caption:caption.slice(0,280),image,alt:alt.slice(0,280),location,detected:[name,gender==='hombre'?'👨 hombre':gender==='mujer'?'👩 mujer':'',context].filter(Boolean).join(' · '),gender,source,reason:read?'':'instagram_bloqueo',ai:!!(env&&env.AI),resolvedLink:resolvedLink||'',shortcode:igShortcode(resolvedLink||clean)};
+ const read=visionVerified;
+ if(!read){found={details:[],labels:[],gender:''};context='';gender='';source='';}
+ return{read,visionVerified,visionText:visionText.slice(0,280),imageBytes,name,username,context,details:found.details.slice(0,8),caption:caption.slice(0,280),image,alt:(visionText||alt).slice(0,280),location,detected:read?[name,gender==='hombre'?'👨 hombre':gender==='mujer'?'👩 mujer':'',context].filter(Boolean).join(' · '):'',gender,source,reason:read?'':(image?'vision_no_confirmada':'instagram_bloqueo'),ai:!!(env&&env.AI),resolvedLink:resolvedLink||'',shortcode:igShortcode(resolvedLink||clean)};
 }
 async function analyzeUploadedPhoto(env,dataUrl){
  const m=String(dataUrl||'').match(/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)$/);
@@ -1796,14 +1801,14 @@ async function analyzeUploadedPhoto(env,dataUrl){
  const vision=await visionDescribe(env,bytes);
  if(!vision)return{read:false,reason:'vision_fallo',details:[],context:'',detected:'',source:'',ai:true};
  let found=commentDetailsFrom(vision);found=await verifyVisibleObjects(env,bytes,found);
- return{read:true,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',gender:found.gender||'',detected:[found.gender==='hombre'?'👨 hombre':found.gender==='mujer'?'👩 mujer':'',found.labels.join(' · ')].filter(Boolean).join(' · '),source:'visión de la foto subida',reason:'',ai:true};
+ if(!found.gender&&!found.details.length)return{read:false,visionVerified:false,visionText:vision.slice(0,280),reason:'vision_no_confirmada',details:[],context:'',detected:'',source:'',ai:true};
+ return{read:true,visionVerified:true,visionText:vision.slice(0,280),imageBytes:bytes.length,name:'',username:'',context:found.labels.join(' · '),details:found.details.slice(0,8),caption:'',image:'',alt:vision.slice(0,280),location:'',gender:found.gender||'',detected:[found.gender==='hombre'?'👨 hombre':found.gender==='mujer'?'👩 mujer':'',found.labels.join(' · ')].filter(Boolean).join(' · '),source:'visión de la foto subida',reason:'',ai:true};
 }
 /* Clave anti-repetidos: si el comentario es solo emoji (muy común en fans),
    la clave es el propio emoji; antes quedaba vacía y TODOS los solo-emoji
    contaban como repetidos y bloqueaban el pedido. */
 const commentCoreKey=s=>{const raw=String(s||'').trim().toLowerCase();const core=raw.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu,'').replace(/[^a-z0-9ñ ]/g,' ').replace(/\s+/g,' ').trim();return core||raw.replace(/\s+/g,' ');};
-function naturalComments(name,context,count,details=[],seed=1,username='',gender=''){
- const exclude=[];
+function naturalComments(name,context,count,details=[],seed=1,username='',gender='',exclude=[]){
  /* Diccionario guardado de comentarios reales (análisis Yuya 2026-12-22):
     frases cortas de amor/gratitud/bendiciones, diminutivos, vocales
     estiradas, emojis como reacción, minúsculas y puntuación imperfecta.
@@ -1862,7 +1867,7 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
  const adjs=['bonita','linda','hermosa','guapa','preciosa','radiante','divina','bella','lindisima','guapisima','hermosaa','bonitaa'];
  const frames=[a=>`q ${a}`,a=>`q ${a} te ves`,a=>`te ves muy ${a}`,a=>`saliste ${a}`,a=>`siempre ${a}`,a=>`tan ${a} siempre`,a=>`${a} como siempre`,a=>`q ${a} estas`,a=>`super ${a}`,a=>`muy ${a}`,a=>`${a} siempre`,a=>`q ${a} saliste`];
  for(const a of adjs)for(const f of frames)add('short',f(a));
- ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','se te ve feliz','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','todo de diez','ese glow','como le haces para verte asi'].forEach(t=>add('short',t));
+ ['ame esta foto','me encanto esta foto','esta foto me encanto','esa foto 10 de 10','te ves super bien','q hermosa foto','amoo','ameee','wow q guapa','amamos','reina','diosa','uff q guapa','ok pero q guapa','no inventes q linda','nooo q bonita','q nivel','hermosa','preciosa','q bonita foto','me encanta esta foto','q buena foto','foto perfecta','q bonito momento','ame','amando esta foto','q linda te ves hoy','hoy te ves hermosa','siempre tan guapa','q guapa por dios','wow','woow q linda','q preciosa','bellisima','divina siempre','q porte','todo de diez','ese glow','como le haces para verte asi'].forEach(t=>add('short',t));
  if(G==='m')['q guapo','guapo como siempre','rey','crack','idolo','q nivel rey','ese flow','q buen flow','papi chulo','q estilo tienes','q porte tienes','q facha','facha de diez','brutal esa foto','q duro','duroo','maquina','q maquina eres','grande rey','eres grande','mi favorito siempre','q guapo saliste hoy','saliste de diez','foto de diez rey'].forEach(t=>add('short',t));
  if(G==='n')['q bien sales','sales de diez','esa energia','q buena energia','me encanta esta foto','foto perfecta','q momento','ese momento todooo','q vibra','buena vibra siempre','q nivel','esa foto esta brutal','esa foto esta brutal','brutal','q bien te ves','saliste de diez','foto de diez','ese flow','q estilo','q porte','todo de diez','ame esta foto','q buena foto'].forEach(t=>add('short',t));
  if(G==='n')['q foto tan buena','esta foto es otro nivel','otro nivel esta foto','q buena vibra','esa vibra siempre','me encanta verte asi','verte asi me alegra','q momento tan bonito','momento perfecto','q bonito momento','esta foto me hizo el dia','me hizo el dia esta foto','q energia tan bonita','energia de diez','siempre con buena energia','q bien sales siempre','sales increible','increible como siempre','q estilo tan bueno','estilo de diez','q porte tan bueno','porte de diez','q clase','clase de diez','q presencia','presencia de diez','esa presencia siempre','q carisma','carisma de diez','siempre con carisma','q buena foto en serio','foto de otro nivel','nivel de diez','de diez siempre','todo de diez siempre','q bien todo','todo perfecto aqui','perfecto este momento'].forEach(t=>add('short',t));
@@ -1874,8 +1879,17 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
  if(hasOutfit)['ese outfit esta brutal','q bonito te queda todo','todo te queda bien','pasame el tip','necesito ese tip'].forEach(t=>add('short',t));
  if(hasElegant)['elegante como siempre','q elegante','elegancia total','q elegancia'].forEach(t=>add('short',t));
  /* --- Pegados a lo que se ve en la foto (ropa, fondo, pose) --- */
+ const bare=d=>d.replace(/^(ese|esa|esas|esos) /,'');
  for(const d of det){
-  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`,`${d} en esta foto todooo`,`ame como se ve ${d}`,`${d} de diez`,`q bien luce ${d}`,`${d} y tu, combinacion perfecta`,`en serio ame ${d}`].forEach(t=>add('detail',t));
+  const b=bare(d),fem=/^esa/.test(d),plural=/^esas|^esos/.test(d);
+  [`ame ${d}`,`me encanta ${d}`,`me encanto ${d}`,`q bonito ${d}`,`${d} todooo`,`${d} te queda hermoso`,`${d} te queda super bien`,`${d} 10 de 10`,`q bien se te ve ${d}`,`obsesionada con ${d}`,`ame ${d} en serio`,`${d} todo que ver`,`q bonito se ve ${d}`,`con ${d} te ves hermosa`,`${d} en esta foto todooo`,`ame como se ve ${d}`,`${d} de diez`,`q bien luce ${d}`,`en serio ame ${d}`,`justo ${d} fue lo primero que vi`,`${d} resalta muchisimo aqui`,`q bien elegiste ${b}`,`el detalle de ${b} me encanto`,`${fem?'esa':'ese'} ${b} esta de diez`,`con ${b} saliste hermosa`,`${b} y tu foto, todo que ver`,`ame como luce ${b} aqui`,`q bonito se ve ${b} en la foto`,`${d} hace la foto`,`sin ${d} no seria igual la foto`,`${plural?'esas':'ese'} ${b} todooo`].forEach(t=>add('detail',t));
+  if(/fondo/.test(d))[`con ${d} resaltas muchisimo`,`${d} hace que todo resalte`,`ame el contraste con ${d}`,`q bonito contraste con ${d}`].forEach(t=>add('detail',t));
+  if(/pose sentada/.test(d))['sentada asi te ves hermosa','esa pose sentada te queda de diez','ame como saliste sentada'].forEach(t=>add('detail',t));
+  if(/pose de pie/.test(d))['de pie asi te ves hermosa','esa pose de pie todooo'].forEach(t=>add('detail',t));
+ }
+ for(let i=0;i<det.length;i++)for(let j=i+1;j<det.length;j++){
+  const a=det[i],b=det[j];
+  [`${a} con ${b} se ve de diez`,`ame ${a} junto a ${b}`,`la combinacion de ${bare(a)} y ${bare(b)} todooo`,`${a} y ${b}, ame`,`con ${a} y ${b} saliste hermosa`,`q bien va ${a} con ${b}`,`${bare(a)} + ${bare(b)} = foto perfecta`,`justo ${a} con ${b} me encanto`].forEach(t=>add('detail',t));
  }
  for(const d of det)if(/outfit|vestido|ropa|blusa|falda|pantalon|bikini|tacones|look/.test(d))add('detail',`de donde es ${d}?`);
  if(!det.length)['ame esta foto en serio','q bonita foto en serio'].forEach(t=>add('detail',t));
@@ -1895,8 +1909,8 @@ function naturalComments(name,context,count,details=[],seed=1,username='',gender
  const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
  Object.values(buckets).forEach(shuffle);
  /* Mezcla como un hilo real: mayoría fan/corto, algo de la foto, poco emoji. */
- const dq=det.length>=3?.32:det.length===2?.24:det.length===1?.15:.13;
- const quota={fan:.44-dq/2,short:.36-dq/2,detail:dq,emoji:.07};
+ const dq=det.length>=3?.58:det.length===2?.48:det.length===1?.34:.13;
+ const quota={fan:Math.max(.12,.44-dq/2),short:Math.max(.14,.36-dq/2),detail:dq,emoji:.04};
  const picked=[];
  for(const [b,q] of Object.entries(quota))picked.push(...buckets[b].slice(0,Math.round(count*q)));
  const rest=shuffle([...buckets.fan.slice(Math.round(count*quota.fan)),...buckets.short.slice(Math.round(count*quota.short)),...buckets.detail.slice(Math.round(count*quota.detail)),...buckets.emoji.slice(Math.round(count*quota.emoji))]);
@@ -2394,12 +2408,13 @@ async function ownIgAutoCommentForOrder(env,order){
     .sort((x,y)=>((y.mode==='muse')-(x.mode==='muse'))||(Number(x.tasksDone||0)-Number(y.tasksDone||0))||String(x.lastCommentAt||'').localeCompare(String(y.lastCommentAt||'')));
    if(!candidates.length)return null;
    const analyzed=await analyzeIgLink(env,order.link).catch(()=>null);
+   if(!analyzed?.read)return null;
    const seed=[...String(order.id||'')].reduce((n,c)=>n+c.charCodeAt(0),7);
    for(const a of candidates){
     if(analyzed?.username&&analyzed.username.toLowerCase()===a.username)continue; /* no comentar su propia foto */
     let comment='';
     for(let s=seed;s<seed+6&&!comment;s++){
-     const c=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],s,analyzed?.username||'',analyzed?.gender||'')[0]||'q buena foto 😍';
+     const c=naturalComments(analyzed.name||'',analyzed.context||'',1,analyzed.details||[],s,analyzed.username||'',analyzed.gender||'')[0]||'';
      if(!tasks.some(t=>t.accountId===a.id&&igShortcode(t.link)===igShortcode(order.link)&&commentCoreKey(t.comment)===commentCoreKey(c)))comment=c;
     }
     if(!comment)continue;
@@ -2450,6 +2465,359 @@ function scheduleOwnIgAutoComment(env,ctx,order){
 // KV queda solo como respaldo de lectura para migrar datos viejos sin copiarlos
 // a mano: si una llave no está en Supabase pero sí en KV, se copia al leerla.
 // Las escrituras van a Supabase (KV gratis se quedó sin cuota diaria).
+
+/* ===== Kravion AutoBoost — Community Manager 24/7 (MVP realista) =====
+   Detecta publicación nueva por ID único, analiza la foto/video para
+   comentarios, decide DENTRO de las reglas del cliente (topes, pausa
+   nocturna, modo parcial, saldo), ejecuta el combo por partes, mide
+   solo métricas públicas verificables y reporta/recomienda con datos
+   reales. Nada corre antes del clic de activar. Sin métricas que
+   Instagram no expone: sin alcance, sin ROI, sin benchmark. */
+const AB_SIZES=[5000,10000,25000,50000];
+const AB_SIZE_NAMES={5000:'Pequeño',10000:'Mediano',25000:'Grande',50000:'Artista'};
+const AB_MODES=['natural','rapido','vip'];
+/* Esperas por parte según modo (minutos, rango aleatorio). */
+const AB_DELAYS={natural:{views:[3,10],likes:[1,5],comments:[2,8],saves:[3,10],shares:[5,15]},
+ rapido:{views:[1,3],likes:[0.5,2],comments:[1,3],saves:[1,3],shares:[2,5]},
+ vip:{views:[0,0.5],likes:[0,0.5],comments:[1,2],saves:[1,2],shares:[2,4]}};
+const abRandMin=([a,b])=>a+Math.random()*Math.max(0,b-a);
+const abKey=u=>'autoboost:'+u, abReportsKey=u=>'autoboost-reports:'+u;
+async function abLoad(env,username){return env.KRAVE_SMM?await env.KRAVE_SMM.get(abKey(username),'json').catch(()=>null):null;}
+async function abSave(env,cfg){
+ await env.KRAVE_SMM.put(abKey(cfg.username),JSON.stringify(cfg));
+ const idx=await env.KRAVE_SMM.get('autoboost-index','json').catch(()=>[])||[];
+ if(!idx.includes(cfg.username)){idx.push(cfg.username);await env.KRAVE_SMM.put('autoboost-index',JSON.stringify(idx.slice(0,500)));}
+ return cfg;
+}
+async function abReports(env,username){return env.KRAVE_SMM?await env.KRAVE_SMM.get(abReportsKey(username),'json').catch(()=>[])||[]:[];}
+async function abSaveReports(env,username,reports){await env.KRAVE_SMM.put(abReportsKey(username),JSON.stringify(reports.slice(0,60)));}
+function abMexicoParts(now=Date.now()){
+ const p=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Mexico_City',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date(now));
+ const g=t=>p.find(x=>x.type===t)?.value||'';
+ return{day:`${g('year')}-${g('month')}-${g('day')}`,month:`${g('year')}-${g('month')}`,mins:(Number(g('hour'))%24)*60+Number(g('minute'))};
+}
+function abInNight(cfg,now=Date.now()){
+ if(!cfg.nightOn)return false;
+ const toMin=s=>{const m=String(s||'').match(/^(\d{1,2}):(\d{2})$/);return m?Number(m[1])*60+Number(m[2]):null;};
+ const a=toMin(cfg.nightStart),b=toMin(cfg.nightEnd);if(a==null||b==null||a===b)return false;
+ const cur=abMexicoParts(now).mins;
+ return a<b?(cur>=a&&cur<b):(cur>=a||cur<b);
+}
+/* Últimas publicaciones públicas de un perfil: API web pública primero,
+   HTML después. Devuelve null si Instagram no deja leer (honesto). */
+async function igLatestPosts(username){
+ const raw=String(username||'').trim().replace(/^@/,'').toLowerCase();
+ const u=(typeof IG_ALIAS!=='undefined'&&IG_ALIAS[raw])||raw;
+ if(!/^[a-z0-9._]{1,30}$/.test(u))return null;
+ try{
+  const r=await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username='+encodeURIComponent(u),{
+   headers:{'x-ig-app-id':'936619743392459','User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','Accept':'application/json'},
+   cf:{cacheTtl:300,cacheEverything:true}}).catch(()=>null);
+  if(r&&r.ok){
+   const d=await r.json().catch(()=>null);const user=d&&d.data&&d.data.user;
+   if(user){
+    const edges=user.edge_owner_to_timeline_media?.edges||[];
+    const posts=edges.map(e=>e.node).filter(n=>n&&n.shortcode).map(n=>({
+     id:String(n.id||n.shortcode),shortcode:n.shortcode,
+     kind:n.is_video?'video':(n.__typename==='GraphSidecar'?'carrusel':'foto'),
+     link:'https://www.instagram.com/'+(n.is_video?'reel':'p')+'/'+n.shortcode+'/',
+     takenAt:n.taken_at_timestamp?new Date(n.taken_at_timestamp*1000).toISOString():null,
+     likes:n.edge_liked_by?.count??n.edge_media_preview_like?.count??null,
+     comments:n.edge_media_to_comment?.count??null,
+     views:n.video_view_count??n.video_play_count??null,
+     thumb:n.thumbnail_src||n.display_url||''}));
+    return{username:u,private:!!user.is_private,followers:user.edge_followed_by?.count??null,
+     following:user.edge_follow?.count??null,mediaCount:user.edge_owner_to_timeline_media?.count??null,
+     fullName:user.full_name||'',pic:user.profile_pic_url_hd||user.profile_pic_url||'',posts,source:'instagram-publico'};
+   }
+  }
+ }catch(e){}
+ try{
+  const r=await fetch('https://www.instagram.com/'+encodeURIComponent(u)+'/',{
+   headers:{'User-Agent':'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)','Accept':'text/html','Accept-Language':'en-US,en;q=0.9'},
+   cf:{cacheTtl:300,cacheEverything:true}}).catch(()=>null);
+  if(!r||!r.ok)return null;
+  const html=await r.text().catch(()=>'');
+  const followers=igNum(html,'follower_count');
+  if(followers==null&&!/"shortcode"/.test(html))return null;
+  const posts=[];const seen=new Set();
+  const re=/"shortcode":"([A-Za-z0-9_-]{5,20})"/g;let m;
+  while((m=re.exec(html))&&posts.length<12){
+   const code=m[1];if(seen.has(code))continue;seen.add(code);
+   const around=html.slice(Math.max(0,m.index-600),m.index+1200);
+   const isVideo=/"is_video":true/.test(around);
+   const likesM=around.match(/"edge_liked_by":\{"count":(\d+)\}/)||around.match(/"edge_media_preview_like":\{"count":(\d+)\}/);
+   const comM=around.match(/"edge_media_to_comment":\{"count":(\d+)\}/);
+   const viewsM=around.match(/"video_view_count":(\d+)/);
+   const takenM=around.match(/"taken_at_timestamp":(\d+)/);
+   posts.push({id:code,shortcode:code,kind:isVideo?'video':'foto',
+    link:'https://www.instagram.com/'+(isVideo?'reel':'p')+'/'+code+'/',
+    takenAt:takenM?new Date(Number(takenM[1])*1000).toISOString():null,
+    likes:likesM?Number(likesM[1]):null,comments:comM?Number(comM[1]):null,
+    views:viewsM?Number(viewsM[1]):null,thumb:''});
+  }
+  return{username:u,private:/"is_private":true/.test(html),followers,
+   following:igNum(html,'following_count'),mediaCount:igNum(html,'media_count'),
+   fullName:igStr(html,'full_name'),pic:igStr(html,'profile_pic_url'),posts,source:'instagram-html'};
+ }catch(e){return null;}
+}
+/* Plan del combo en servidor: mismos servicios/rentabilidad que el
+   Servicio Premium Artista manual (badge combo-fast), cantidades
+   proporcionales y precio Pequeño fijo 5,000 / resto -50%. */
+async function abComboPlan(env,size,kind){
+ const prep=await preparedCatalog(env);
+ const isVideo=kind==='video';
+ const badge=size===5000?(isVideo?'combo-fast-small-video':'combo-fast-small-photo'):'combo-fast';
+ const ratios={likes:1,views:20,comments:.01,saves:.15,shares:.10};
+ const fixedCoins=isVideo?{likes:2400,views:2400,comments:100,saves:70,shares:30}:{likes:4800,comments:100,saves:70,shares:30};
+ const fixedQty={likes:5000,views:100000,comments:100,saves:1000,shares:1000};
+ const rows=[];
+ for(const type of['likes','views','comments','saves','shares']){
+  if(type==='views'&&!isVideo)continue;
+  const opts=prep.services.filter(s=>s.network==='instagram'&&s.type===type&&s._effEnabled&&s._effPrice>0);
+  const svc=opts.find(s=>s._stats?.badges?.includes(badge))||opts.find(s=>s._stats?.badges?.includes('combo-fast'))||opts.find(s=>s._stats?.badges?.includes('recommended'));
+  if(!svc)continue;
+  const sale=effectivePrice(svc,prep.prices);
+  if(!sale.enabled||sale.price<svc._minSafePrice)continue;
+  let qty=size===5000?fixedQty[type]:Math.round(size*ratios[type]);
+  if(type==='comments')qty=Math.min(Math.max(qty,100),300);
+  qty=Math.max(svc.min,Math.min(svc.max||qty,qty));
+  if(size===5000&&qty!==fixedQty[type])continue; /* fijo exacto o no entra */
+  const fullMXN=orderAmountMXN(svc,sale.price,qty);
+  const coins=size===5000?fixedCoins[type]:mxnToCoins(Math.round(fullMXN/2*100)/100);
+  rows.push({type,service:svc.id,serviceName:brandText(svc.name),qty,coins,fullCoins:mxnToCoins(fullMXN)});
+ }
+ return{size,kind:isVideo?'video':'foto',rows,total:Math.round(rows.reduce((a,r)=>a+r.coins,0)*100)/100};
+}
+function abCommittedCoins(reports,now=Date.now()){
+ const{day,month}=abMexicoParts(now);let d=0,mo=0;
+ for(const r of reports){
+  const rp=abMexicoParts(Date.parse(r.detectedAt||r.createdAt||now)||now);
+  const coins=(r.parts||[]).filter(p=>['pending','sent'].includes(p.status)).reduce((a,p)=>a+Number(p.coins||0),0);
+  if(rp.day===day)d+=coins;if(rp.month===month)mo+=coins;
+ }
+ return{day:Math.round(d*100)/100,month:Math.round(mo*100)/100};
+}
+function abPublicCfg(cfg,reports,walletCoins){
+ if(!cfg)return null;
+ const committed=abCommittedCoins(reports||[]);
+ const{seenIds,baselineIds,...rest}=cfg;
+ return{...rest,seenCount:(seenIds||[]).length,committed,walletCoins:walletCoins??null,
+  reports:(reports||[]).slice(0,20)};
+}
+async function abNotify(env,cfg,title,body,dedupe){
+ return notifyKrave(env,['admin',cfg.username], 'autoboost',title,body,dedupe||null);
+}
+/* Ejecuta una parte: revalida saldo, descuenta exacto, envía, registra
+   como pedido normal (entra a guardia/rescate). Si falla el envío,
+   reembolso automático. Nunca endeuda. */
+async function abExecutePart(env,cfg,report,part){
+ const link=report.link;
+ let commentsText=null;
+ if(part.type==='comments'){
+  let lines=[];let analysis=null;
+  try{
+   analysis=await analyzeIgLink(env,link);
+   if(analysis.read)lines=naturalComments(analysis.name||'',analysis.context||'',part.qty,analysis.details||[],Date.now()%100000,cfg.igUsername,analysis.gender||'');
+  }catch(e){}
+  part.analysis=analysis?{read:!!analysis.read,visionVerified:!!analysis.visionVerified,gender:analysis.gender||'',context:analysis.context||'',details:analysis.details||[],source:analysis.source||'',reason:analysis.reason||''}:null;
+  if(!analysis?.read){part.status='skipped';part.error='Kravion no pudo verificar la foto/video con visión: comentarios no enviados, sin inventar y sin descontar coins.';await abNotify(env,cfg,'🛡️ Kravion AutoBoost','Detecté tu publicación, pero no pude verificar la foto/video para comentarios. No envié comentarios inventados ni desconté esa parte.','ab-vision:'+report.id);return part;}
+  const uniq=[];const keys=new Set();
+  for(const c of lines){const k=commentCoreKey(c);if(k&&!keys.has(k)){keys.add(k);uniq.push(c);}}
+  commentsText=uniq.slice(0,part.qty).join('\n');
+  part.qty=uniq.slice(0,part.qty).length;
+  if(!part.qty){part.status='failed';part.error='No se pudieron generar comentarios únicos';return part;}
+ }
+ const record={id:orderId(),requestId:'autoboost:'+report.id+':'+part.type,username:cfg.username,
+  accountName:cfg.accountName||cfg.username,service:part.service,serviceName:part.serviceName,
+  network:'instagram',type:part.type,link,quantity:part.qty,
+  ...(commentsText?{customComments:part.qty,commentsText}:{}),
+  amountMXN:coinsToMXN(part.coins),amountCoins:part.coins,combo:true,comboSize:cfg.comboSize,
+  comboDiscount:cfg.comboSize===5000?'precio fijo 5,000 coins':'-50%',autoboost:true,autoboostReport:report.id,
+  coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:part.coins,coinsRefunded:0,
+  paymentStatus:'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
+ let debit=null;
+ try{
+  debit=await walletMove(env,cfg.username,-coinCents(part.coins),'order','AutoBoost '+report.id+' · '+part.type,'autoboost:'+report.id+':'+part.type);
+ }catch(e){
+  part.status='skipped';part.error='Saldo insuficiente al ejecutar: no se envió ni se descontó nada.';
+  await abNotify(env,cfg,'🛡️ Kravion AutoBoost','Detecté tu publicación pero no alcanzó el saldo para '+part.type+': no se envió ni se descontó nada. Recarga coins o ajusta tu tope.','ab-saldo:'+report.id+':'+part.type);
+  return part;
+ }
+ if(debit.duplicate){part.status='sent';part.error='Ya estaba enviado (sin doble cobro)';return part;}
+ record.walletBalanceAfter=centsCoins(debit.wallet.balanceCents);
+ try{
+  await saveOrder(env,record);
+  const extra={service:String(part.service),link,quantity:String(part.qty)};
+  if(commentsText)extra.comments=commentsText;
+  const sent=await provider(env,'add',extra);
+  if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
+  record.providerOrder=sent.order;record.orderedAt=new Date().toISOString();
+  record.status='Pending';record.providerStatus='Pending';
+  await saveOrder(env,record).catch(()=>{});
+  part.status='sent';part.orderId=record.id;part.sentAt=new Date().toISOString();part.error=null;
+ }catch(e){
+  record.status='send_failed';record.lastError=e.message||'No se pudo enviar';
+  try{await refundOrderCoins(env,record,coinCents(part.coins),'Reembolso automático AutoBoost: no se aceptó el pedido','refund:'+record.id);}catch{record.status='refund_pending';record.paymentStatus='refund_pending';}
+  await saveOrder(env,record).catch(()=>{});
+  part.status='failed';part.orderId=record.id;part.error='No se aceptó el envío; coins reembolsados automáticamente.';
+ }
+ return part;
+}
+function abReportStatus(report){
+ const parts=report.parts||[];
+ if(report.status==='skipped')return'skipped';
+ if(parts.some(p=>p.status==='pending'))return'ejecutando';
+ if(parts.length&&parts.every(p=>p.status==='sent'))return'entregada';
+ if(parts.some(p=>p.status==='sent'))return'parcial';
+ return'fallida';
+}
+/* Recomendación solo con datos reales de reportes entregados:
+   formato con mejor delta visible de likes; si no hay datos, nada. */
+function abRecommendation(reports){
+ const done=(reports||[]).filter(r=>r.after&&r.before&&r.before.likes!=null&&r.after.likes!=null);
+ if(done.length<2)return null;
+ const byKind={};
+ for(const r of done){const k=r.kind||'foto';byKind[k]=byKind[k]||{n:0,delta:0};byKind[k].n++;byKind[k].delta+=r.after.likes-r.before.likes;}
+ const entries=Object.entries(byKind).filter(([,v])=>v.n>=1).sort((a,b)=>(b[1].delta/b[1].n)-(a[1].delta/a[1].n));
+ if(!entries.length)return null;
+ const[k,v]=entries[0];
+ return`Con tus datos reales, tu formato ${k} promedia +${Math.round(v.delta/v.n).toLocaleString('es-MX')} likes visibles por publicación atendida (${v.n} medida${v.n>1?'s':''}). Kravion recomienda priorizar ese formato.`;
+}
+async function abCheckConfig(env,cfg,{force=false}={}){
+ const now=Date.now();
+ let reports=await abReports(env,cfg.username);
+ let changed=false;
+ /* Partes vencidas primero (entrega por partes según modo). */
+ for(const report of reports){
+  for(const part of report.parts||[]){
+   if(part.status==='pending'&&Date.parse(part.executeAt||0)<=now&&cfg.active&&!cfg.paused&&!abInNight(cfg,now)){
+    await abExecutePart(env,cfg,report,part);changed=true;
+   }
+  }
+  const st=abReportStatus(report);
+  if(st!==report.status){report.status=st;changed=true;
+   if(['entregada','parcial'].includes(st)){
+    const w=await getWallet(env,cfg.username).catch(()=>null);
+    report.balanceAfter=w?centsCoins(w.balanceCents):null;
+    await abNotify(env,cfg,'🛡️ Kravion AutoBoost · reporte',
+     `Publicación ${report.kind} atendida (${st}). Coins usados: ${report.parts.filter(p=>p.status==='sent').reduce((a,p)=>a+p.coins,0).toLocaleString('es-MX')}. Saldo: ${report.balanceAfter!=null?report.balanceAfter.toLocaleString('es-MX')+' coins':'—'}.`,'ab-report:'+report.id+':'+st);
+   }
+  }
+  /* Medición después (24 h) solo si la publicación sigue visible. */
+  if(!report.after&&report.afterCheckAt&&Date.parse(report.afterCheckAt)<=now&&['entregada','parcial'].includes(report.status)){
+   const info=await igLatestPosts(cfg.igUsername).catch(()=>null);
+   const post=info?.posts?.find(p=>p.shortcode===report.shortcode);
+   report.after=post?{likes:post.likes,comments:post.comments,views:post.views,followers:info.followers,at:new Date(now).toISOString()}
+    :{likes:null,comments:null,views:null,followers:info?info.followers:null,at:new Date(now).toISOString(),note:'La publicación ya no aparece en las recientes públicas; métrica después no disponible.'};
+   changed=true;
+  }
+ }
+ if(!cfg.active||cfg.paused){if(changed)await abSaveReports(env,cfg.username,reports);return{cfg,reports,checked:false};}
+ if(!force&&cfg.lastCheckAt&&now-Date.parse(cfg.lastCheckAt)<9*60000){
+  if(changed)await abSaveReports(env,cfg.username,reports);
+  return{cfg,reports,checked:false};
+ }
+ cfg.lastCheckAt=new Date(now).toISOString();
+ const info=await igLatestPosts(cfg.igUsername).catch(()=>null);
+ if(!info||info.private||!info.posts.length){
+  cfg.lastError=info&&info.private?'El perfil es privado: Kravion solo monitorea perfiles públicos.'
+   :'Instagram no dejó leer el perfil en esta revisión; se reintenta solo.';
+  await abSave(env,cfg);if(changed)await abSaveReports(env,cfg.username,reports);
+  return{cfg,reports,checked:true,read:false};
+ }
+ cfg.lastError=null;cfg.followers=info.followers;cfg.profilePic=info.pic||cfg.profilePic||'';
+ const seen=new Set(cfg.seenIds||[]);
+ if(!cfg.baselineDone){
+  /* Primera lectura: línea base. Nunca se cobra por publicaciones viejas. */
+  for(const p of info.posts)seen.add(p.id);
+  cfg.seenIds=[...seen].slice(-200);cfg.baselineDone=true;cfg.baselineAt=new Date(now).toISOString();
+  await abSave(env,cfg);if(changed)await abSaveReports(env,cfg.username,reports);
+  return{cfg,reports,checked:true,baseline:true};
+ }
+ const fresh=info.posts.filter(p=>!seen.has(p.id)).reverse(); /* viejas primero */
+ for(const post of fresh){
+  seen.add(post.id);
+  if(abInNight(cfg,now)){
+   reports.unshift({id:'AB-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6),
+    shortcode:post.shortcode,link:post.link,kind:post.kind,thumb:post.thumb||'',
+    detectedAt:new Date(now).toISOString(),takenAt:post.takenAt,status:'skipped',
+    reason:'Detectada en tu pausa nocturna: no se envió nada ni se descontó nada.',
+    before:{likes:post.likes,comments:post.comments,views:post.views,followers:info.followers},after:null,parts:[]});
+   changed=true;continue;
+  }
+  const plan=await abComboPlan(env,cfg.comboSize,post.kind);
+  const wallet=await getWallet(env,cfg.username);
+  const balance=centsCoins(wallet.balanceCents);
+  const committed=abCommittedCoins(reports,now);
+  const capPost=cfg.capPost>0?cfg.capPost:Infinity;
+  const capDay=cfg.capDay>0?Math.max(0,cfg.capDay-committed.day):Infinity;
+  const capMonth=cfg.capMonth>0?Math.max(0,cfg.capMonth-committed.month):Infinity;
+  const budget=Math.min(capPost,capDay,capMonth,balance);
+  let chosen=plan.rows;
+  if(plan.total>budget){
+   if(cfg.partial){
+    chosen=[];let sum=0;
+    for(const r of plan.rows){if(sum+r.coins<=budget){chosen.push(r);sum+=r.coins;}}
+   }else chosen=[];
+  }
+  const report={id:'AB-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,6),
+   shortcode:post.shortcode,link:post.link,kind:post.kind,thumb:post.thumb||'',
+   detectedAt:new Date(now).toISOString(),takenAt:post.takenAt,
+   comboSize:cfg.comboSize,mode:cfg.mode,
+   before:{likes:post.likes,comments:post.comments,views:post.views,followers:info.followers},
+   after:null,afterCheckAt:new Date(now+24*3600000).toISOString(),
+   requestedCoins:plan.total,balanceAtDetection:balance,parts:[]};
+  if(!chosen.length){
+   report.status='skipped';
+   report.reason=balance<plan.total
+    ?`Faltan ${Math.round((plan.total-balance)*100)/100} coins para el combo ${AB_SIZE_NAMES[cfg.comboSize]}: no se envió nada ni se descontó nada. Recarga o ajusta tu tope.`
+    :'El combo supera tu tope configurado: no se envió nada ni se descontó nada.';
+   await abNotify(env,cfg,'🛡️ Kravion AutoBoost',`Detecté tu publicación ${post.kind} pero no se envió: ${report.reason}`,'ab-skip:'+report.id);
+  }else{
+   report.status='ejecutando';
+   report.partial=chosen.length<plan.rows.length;
+   report.parts=chosen.map(r=>({...r,status:'pending',
+    executeAt:new Date(now+abRandMin(AB_DELAYS[cfg.mode][r.type]||[1,3])*60000).toISOString(),
+    sentAt:null,orderId:null,error:null}));
+   await abNotify(env,cfg,'🛡️ Kravion AutoBoost',
+    `Detecté tu publicación ${post.kind} y ya estoy trabajando: combo ${AB_SIZE_NAMES[cfg.comboSize]}${report.partial?' (parcial por tu tope/saldo)':''} por partes en modo ${cfg.mode}.`,'ab-detect:'+report.id);
+  }
+  reports.unshift(report);changed=true;
+ }
+ cfg.seenIds=[...seen].slice(-200);
+ await abSave(env,cfg);
+ if(changed)await abSaveReports(env,cfg.username,reports);
+ return{cfg,reports,checked:true,fresh:fresh.length};
+}
+async function processAutoBoost(env){
+ if(!env.KRAVE_SMM)return;
+ const idx=await env.KRAVE_SMM.get('autoboost-index','json').catch(()=>[])||[];
+ for(const username of idx.slice(0,50)){
+  const cfg=await abLoad(env,username).catch(()=>null);
+  if(!cfg)continue;
+  await abCheckConfig(env,cfg).catch(()=>null);
+ }
+}
+function abValidateConfig(input,username,accountName,prev){
+ const ig=String(input.igUsername||'').trim().replace(/^@/,'').toLowerCase();
+ if(!/^[a-z0-9._]{1,30}$/.test(ig)||ig.startsWith('.')||ig.endsWith('.')||ig.includes('..'))
+  throw Object.assign(new Error('Usuario de Instagram inválido'),{status:400});
+ const comboSize=AB_SIZES.includes(Number(input.comboSize))?Number(input.comboSize):5000;
+ const mode=AB_MODES.includes(input.mode)?input.mode:'natural';
+ const cap=v=>{const n=Math.round(Number(v)||0);return n>0?Math.min(n,10000000):0;};
+ const time=v=>/^\d{1,2}:\d{2}$/.test(String(v||''))?String(v):'23:00';
+ const sameProfile=prev&&prev.igUsername===ig;
+ return{username,accountName:accountName||username,igUsername:ig,comboSize,mode,
+  capPost:cap(input.capPost),capDay:cap(input.capDay),capMonth:cap(input.capMonth),
+  nightOn:!!input.nightOn,nightStart:time(input.nightStart),nightEnd:/^\d{1,2}:\d{2}$/.test(String(input.nightEnd||''))?String(input.nightEnd):'07:00',
+  partial:!!input.partial,active:true,paused:false,
+  seenIds:sameProfile?(prev.seenIds||[]):[],baselineDone:sameProfile?!!prev.baselineDone:false,
+  baselineAt:sameProfile?prev.baselineAt||null:null,lastCheckAt:null,lastError:null,
+  followers:sameProfile?prev.followers??null:null,profilePic:sameProfile?prev.profilePic||'':'',
+  createdAt:prev?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
+}
+
 function supabaseStore(env){
   const base=String(env.SUPABASE_URL||'').replace(/\/$/,'');
   const key=String(env.SUPABASE_SERVICE_ROLE_KEY||'');
@@ -2508,7 +2876,7 @@ export default {
   async scheduled(event, env, ctx) { env=withStore(env);
     /* Cola automática exacta: cada minuto procesa comentarios vencidos
        y mantiene verificadas las sesiones esperando una orden. */
-    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);})());
+    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);await processAutoBoost(env).catch(()=>null);})());
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
@@ -2770,7 +3138,8 @@ export default {
           let comment=String(input.comment||'').trim().replace(/\s+/g,' ');
           if(!comment){
             const analyzed=await analyzeIgLink(env,u.toString()).catch(()=>null);
-            comment=naturalComments(analyzed?.name||'',analyzed?.context||'',1,analyzed?.details||[],Date.now()%100000,analyzed?.username||'',analyzed?.gender||'')[0]||'q buena foto 😍';
+            if(!analyzed?.read)return json(env,req,422,{error:'No pude verificar la foto/video con visión, así que no inventé un comentario. Escribe el comentario manual o sube otra foto.'});
+            comment=naturalComments(analyzed.name||'',analyzed.context||'',1,analyzed.details||[],Date.now()%100000,analyzed.username||'',analyzed.gender||'')[0]||'';
           }
           if(comment.length<2||comment.length>220)return json(env,req,400,{error:'Escribe un comentario de 2 a 220 caracteres'});
           const task={id:crypto.randomUUID(),accountId:a.id,username:a.username,link:igCanonicalLink(u.toString()),shortcode:igShortcode(u.toString()),comment,status:(a.sessionEnc||a.mode==='muse')?'queued':'ready',processor:a.mode==='muse'?'muse':'session',source:action==='admin-ig-own-test'?'prueba':'manual',orderId:null,client:null,createdAt:new Date().toISOString(),completedAt:null,nextAttemptAt:a.mode==='muse'?ownIgHumanNextAt(a,tasks,igRandMs(20000,60000)):null,error:null};
@@ -2969,10 +3338,10 @@ export default {
         const context=manualContext||analyzed.context||merged.labels.join(' · ');const gender=analyzed.gender||merged.gender||input.gender||'';
         if(action==='analyze-link'||action==='analyze-photo'){
           const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
-          const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender):[];
+          const comments=(analyzed.read||manualContext)?naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender,Array.isArray(input.exclude)?input.exclude.slice(0,1000):[]):[];
           return json(env,req,200,{ok:true,...analyzed,name,context,details,gender,comments,unique:new Set(comments.map(commentCoreKey)).size});
         }
-        if(!analyzed.read&&!manualContext)return json(env,req,422,{error:'No pude leer esa foto desde el link (puede ser privada o Instagram bloqueó la lectura). Escribe qué se ve en la foto y genero los comentarios sobre eso, sin inventar.',analysis:analyzed});
+        if(!analyzed.read&&!manualContext)return json(env,req,422,{error:'No pude verificar la foto/video con visión, así que no generé comentarios inventados. Sube la foto o escribe qué se ve y genero sobre eso.',analysis:analyzed});
         const count=Math.max(1,Math.min(1000,Math.round(Number(input.count||100)||100)));
         const comments=naturalComments(name,context,count,details,Number(input.seed||Date.now()),analyzed.username||input.username||'',gender);
         const unique=new Set(comments.map(commentCoreKey)).size;
@@ -3290,6 +3659,55 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         await notifyOrder(env,record,'order_created','📦 Pedido enviado',`${brandText(record.serviceName||svc.name||'Pedido KraveAI')} · ${Number(quantity||record.quantity||0).toLocaleString('es-MX')} · @${record.username||account.username}`,'order-created:'+record.id);
         scheduleOwnIgAutoComment(env,ctx,record); /* cuenta propia comenta sola la foto del pedido */
         return json(env, req, 200, { ok:true, order:sent.order, record:publicOrder(record,admin), service:svc.id, quantity, saleTotalCoins:record.amountCoins, ...(admin?{saleTotalMXN:record.amountMXN}:{}), coinsCharged:record.coinsCharged||0, wallet:admin?null:publicWallet(await getWallet(env,account.username)) });
+      }
+      if(action.startsWith('autoboost-')){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para usar Kravion AutoBoost'});
+        if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
+        if(action==='autoboost-get'){
+          if(admin){
+            const idx=await env.KRAVE_SMM.get('autoboost-index','json').catch(()=>[])||[];
+            const all=[];
+            for(const u of idx.slice(0,50)){const c=await abLoad(env,u);if(c)all.push(abPublicCfg(c,await abReports(env,u),null));}
+            return json(env,req,200,{ok:true,admin:true,configs:all});
+          }
+          const cfg=await abLoad(env,account.username);
+          const reports=cfg?await abReports(env,account.username):[];
+          const w=await getWallet(env,account.username);
+          const plans={};
+          for(const size of AB_SIZES){plans[size]={foto:await abComboPlan(env,size,'foto'),video:await abComboPlan(env,size,'video')};}
+          return json(env,req,200,{ok:true,config:abPublicCfg(cfg,reports,centsCoins(w.balanceCents)),plans,
+            recommendation:abRecommendation(reports),walletCoins:centsCoins(w.balanceCents)});
+        }
+        if(admin)return json(env,req,400,{error:'AutoBoost se activa desde la cuenta del cliente'});
+        if(action==='autoboost-save'){
+          const prev=await abLoad(env,account.username);
+          const cfg=abValidateConfig(input,account.username,account.name,prev);
+          await abSave(env,cfg);
+          const res=await abCheckConfig(env,cfg,{force:true}).catch(()=>null);
+          const reports=await abReports(env,account.username);
+          const w=await getWallet(env,account.username);
+          return json(env,req,200,{ok:true,config:abPublicCfg(res?.cfg||cfg,reports,centsCoins(w.balanceCents)),
+            baseline:!!res?.baseline,read:res?res.read!==false:null});
+        }
+        if(action==='autoboost-pause'){
+          const cfg=await abLoad(env,account.username);
+          if(!cfg)return json(env,req,404,{error:'AutoBoost no está configurado'});
+          if(input.off){cfg.active=false;cfg.paused=false;}else{cfg.paused=!cfg.paused;if(!cfg.paused)cfg.active=true;}
+          cfg.updatedAt=new Date().toISOString();await abSave(env,cfg);
+          const reports=await abReports(env,account.username);
+          const w=await getWallet(env,account.username);
+          return json(env,req,200,{ok:true,config:abPublicCfg(cfg,reports,centsCoins(w.balanceCents))});
+        }
+        if(action==='autoboost-check'){
+          const cfg=await abLoad(env,account.username);
+          if(!cfg)return json(env,req,404,{error:'AutoBoost no está configurado'});
+          const res=await abCheckConfig(env,cfg,{force:true});
+          const w=await getWallet(env,account.username);
+          return json(env,req,200,{ok:true,config:abPublicCfg(res.cfg,res.reports,centsCoins(w.balanceCents)),
+            fresh:res.fresh||0,read:res.read!==false,recommendation:abRecommendation(res.reports)});
+        }
+        return json(env,req,400,{error:'Acción AutoBoost no permitida'});
       }
       if (action === 'status') { const account=admin?{username:'Admin'}:await sessionUser(env,req); if(!account)return json(env,req,401,{error:'Inicia sesión'}); const wanted=String(input.order||input.id||''); const known=env.KRAVE_SMM?(await listOrders(env)).find(o=>o.id===wanted||String(o.providerOrder||'')===wanted):null; if(known&&!admin&&known.username!==account.username)return json(env,req,404,{error:'Pedido no encontrado'}); if(known?.providerOrder){const refreshed=await refreshOrder(env,known);return json(env,req,200,{ok:true,order:publicOrder(refreshed,admin)});} if(!admin)return json(env,req,404,{error:'Pedido no encontrado'}); return json(env, req, 200, await provider(env,'status',{order:wanted})); }
       return json(env, req, 400, { error:'Acción no permitida' });
