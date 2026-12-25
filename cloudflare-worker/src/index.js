@@ -2603,17 +2603,30 @@ function abInNight(cfg,now=Date.now()){
 }
 /* Lectura pública de un perfil con estado honesto:
    public | private | not_found | pending (Instagram bloqueó/no dejó leer).
-   Nunca se marca "no encontrado" por un bloqueo: solo por 404 claro. */
+   Un 404 de Instagram desde servidor es AMBIGUO: también lo devuelve al
+   bloquear datacenter/login. Nunca basta un solo 404 para decir que la
+   cuenta no existe (Jimena @jimenagallegotv existe y salía "no encontrado").
+   "not_found" exige prueba fuerte: las DOS rutas (API + HTML) en 404 con
+   texto explícito de página no disponible y sin señales de bloqueo/login,
+   y aun así un cliente IG conocido de KraveAI nunca se marca no encontrado. */
+const IG_NOT_FOUND_TEXT=/(sorry, this page isn'?t available|page not found|the link you followed may be broken|user not found|usuario no encontrado|esta p[aá]gina no est[aá] disponible)/i;
+const IG_BLOCK_TEXT=/(checkpoint|challenge_required|please wait a few minutes|rate limit|too many requests|login_required|accounts\/login|inicia sesi[oó]n)/i;
 async function igProfileStatus(username){
  const raw=String(username||'').trim().replace(/^@/,'').toLowerCase();
  const u=(typeof IG_ALIAS!=='undefined'&&IG_ALIAS[raw])||raw;
- if(!/^[a-z0-9._]{1,30}$/.test(u))return{username:u,status:'not_found',exists:false,private:false,posts:[],source:'validacion'};
+ if(!/^[a-z0-9._]{1,30}$/.test(u))return{username:u,status:'not_found',exists:false,private:false,posts:[],postsRead:false,strongNotFound:true,source:'validacion'};
+ let api404=false,apiExplicit=false,apiBlocked=false,apiStatus=null;
  try{
   const r=await fetch('https://www.instagram.com/api/v1/users/web_profile_info/?username='+encodeURIComponent(u),{
    headers:{'x-ig-app-id':'936619743392459','User-Agent':'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15','Accept':'application/json'},
    cf:{cacheTtl:300,cacheEverything:true}}).catch(()=>null);
-  if(r&&r.status===404)return{username:u,status:'not_found',exists:false,private:false,posts:[],source:'instagram-publico'};
-  if(r&&r.ok){
+  apiStatus=r?r.status:null;
+  if(r&&r.status===404){
+   api404=true;
+   const body=await r.text().catch(()=>'');
+   apiExplicit=IG_NOT_FOUND_TEXT.test(body);
+   apiBlocked=IG_BLOCK_TEXT.test(body);
+  }else if(r&&r.ok){
    const d=await r.json().catch(()=>null);const user=d&&d.data&&d.data.user;
    if(user){
     const edges=user.edge_owner_to_timeline_media?.edges||[];
@@ -2628,41 +2641,91 @@ async function igProfileStatus(username){
      thumb:n.thumbnail_src||n.display_url||''}));
     return{username:u,status:user.is_private?'private':'public',exists:true,private:!!user.is_private,followers:user.edge_followed_by?.count??null,
      following:user.edge_follow?.count??null,mediaCount:user.edge_owner_to_timeline_media?.count??null,
-     fullName:user.full_name||'',pic:user.profile_pic_url_hd||user.profile_pic_url||'',posts,source:'instagram-publico'};
+     fullName:user.full_name||'',pic:user.profile_pic_url_hd||user.profile_pic_url||'',posts,postsRead:true,source:'instagram-publico'};
    }
-  }
+  }else if(r&&(r.status===401||r.status===403||r.status===429))apiBlocked=true;
  }catch(e){}
+ let html404=false,htmlExplicit=false,htmlBlocked=false,htmlStatus=null;
  try{
   const r=await fetch('https://www.instagram.com/'+encodeURIComponent(u)+'/',{
    headers:{'User-Agent':'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)','Accept':'text/html','Accept-Language':'en-US,en;q=0.9'},
    cf:{cacheTtl:300,cacheEverything:true}}).catch(()=>null);
-  if(r&&r.status===404)return{username:u,status:'not_found',exists:false,private:false,posts:[],source:'instagram-html'};
-  if(!r||!r.ok)return{username:u,status:'pending',exists:null,private:null,posts:[],source:'instagram-bloqueo',httpStatus:r?r.status:null};
-  const html=await r.text().catch(()=>'');
-  const followers=igNum(html,'follower_count');
-  const isPrivate=/"is_private":true/.test(html);
-  if(followers==null&&!/"shortcode"/.test(html)&&!isPrivate)
-   return{username:u,status:'pending',exists:null,private:null,posts:[],source:'instagram-bloqueo'};
-  const posts=[];const seen=new Set();
-  const re=/"shortcode":"([A-Za-z0-9_-]{5,20})"/g;let m;
-  while((m=re.exec(html))&&posts.length<12){
-   const code=m[1];if(seen.has(code))continue;seen.add(code);
-   const around=html.slice(Math.max(0,m.index-600),m.index+1200);
-   const isVideo=/"is_video":true/.test(around);
-   const likesM=around.match(/"edge_liked_by":\{"count":(\d+)\}/)||around.match(/"edge_media_preview_like":\{"count":(\d+)\}/);
-   const comM=around.match(/"edge_media_to_comment":\{"count":(\d+)\}/);
-   const viewsM=around.match(/"video_view_count":(\d+)/);
-   const takenM=around.match(/"taken_at_timestamp":(\d+)/);
-   posts.push({id:code,shortcode:code,kind:isVideo?'video':'foto',
-    link:'https://www.instagram.com/'+(isVideo?'reel':'p')+'/'+code+'/',
-    takenAt:takenM?new Date(Number(takenM[1])*1000).toISOString():null,
-    likes:likesM?Number(likesM[1]):null,comments:comM?Number(comM[1]):null,
-    views:viewsM?Number(viewsM[1]):null,thumb:''});
-  }
-  return{username:u,status:isPrivate?'private':'public',exists:true,private:isPrivate,followers,
-   following:igNum(html,'following_count'),mediaCount:igNum(html,'media_count'),
-   fullName:igStr(html,'full_name'),pic:igStr(html,'profile_pic_url'),posts,source:'instagram-html'};
- }catch(e){return{username:u,status:'pending',exists:null,private:null,posts:[],source:'instagram-error'};}
+  htmlStatus=r?r.status:null;
+  if(r&&r.status===404){
+   html404=true;
+   const body=await r.text().catch(()=>'');
+   htmlExplicit=IG_NOT_FOUND_TEXT.test(body);
+   htmlBlocked=IG_BLOCK_TEXT.test(body);
+  }else if(r&&r.ok){
+   const html=await r.text().catch(()=>'');
+   const followers=igNum(html,'follower_count');
+   const isPrivate=/"is_private":true/.test(html);
+   if(followers!=null||/"shortcode"/.test(html)||isPrivate){
+    const posts=[];const seen=new Set();
+    const re=/"shortcode":"([A-Za-z0-9_-]{5,20})"/g;let m;
+    while((m=re.exec(html))&&posts.length<12){
+     const code=m[1];if(seen.has(code))continue;seen.add(code);
+     const around=html.slice(Math.max(0,m.index-600),m.index+1200);
+     const isVideo=/"is_video":true/.test(around);
+     const likesM=around.match(/"edge_liked_by":\{"count":(\d+)\}/)||around.match(/"edge_media_preview_like":\{"count":(\d+)\}/);
+     const comM=around.match(/"edge_media_to_comment":\{"count":(\d+)\}/);
+     const viewsM=around.match(/"video_view_count":(\d+)/);
+     const takenM=around.match(/"taken_at_timestamp":(\d+)/);
+     posts.push({id:code,shortcode:code,kind:isVideo?'video':'foto',
+      link:'https://www.instagram.com/'+(isVideo?'reel':'p')+'/'+code+'/',
+      takenAt:takenM?new Date(Number(takenM[1])*1000).toISOString():null,
+      likes:likesM?Number(likesM[1]):null,comments:comM?Number(comM[1]):null,
+      views:viewsM?Number(viewsM[1]):null,thumb:''});
+    }
+    const mediaCount=igNum(html,'media_count');
+    return{username:u,status:isPrivate?'private':'public',exists:true,private:isPrivate,followers,
+     following:igNum(html,'following_count'),mediaCount,
+     fullName:igStr(html,'full_name'),pic:igStr(html,'profile_pic_url'),posts,
+     postsRead:posts.length>0||mediaCount===0,source:'instagram-html'};
+   }
+   htmlBlocked=true; /* 200 sin datos = muro de login/bloqueo, no ausencia */
+  }else if(r&&(r.status===401||r.status===403||r.status===429))htmlBlocked=true;
+ }catch(e){}
+ /* Prueba fuerte y solo esa: doble 404 explícito, sin bloqueo en ninguna. */
+ if(api404&&html404&&apiExplicit&&htmlExplicit&&!apiBlocked&&!htmlBlocked)
+  return{username:u,status:'not_found',exists:false,private:false,posts:[],postsRead:false,strongNotFound:true,source:'instagram-404-confirmado'};
+ return{username:u,status:'pending',exists:null,private:null,posts:[],postsRead:false,
+  source:'instagram-bloqueo',httpStatus:htmlStatus??apiStatus,apiStatus,htmlStatus};
+}
+/* Evidencia de existencia guardada en KraveAI: clientes IG conocidos y su
+   snapshot del servidor (o un perfil ya leído antes). Si Instagram bloquea
+   la lectura en vivo, esto prueba que la cuenta existe: se muestra
+   detectada/pendiente de verificación y se permite activar; el monitoreo
+   reintenta la lectura real y nunca cobra publicaciones viejas. */
+async function knownIgEvidence(env,username){
+ const raw=String(username||'').trim().replace(/^@/,'').toLowerCase();
+ const u=(typeof IG_ALIAS!=='undefined'&&IG_ALIAS[raw])||raw;
+ const inClients=typeof CLIENTS_IG!=='undefined'&&CLIENTS_IG.includes(u);
+ let info=null;
+ if(env&&env.KRAVE_SMM){
+  const snap=await clientsSnapshotStored(env).catch(()=>null);
+  info=(snap&&snap.usuarios&&snap.usuarios[u])||null;
+  if(!info)info=await env.KRAVE_SMM.get('ig-profile:'+u,'json').catch(()=>null);
+ }
+ if(!inClients&&!info)return null;
+ if(info&&(info.follower_count!=null||info.media_count!=null||info.full_name)){
+  return{username:u,exists:true,known:true,private:info.is_private==null?null:!!info.is_private,
+   followers:info.follower_count??null,following:info.following_count??null,
+   mediaCount:info.media_count??null,fullName:info.full_name||'',
+   pic:info.profile_pic_url||'',evidenceAt:info.updatedAt||null,source:'clientes-kraveai'};
+ }
+ return{username:u,exists:true,known:true,private:null,followers:null,following:null,
+  mediaCount:null,fullName:'',pic:'',evidenceAt:null,source:'clientes-kraveai'};
+}
+async function igProfileStatusKnown(env,username){
+ const info=await igProfileStatus(username);
+ if(info.status==='public'||info.status==='private')return info;
+ const known=await knownIgEvidence(env,info.username).catch(()=>null);
+ if(!known)return info;
+ return{...info,status:'pending',exists:true,known:true,pendingRead:true,posts:[],postsRead:false,
+  private:known.private,followers:known.followers,following:known.following,
+  mediaCount:known.mediaCount,fullName:known.fullName,pic:known.pic,
+  evidenceAt:known.evidenceAt,source:'clientes-kraveai+'+info.source};
 }
 async function igLatestPosts(username){const info=await igProfileStatus(username);return info&&info.status==='public'?info:null;}
 /* Plan del combo en servidor: mismos servicios/rentabilidad que el
@@ -2706,8 +2769,9 @@ function abPublicCfg(cfg,reports,walletCoins){
  if(!cfg)return null;
  const committed=abCommittedCoins(reports||[]);
  const{seenIds,baselineIds,...rest}=cfg;
+ const knownClient=typeof CLIENTS_IG!=='undefined'&&CLIENTS_IG.includes(cfg.igUsername);
  const monitorStatus=!cfg.active?'off':cfg.paused?'paused':
-  cfg.validationStatus==='private'?'private':cfg.validationStatus==='not_found'?'not_found':
+  cfg.validationStatus==='private'?'private':cfg.validationStatus==='not_found'&&!knownClient?'not_found':
   (cfg.checkStatus==='pending'||cfg.validationStatus==='pending'||!cfg.baselineDone)?'pending':'monitoring';
  return{...rest,monitorStatus,seenCount:(seenIds||[]).length,committed,walletCoins:walletCoins??null,
   reports:(reports||[]).slice(0,20)};
@@ -2826,18 +2890,19 @@ async function abCheckConfig(env,cfg,{force=false}={}){
   return{cfg,reports,checked:false};
  }
  cfg.lastCheckAt=new Date(now).toISOString();
- const info=await igProfileStatus(cfg.igUsername).catch(()=>null);
+ const info=await igProfileStatusKnown(env,cfg.igUsername).catch(()=>null);
  const prevValidation=cfg.validationStatus||null;
- if(!info||info.status!=='public'){
+ if(!info||info.status!=='public'||info.postsRead===false){
   cfg.validationStatus=info?info.status:'pending';
   cfg.validationAt=new Date(now).toISOString();
-  cfg.checkStatus=cfg.validationStatus;
+  cfg.checkStatus=cfg.validationStatus==='public'?'pending':cfg.validationStatus;
   cfg.consecutiveFailures=(cfg.consecutiveFailures||0)+1;
   if(info&&info.exists){cfg.followers=info.followers??cfg.followers??null;
    cfg.following=info.following??cfg.following??null;cfg.mediaCount=info.mediaCount??cfg.mediaCount??null;
    cfg.fullName=info.fullName||cfg.fullName||'';cfg.profilePic=info.pic||cfg.profilePic||'';}
   cfg.lastError=cfg.validationStatus==='private'?'⚠️ Esta cuenta es privada: Kravion solo monitorea perfiles públicos. Hazla pública para activar el monitoreo.'
    :cfg.validationStatus==='not_found'?'❌ Usuario no encontrado en Instagram. Revisa que el @usuario esté bien escrito.'
+   :info&&info.known?'✓ @'+cfg.igUsername+' detectado en KraveAI. ⏳ Pendiente de verificación: Instagram no dejó leer el perfil en esta revisión; Kravion reintenta solo y no cobrará publicaciones viejas.'
    :'⏳ Pendiente de verificación: Instagram no dejó leer el perfil en esta revisión; Kravion reintenta solo y no asume que no hay publicaciones nuevas.';
   await abSave(env,cfg);if(changed)await abSaveReports(env,cfg.username,reports);
   if(prevValidation!=='private'&&cfg.validationStatus==='private')
@@ -3827,22 +3892,24 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           if(!/^[a-z0-9._]{1,30}$/.test(raw)||raw.startsWith('.')||raw.endsWith('.')||raw.includes('..'))
             return json(env,req,200,{ok:true,validation:{username:raw,status:'not_found',exists:false,private:false,
              message:'❌ Usuario no encontrado: revisa que el @usuario esté bien escrito.'}});
-          const info=await igProfileStatus(raw);
-          const message=info.status==='public'?`✓ @${info.username} detectado · cuenta pública`
+          const info=await igProfileStatusKnown(env,raw);
+          const message=info.known&&info.exists?`✓ @${info.username} detectado${info.private===false?' · cuenta pública conocida en KraveAI':info.private===true?' · cuenta conocida en KraveAI (última lectura: privada)':' · cuenta conocida en KraveAI'} · ⏳ Instagram no dejó leerla ahora, Kravion reintenta solo`
+            :info.status==='public'?`✓ @${info.username} detectado · cuenta pública`
             :info.status==='private'?'⚠️ Esta cuenta es privada, no se puede monitorear'
             :info.status==='not_found'?'❌ Usuario no encontrado'
             :'⏳ Pendiente de verificación: Instagram no dejó leer el perfil ahora; Kravion reintenta solo.';
           return json(env,req,200,{ok:true,validation:{username:info.username,status:info.status,
             exists:info.exists,private:info.private,followers:info.followers??null,
             following:info.following??null,mediaCount:info.mediaCount??null,
-            fullName:info.fullName||'',pic:info.pic||'',latestShortcode:info.posts?.[0]?.shortcode||null,
+            fullName:info.fullName||'',pic:info.pic||'',known:!!info.known,pendingRead:!!info.pendingRead,
+            latestShortcode:info.posts?.[0]?.shortcode||null,
             latestKind:info.posts?.[0]?.kind||null,message}});
         }
         if(admin)return json(env,req,400,{error:'AutoBoost se activa desde la cuenta del cliente'});
         if(action==='autoboost-save'){
           const prev=await abLoad(env,account.username);
           const cfg=abValidateConfig(input,account.username,account.name,prev);
-          const validation=await igProfileStatus(cfg.igUsername);
+          const validation=await igProfileStatusKnown(env,cfg.igUsername);
           if(validation.status==='private'||validation.status==='not_found'){
             return json(env,req,400,{error:validation.status==='private'
               ?'⚠️ Esta cuenta es privada, no se puede monitorear. Hazla pública y vuelve a activar.'

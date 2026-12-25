@@ -200,8 +200,8 @@ function render(){
    if(!ig){det.style.display='none';det.textContent='';}
    else if(v){
     det.style.display='block';
-    det.className='ab-detected'+(v.status==='public'?'':v.status==='private'?' warn':v.status==='not_found'?' err':' pending');
-    det.textContent=v.message+(v.status==='public'&&v.followers!=null?` · ${fmt(v.followers)} seguidores`:'')+(v.status==='public'&&v.mediaCount!=null?` · ${fmt(v.mediaCount)} publicaciones`:'');
+    det.className='ab-detected'+((v.status==='public'||(v.exists&&v.known))?'':v.status==='private'?' warn':v.status==='not_found'?' err':' pending');
+    det.textContent=v.message+((v.status==='public'||v.exists)&&v.followers!=null?` · ${fmt(v.followers)} seguidores`:'')+((v.status==='public'||v.exists)&&v.mediaCount!=null?` · ${fmt(v.mediaCount)} publicaciones`:'');
    }else if(c&&cleanIg(c.igUsername)===ig&&c.validationStatus){
     det.style.display='block';
     det.className='ab-detected'+(c.validationStatus==='public'?'':c.validationStatus==='private'?' warn':c.validationStatus==='not_found'?' err':' pending');
