@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v206 sonido VIP — actualización automática.
+/* KraveAI Service Worker v207 sonido VIP archivo — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v206";
+const CACHE_NAME = "kraveai-v207";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
@@ -15,6 +15,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // cross-origin: red directa
+  if (url.pathname === "/krave-vip.mp3") return; // audio VIP: red directa, sin caché ni rangos rotos
   /* Rapidez v155: datos (catálogo/clientes) stale-while-revalidate:
      responde al instante desde caché y actualiza en segundo plano. */
   const isData = url.pathname === "/clients-snapshot.json" || url.pathname.startsWith("/krave-catalog/");

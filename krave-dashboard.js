@@ -759,20 +759,46 @@ function kraveVipAnnounce(){
   if(!loggedIn||document.body.classList.contains('locked'))return;
   if(sessionStorage.getItem('krave_vip')==='1')return;
   if(sessionStorage.getItem('krave_vip_pending')!=='1')return;
-  const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta','portal','despide');box.hidden=false;}
+  const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta','portal','despide');box.hidden=false;kraveVipAudioPreparar();}
 }
 window.kraveVipAnnounce=kraveVipAnnounce;
-/* Enigma: sonido sintetizado (sin archivos) — carga que sube, golpe
-   grave audible en bocina de teléfono y campanillas al abrir los ojos.
-   v206: se dispara desde pointerdown (el toque mismo, gesto que iOS y
-   Android aceptan para desbloquear audio), espera a que el contexto
-   esté corriendo antes de programar (en iOS puede quedar suspendido o
-   "interrupted" y lo programado antes no suena) y el grave lleva
-   armónicos medios porque 36–96 Hz casi no se oye en el teléfono. */
+/* Enigma v207: sonido REAL en archivo MP3 servido por la app
+   (/krave-vip.mp3, función krave-vip-sonido), normalizado y audible
+   en bocina de teléfono. Se precarga al mostrar el aviso y se
+   reproduce en el toque mismo de Entrar VIP (pointerdown, gesto que
+   iOS/Android aceptan para desbloquear audio), volumen 1. Si el
+   archivo no puede reproducirse, cae al respaldo WebAudio de abajo.
+   La guarda evita doble sonido entre pointerdown y click. */
 let kraveVipSonidoArmado=false;
+let kraveVipAudio=null;
+function kraveVipAudioPreparar(){
+  try{
+    if(!kraveVipAudio){
+      kraveVipAudio=new Audio('/krave-vip.mp3?v=207');
+      kraveVipAudio.preload='auto';
+      kraveVipAudio.volume=1;
+      kraveVipAudio.setAttribute('playsinline','');
+    }
+    if(kraveVipAudio.readyState===0)kraveVipAudio.load();
+  }catch(e){}
+  return kraveVipAudio;
+}
 function kraveVipSonido(){
   if(kraveVipSonidoArmado)return;kraveVipSonidoArmado=true;
   setTimeout(()=>{kraveVipSonidoArmado=false;},2500);
+  const audio=kraveVipAudioPreparar();
+  if(audio){
+    try{
+      audio.volume=1;audio.muted=false;
+      if(audio.readyState>0){try{audio.currentTime=0;}catch(e){}}
+      const promesa=audio.play();
+      if(promesa&&promesa.catch)promesa.catch(()=>{kraveVipSonidoWebAudio();});
+      return;
+    }catch(e){/* sigue al respaldo */}
+  }
+  kraveVipSonidoWebAudio();
+}
+function kraveVipSonidoWebAudio(){
   try{
     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
     const ctx=kraveVipSonido.ctx||(kraveVipSonido.ctx=new AC());
