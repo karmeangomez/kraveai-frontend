@@ -556,6 +556,7 @@ async function clientsRefresh(env, users) {
    desde el snapshot estático publicado. */
 const CLIENTS_IG = ['cadillacf1','manuelturizo','pesopluma','aaronmercury','televisa.presenta','joscanela','jimenagallegotv','elmalilla_','mariobautista','aldotdenigris','sonymusiclatin','lacasafamososmx','oscar_maydonn','omarcamacho____','diegodeericemx','victor_mendivil_'];
 const CLIENTS_SNAP_KEY = 'clients-snapshot';
+const CLIENTS_HISTORY_KEY = 'clients-history-v1';
 const CLIENTS_SNAP_TTL_MS = 30 * 60 * 1000;
 async function clientsSnapshotStored(env){
   if(!env.KRAVE_SMM) return null;
@@ -578,6 +579,7 @@ async function clientsSnapshotRefresh(env, force=false){
   await Promise.all(Array.from({ length: 3 }, worker));
   const snap = { usuarios, total: CLIENTS_IG.length, updated, updatedAt: updated ? new Date().toISOString() : ((prev && prev.updatedAt) || new Date().toISOString()), checkedAt: new Date().toISOString(), source: 'kraveai-interno' };
   await env.KRAVE_SMM.put(CLIENTS_SNAP_KEY, JSON.stringify(snap)).catch(()=>{});
+  await clientsHistoryRecord(env, usuarios).catch(()=>null);
   return snap;
 }
 async function clientsSnapshot(env, ctx){
@@ -588,6 +590,53 @@ async function clientsSnapshot(env, ctx){
     return stored;
   }
   return await clientsSnapshotRefresh(env, true);
+}
+
+/* Historial real de crecimiento (2026-12-24): cada snapshot/ingesta guarda
+   un punto con fecha y conteos reales. No se inventa pasado: la primera
+   medición de cada artista es el primer punto guardado. */
+async function clientsHistoryStored(env){
+  if(!env.KRAVE_SMM) return {startedAt:null,users:{}};
+  const h=await env.KRAVE_SMM.get(CLIENTS_HISTORY_KEY,'json').catch(()=>null);
+  return (h&&typeof h==='object'&&h.users)?h:{startedAt:null,users:{}};
+}
+async function clientsHistoryRecord(env, usuarios){
+  if(!env.KRAVE_SMM||!usuarios) return null;
+  const h=await clientsHistoryStored(env); let changed=false;
+  for(const u of CLIENTS_IG){
+    const info=usuarios[u]; if(!info||info.follower_count==null||!Number.isFinite(Number(info.follower_count))) continue;
+    const t=info.updatedAt&&!Number.isNaN(Date.parse(info.updatedAt))?new Date(info.updatedAt).toISOString():new Date().toISOString();
+    const point={t,followers:Number(info.follower_count),following:info.following_count==null?null:Number(info.following_count),posts:info.media_count==null?null:Number(info.media_count)};
+    const arr=Array.isArray(h.users[u])?h.users[u]:[];
+    const last=arr[arr.length-1];
+    if(!last || (Date.parse(t)>Date.parse(last.t) && (Date.parse(t)-Date.parse(last.t)>=25*60*1000 || last.followers!==point.followers))){
+      arr.push(point); h.users[u]=arr.slice(-3000); changed=true;
+      if(!h.startedAt||Date.parse(t)<Date.parse(h.startedAt)) h.startedAt=t;
+    }
+  }
+  if(changed) await env.KRAVE_SMM.put(CLIENTS_HISTORY_KEY,JSON.stringify(h)).catch(()=>{});
+  return h;
+}
+function clientsChange(points,current,ms){
+  if(!points.length||!current) return null;
+  const target=Date.parse(current.t)-ms;
+  let base=null;
+  for(const pt of points){ if(Date.parse(pt.t)<=target) base=pt; else break; }
+  if(!base) return null;
+  const delta=current.followers-base.followers;
+  return {delta,percent:base.followers?Math.round(delta/base.followers*10000)/100:null,from:base.t,to:current.t,fromFollowers:base.followers,toFollowers:current.followers};
+}
+async function clientsStats(env, username, ctx){
+  const raw=String(username||'').trim().replace(/^@/,'').toLowerCase();
+  const u=IG_ALIAS[raw]||raw;
+  if(!CLIENTS_IG.includes(u)) return null;
+  const snap=await clientsSnapshot(env,ctx);
+  const info=snap&&snap.usuarios?snap.usuarios[u]:null;
+  const h=await clientsHistoryRecord(env,snap&&snap.usuarios);
+  const points=(h&&h.users&&Array.isArray(h.users[u]))?h.users[u]:[];
+  const current=points.length?points[points.length-1]:(info?{t:info.updatedAt||snap.updatedAt,followers:Number(info.follower_count),following:info.following_count==null?null:Number(info.following_count),posts:info.media_count==null?null:Number(info.media_count)}:null);
+  return {ok:true,username:u,profile:info||null,current,points,startedAt:points.length?points[0].t:(h&&h.startedAt)||null,updatedAt:info&&info.updatedAt?info.updatedAt:(snap&&snap.updatedAt)||null,
+    changes:{h24:clientsChange(points,current,24*60*60*1000),d7:clientsChange(points,current,7*24*60*60*1000),d30:clientsChange(points,current,30*24*60*60*1000)}};
 }
 
 function normalizePaymentConfig(raw={}){const cfg={bank:String(raw.bank||''),holder:String(raw.holder||raw.cardHolder||''),clabe:String(raw.clabe||''),account:String(raw.account||''),cardLink:String(raw.cardLink||raw.card||''),binancePayId:String(raw.binancePayId||raw.binanceId||'').trim(),usdtAddress:String(raw.usdtAddress||'').trim(),usdtNetwork:String(raw.usdtNetwork||''),usdtRateMXN:Math.min(100,Math.max(1,Number(raw.usdtRateMXN||raw.usdtRate)||19))};cfg.card=cfg.cardLink;cfg.cardHolder=cfg.holder;cfg.binanceId=cfg.binancePayId;cfg.usdtRate=cfg.usdtRateMXN;return cfg;}
@@ -2764,6 +2813,7 @@ export default {
       if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
       if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
       if (action === 'clients-snapshot') { const snap = await clientsSnapshot(env, ctx); if(!snap) return json(env, req, 503, { error:'Clientes no disponibles' }); return json(env, req, 200, snap); }
+      if (action === 'clients-stats') { const stats = await clientsStats(env, input.username, ctx); if(!stats) return json(env, req, 404, { error:'Artista no encontrado' }); return json(env, req, 200, stats); }
       if (action === 'clients-snapshot-ingest') {
         /* Renovación interna: la tarea automática de Muse lee Instagram y
            entrega aquí la lista con llave propia. Sin GitHub, sin aprobaciones. */
@@ -2785,6 +2835,7 @@ export default {
         }
         const snap = { usuarios, total: CLIENTS_IG.length, updated, updatedAt: updated ? new Date().toISOString() : ((prev && prev.updatedAt) || new Date().toISOString()), checkedAt: new Date().toISOString(), source:'kraveai-interno' };
         if(env.KRAVE_SMM) await env.KRAVE_SMM.put(CLIENTS_SNAP_KEY, JSON.stringify(snap)).catch(()=>{});
+        await clientsHistoryRecord(env, usuarios).catch(()=>null);
         return json(env, req, 200, { ok:true, total:snap.total, updated, updatedAt:snap.updatedAt });
       }
 

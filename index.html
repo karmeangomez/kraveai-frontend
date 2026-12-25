@@ -164,6 +164,14 @@
   .sheet .top{display:flex;gap:12px;align-items:center}
   .sheet .top .avatar-wrap{width:64px;height:64px;padding:0}
   .sheet .top .avatar{width:100%;height:100%}
+
+  .client-stats{margin-top:14px;padding:14px;border:1px solid rgba(139,92,246,.35);border-radius:16px;background:linear-gradient(145deg,rgba(124,58,237,.14),rgba(34,211,238,.06));color:var(--text)}
+  .client-stats h3{margin:0 0 4px;font-size:16px}.client-stats .stats-sub{color:var(--muted);font-size:12px;margin-bottom:12px}
+  .stats-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.stat-box{padding:10px;border-radius:12px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.08);min-width:0}
+  .stat-box small{display:block;color:var(--muted);font-size:11px}.stat-box b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stat-up{color:#34d399}.stat-down{color:#fb7185}.stat-flat{color:var(--muted)}
+  .stats-chart{margin-top:12px;padding:10px;border-radius:12px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.07)}
+  .stats-chart svg{width:100%;height:110px;display:block}.stats-range{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:6px}
+  .sheet{max-height:92vh;overflow:auto}
   .bio{color:var(--muted);margin-top:8px;font-size:14px;white-space:pre-wrap}
   .meta{display:flex;gap:14px;margin-top:6px;color:var(--muted);font-size:12px}
   .meta b{color:var(--text)}
@@ -211,7 +219,7 @@
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
 <link rel="stylesheet" href="/smm-catalog.css?v=20261223-ig-vip-arriba-v190">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261224-kravion-v208">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261224-estadisticas-v209">
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
@@ -394,6 +402,7 @@ document.addEventListener('DOMContentLoaded',function(){var imgs=document.images
         </div>
       </div>
       <div class="bio" id="mBio"></div>
+      <section class="client-stats" id="mStats" aria-live="polite"><h3>📈 Crecimiento real</h3><div class="stats-sub">Cargando estadísticas…</div></section>
       <div style="margin-top:14px;display:flex;gap:10px">
         <a class="btn" id="mOpenIg" target="_blank" rel="noopener">Abrir Instagram</a>
         <button class="btn primary">Crear campaña</button>
@@ -748,13 +757,14 @@ function compactNumber(n){
 function applyApiUserToClient(c, info){
   if(!info||typeof info!=='object') return;
   if(info.full_name)            c.name      = info.full_name;
-  if(info.follower_count!=null) c.followers = compactNumber(info.follower_count);
-  if(info.following_count!=null)c.following = String(info.following_count);
-  if(info.media_count!=null)    c.posts     = String(info.media_count);
+  if(info.follower_count!=null){ c.followers = compactNumber(info.follower_count); c.followersRaw = Number(info.follower_count); }
+  if(info.following_count!=null){ c.following = compactNumber(info.following_count); c.followingRaw = Number(info.following_count); }
+  if(info.media_count!=null){ c.posts = compactNumber(info.media_count); c.postsRaw = Number(info.media_count); }
   if(info.biography)            c.bio       = info.biography;
   if(info.is_verified!=null)    c.verified  = !!info.is_verified;
   // CORRECCIÓN CRÍTICA: Actualizar profile_pic_url si viene del API
   if(info.profile_pic_url)      c.profile_pic_url = info.profile_pic_url;
+  if(info.updatedAt)            c.statsUpdatedAt = info.updatedAt;
 }
 
 /* ====== UI HELPERS ====== */
@@ -1096,10 +1106,60 @@ function fillModal(c){
   document.getElementById('mBio').textContent=c.bio||'';
   document.getElementById('mOpenIg').href=`https://instagram.com/${c.user}`;
 }
+
+function fmtExact(n){ return n==null||!isFinite(Number(n))?'—':Number(n).toLocaleString('es-MX'); }
+function fmtDelta(ch){
+  if(!ch) return '<b class="stat-flat">Aún sin datos</b>';
+  const sign=ch.delta>0?'+':''; const cls=ch.delta>0?'stat-up':ch.delta<0?'stat-down':'stat-flat';
+  const pct=ch.percent==null?'':' · '+sign+ch.percent+'%';
+  return `<b class="${cls}">${sign}${fmtExact(ch.delta)}</b><small>${pct.replace(/^ · /,'')}</small>`;
+}
+function statsChart(points){
+  const pts=(points||[]).filter(p=>p&&isFinite(Number(p.followers)));
+  if(pts.length<2) return '<div class="stats-chart"><div class="stats-sub" style="margin:0">La gráfica aparecerá cuando haya al menos dos mediciones reales.</div></div>';
+  const vals=pts.map(p=>Number(p.followers)); let min=Math.min(...vals),max=Math.max(...vals);
+  if(min===max){min-=1;max+=1;}
+  const coords=pts.map((p,i)=>`${(i/(pts.length-1))*100},${92-((Number(p.followers)-min)/(max-min))*78}`).join(' ');
+  const first=new Date(pts[0].t).toLocaleDateString('es-MX',{day:'numeric',month:'short'});
+  const last=new Date(pts[pts.length-1].t).toLocaleDateString('es-MX',{day:'numeric',month:'short'});
+  return `<div class="stats-chart"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Gráfica de seguidores"><polyline points="${coords}" fill="none" stroke="#a78bfa" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/></svg><div class="stats-range"><span>${first} · ${fmtExact(vals[0])}</span><span>${last} · ${fmtExact(vals[vals.length-1])}</span></div></div>`;
+}
+function paintClientStats(c,stats){
+  const box=document.getElementById('mStats'); if(!box) return;
+  const cur=stats&&stats.current;
+  const followers=cur?cur.followers:c.followersRaw;
+  const following=cur?cur.following:c.followingRaw;
+  const posts=cur?cur.posts:c.postsRaw;
+  const started=stats&&stats.startedAt?new Date(stats.startedAt):null;
+  const updated=stats&&stats.updatedAt?new Date(stats.updatedAt):(c.statsUpdatedAt?new Date(c.statsUpdatedAt):null);
+  const since=started&&!isNaN(started)?started.toLocaleString('es-MX',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'hoy';
+  const upd=updated&&!isNaN(updated)?updated.toLocaleString('es-MX',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'sin fecha';
+  const ch=(stats&&stats.changes)||{};
+  box.innerHTML=`<h3>📈 Crecimiento real</h3><div class="stats-sub">Desde que empezamos a medir: ${since} · Última actualización: ${upd}</div>
+    <div class="stats-grid">
+      <div class="stat-box"><small>Seguidores</small><b>${fmtExact(followers)}</b></div>
+      <div class="stat-box"><small>Seguidos</small><b>${fmtExact(following)}</b></div>
+      <div class="stat-box"><small>Publicaciones</small><b>${fmtExact(posts)}</b></div>
+      <div class="stat-box"><small>24 horas</small>${fmtDelta(ch.h24)}</div>
+      <div class="stat-box"><small>7 días</small>${fmtDelta(ch.d7)}</div>
+      <div class="stat-box"><small>30 días</small>${fmtDelta(ch.d30)}</div>
+    </div>${statsChart(stats&&stats.points)}`;
+}
+async function loadClientStats(c){
+  paintClientStats(c,null);
+  try{
+    const r=await fetchWithTimeout('https://kraveai-smm.karmeang99.workers.dev',{method:'POST',timeout:12000,headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'clients-stats',username:c.user})});
+    if(!r.ok) throw new Error('stats');
+    const stats=await r.json();
+    if(stats&&stats.profile){ applyApiUserToClient(c,stats.profile); fillModal(c); }
+    paintClientStats(c,stats);
+  }catch(e){ paintClientStats(c,null); }
+}
 function openCard(user){
   const c=clients.find(x=>x.user===user); if(!c) return;
   fillModal(c);
   modal.classList.add('show');
+  loadClientStats(c);
   fetchUser(user).then(info=>{
     if(info){ applyApiUserToClient(c, info); setCachedUser(user, info); saveClients(clients); fillModal(c); paintRecent(); paintClientsGrid(clients); }
   }).catch(()=>{});
@@ -1532,8 +1592,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261224-kravion-v208" defer></script>
-<script src="/krave-dashboard.js?v=20261224-kravion-v208" defer></script>
+<script src="/smm-catalog.js?v=20261224-estadisticas-v209" defer></script>
+<script src="/krave-dashboard.js?v=20261224-estadisticas-v209" defer></script>
 <script src="/krave-soporte.js?v=20261224-kravion-agente-v197" defer></script>
 <script src="/krave-actualizaciones.js?v=20261224-kravion-v208" defer></script>
 <script src="/krave-mascota.js?v=20261222-kravion-ojos-internos-v173" defer></script>
