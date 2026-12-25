@@ -7,7 +7,7 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>n==null?'—':Number(n).toLocaleString('es-MX');
 const SIZE_NAMES={5000:'Pequeño',10000:'Mediano',25000:'Grande',50000:'Artista'};
-const MODE_NAMES={natural:'Natural',rapido:'Rápido',vip:'VIP'};
+const MODE_NAMES={natural:'Natural · ritmo humano',rapido:'Rápido · en minutos',vip:'VIP · prioridad máxima'};
 const TYPE_NAMES={likes:'❤️ Me gusta',views:'▶️ Vistas',comments:'💬 Comentarios',saves:'🔖 Guardados',shares:'↗️ Compartidos'};
 let data=null,busy=false;
 function tokens(){return{admin:sessionStorage.getItem('krave_admin')||'',user:localStorage.getItem('krave_user_session')||''};}
@@ -47,6 +47,12 @@ css.textContent=`
 .ab-report{margin:10px 0;padding:12px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.13);font-size:.9rem;line-height:1.45}
 .ab-report img{width:54px;height:54px;object-fit:cover;border-radius:12px;float:left;margin-right:10px}
 .ab-note{font-size:.8rem;opacity:.75;line-height:1.4;margin-top:12px}
+.ab-balance{display:inline-flex;gap:6px;align-items:center;margin:12px 0 2px;padding:8px 13px;border-radius:999px;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.5);color:#a7f3d0;font-weight:900}
+.ab-advanced{margin:14px 0;border:1px solid rgba(255,255,255,.16);border-radius:18px;padding:12px 14px;background:rgba(255,255,255,.04)}
+.ab-advanced summary{cursor:pointer;font-weight:900;padding:4px 0}
+.ab-missing{display:none;margin-top:10px;padding:11px 13px;border-radius:14px;background:rgba(251,191,36,.13);border:1px solid rgba(251,191,36,.45);color:#fde68a;line-height:1.45;font-size:.92rem}
+.ab-contract{margin-top:12px;font-size:.92rem;line-height:1.45}.ab-contract summary{cursor:pointer;color:#67e8f9;font-weight:800}
+.ab-field input:disabled{opacity:.45}
 .ab-close{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:999px;width:38px;height:38px;font-size:1.15rem;cursor:pointer;display:grid;place-items:center}
 @media(min-width:700px){.ab-sheet{align-items:center}.ab-panel{border-radius:26px}}`;
 document.head.appendChild(css);
@@ -56,9 +62,9 @@ sheet.className='ab-sheet';sheet.id='autoboostSheet';
 sheet.innerHTML=`<section class="ab-panel" role="dialog" aria-modal="true" aria-label="Kravion AutoBoost">
 <button class="ab-close" id="abClose" aria-label="Cerrar">×</button>
 <h2>🛡️ Kravion AutoBoost</h2>
-<div class="sub"><b>Tu Community Manager 24/7.</b> Tú publicas. Kravion detecta, analiza, decide dentro de tus reglas, ejecuta, mide lo verificable y te reporta. Solo gasta si alcanza; pausa en un toque.</div>
+<div class="sub"><b>Tu manager automático 24/7.</b> Tú publicas y Kravion trabaja por ti.</div>
 <div id="abBody"><div class="ab-status">Cargando…</div></div>
-<p class="ab-note">Transparencia: Kravion reporta solo métricas públicas verificables de Instagram (likes, comentarios, vistas y seguidores visibles). No promete alcance, impresiones ni ROI porque Instagram no los expone públicamente.</p>
+<p class="ab-note">Solo métricas públicas de Instagram. Sin promesas falsas.</p>
 </section>`;
 document.body.appendChild(sheet);
 sheet.addEventListener('click',e=>{if(e.target===sheet)closeSheet();});
@@ -85,50 +91,65 @@ function render(){
  const t=tokens();
  if(t.admin&&data?.admin){
   body.innerHTML=`<div class="ab-status"><b>Admin:</b> ${data.configs.length} cliente(s) con AutoBoost.</div>`+
-   data.configs.map(c=>`<div class="ab-report"><b>@${esc(c.username)}</b> → IG @${esc(c.igUsername)} · ${c.active?(c.paused?'pausado':'activo'):'apagado'} · combo ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode]}<br><small>Última revisión: ${c.lastCheckAt?new Date(c.lastCheckAt).toLocaleString('es-MX'):'—'}${c.lastError?' · '+esc(c.lastError):''}</small></div>`).join('');
+   data.configs.map(c=>`<div class="ab-report"><b>@${esc(c.username)}</b> → IG @${esc(c.igUsername)} · ${c.active?(c.paused?'pausado':'activo'):'apagado'} · combo ${SIZE_NAMES[c.comboSize]} · ${MODE_NAMES[c.mode].split(' ·')[0]}<br><small>Última revisión: ${c.lastCheckAt?new Date(c.lastCheckAt).toLocaleString('es-MX'):'—'}${c.lastError?' · '+esc(c.lastError):''}</small></div>`).join('');
   return;
  }
  const c=data?.config;
  const status=c?`<div class="ab-status"><span class="ab-pill">${c.active?(c.paused?'⏸ PAUSADO':'● ACTIVO'):'APAGADO'}</span>
-  <div style="margin-top:8px"><b>@${esc(c.igUsername)}</b> · combo ${SIZE_NAMES[c.comboSize]} · modo ${MODE_NAMES[c.mode]}<br>
+  <div style="margin-top:8px"><b>@${esc(c.igUsername)}</b> · combo ${SIZE_NAMES[c.comboSize]} · modo ${MODE_NAMES[c.mode].split(' ·')[0]}<br>
   Saldo: 🪙 ${fmt(data.walletCoins)} coins · Comprometido hoy 🪙 ${fmt(c.committed?.day)} · este mes 🪙 ${fmt(c.committed?.month)}<br>
   <small>Última revisión: ${c.lastCheckAt?new Date(c.lastCheckAt).toLocaleString('es-MX'):'—'}${c.baselineDone?'':' · esperando primera lectura (línea base, sin cobrar publicaciones viejas)'}${c.lastError?'<br>⚠️ '+esc(c.lastError):''}</small></div>
   <button class="ab-btn ab-ghost" id="abCheck" ${busy?'disabled':''}>↻ Revisar ahora</button>
   <button class="ab-btn ab-ghost" id="abPause" ${busy?'disabled':''}>${c.paused?'▶ Reanudar':'⏸ Pausar en un toque'}</button>
   <button class="ab-btn ab-danger" id="abOff" ${busy?'disabled':''}>Apagar AutoBoost</button></div>`:'';
  body.innerHTML=status+`
- <form id="abForm">
-  <label class="ab-field"><span>Usuario de Instagram público</span>
-   <input id="abIg" required placeholder="@tuusuario" value="${esc(c?.igUsername||'')}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-  <div class="ab-grid">
-   <label class="ab-field"><span>Combo por publicación</span><select id="abSize">
-    ${[5000,10000,25000,50000].map(s=>`<option value="${s}" ${c?.comboSize===s?'selected':''}>${SIZE_NAMES[s]} · foto 🪙 ${planTotal(s,'foto')} · video 🪙 ${planTotal(s,'video')}</option>`).join('')}
+ <form id="abForm" novalidate>
+  <label class="ab-field"><span>¿En qué cuenta?</span>
+   <input id="abIg" placeholder="@tuusuario" value="${esc(c?.igUsername||'')}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label class="ab-field"><span>¿Qué plan quieres?</span><select id="abSize">
+    ${[5000,10000,25000,50000].map(s=>`<option value="${s}" ${(c?.comboSize||5000)===s?'selected':''}>${SIZE_NAMES[s]} · foto 🪙 ${planTotal(s,'foto')} · video 🪙 ${planTotal(s,'video')}</option>`).join('')}
    </select></label>
-   <label class="ab-field"><span>Modo</span><select id="abMode">
-    ${Object.entries(MODE_NAMES).map(([v,n])=>`<option value="${v}" ${c?.mode===v?'selected':''}>${n}</option>`).join('')}
+  <label class="ab-field"><span>¿Cómo lo entrega?</span><select id="abMode">
+    ${Object.entries(MODE_NAMES).map(([v,n])=>`<option value="${v}" ${(c?.mode||'natural')===v?'selected':''}>${n}</option>`).join('')}
    </select></label>
+  <div class="ab-balance">💰 Saldo: 🪙 ${fmt(data?.walletCoins)} coins</div>
+  <details class="ab-advanced">
+   <summary>⚙️ Configuración avanzada</summary>
+   <p class="ab-note">Opcional. Si lo dejas vacío, no hay límite.</p>
+   <label class="ab-field"><span>Límite por publicación (coins)</span><input id="abCapPost" type="number" min="0" inputmode="numeric" placeholder="Sin límite" value="${c?.capPost||''}"></label>
+   <label class="ab-field"><span>Límite diario (coins)</span><input id="abCapDay" type="number" min="0" inputmode="numeric" placeholder="Sin límite" value="${c?.capDay||''}"></label>
+   <label class="ab-field"><span>Límite mensual (coins)</span><input id="abCapMonth" type="number" min="0" inputmode="numeric" placeholder="Sin límite" value="${c?.capMonth||''}"></label>
+   <label class="ab-check"><input type="checkbox" id="abNight" ${c?.nightOn?'checked':''}><span><b>No trabajar de noche</b></span></label>
+   <div class="ab-grid">
+    <label class="ab-field"><span>Desde</span><input id="abNightStart" type="time" value="${esc(c?.nightStart||'23:00')}" ${c?.nightOn?'':'disabled'}></label>
+    <label class="ab-field"><span>Hasta</span><input id="abNightEnd" type="time" value="${esc(c?.nightEnd||'07:00')}" ${c?.nightOn?'':'disabled'}></label>
+   </div>
+   <label class="ab-check"><input type="checkbox" id="abPartial" ${c?.partial?'checked':''}><span>Si no alcanza el saldo, envía lo que sí se pueda.</span></label>
+  </details>
+  <div class="ab-contract">Solo gastas cuando publicas. Sin sorpresas.
+   <details><summary>Ver detalles</summary><p class="ab-note">Kravion solo gasta si alcanza tu saldo, respeta tus límites, nunca endeuda y reembolsa si un envío falla. Nada corre antes de activar. Puedes pausar en un toque.</p></details>
   </div>
-  <div class="ab-grid">
-   <label class="ab-field"><span>Tope coins / publicación (0 = sin tope)</span><input id="abCapPost" type="number" min="0" inputmode="numeric" value="${c?.capPost||0}"></label>
-   <label class="ab-field"><span>Tope coins / día (0 = sin tope)</span><input id="abCapDay" type="number" min="0" inputmode="numeric" value="${c?.capDay||0}"></label>
-   <label class="ab-field"><span>Tope coins / mes (0 = sin tope)</span><input id="abCapMonth" type="number" min="0" inputmode="numeric" value="${c?.capMonth||0}"></label>
-   <label class="ab-field"><span>Saldo actual</span><input disabled value="🪙 ${fmt(data?.walletCoins)} coins"></label>
-  </div>
-  <label class="ab-check"><input type="checkbox" id="abNight" ${c?.nightOn?'checked':''}><span><b>Pausa nocturna</b> — Kravion no ejecuta en este horario (hora México).</span></label>
-  <div class="ab-grid">
-   <label class="ab-field"><span>Desde</span><input id="abNightStart" type="time" value="${esc(c?.nightStart||'23:00')}"></label>
-   <label class="ab-field"><span>Hasta</span><input id="abNightEnd" type="time" value="${esc(c?.nightEnd||'07:00')}"></label>
-  </div>
-  <label class="ab-check"><input type="checkbox" id="abPartial" ${c?.partial?'checked':''}><span><b>Modo parcial:</b> si no alcanza para el combo completo, enviar solo las partes que sí alcanzan dentro de tu tope/saldo.</span></label>
-  <div class="ab-status">Contrato claro: Kravion gastará solo cuando publiques, solo si alcanza, respetando tus topes. Nunca endeuda. Reembolso automático si un envío falla. Nada corre antes de activar.</div>
-  <button class="ab-btn ab-primary" id="abSave" ${busy?'disabled':''}>${c?'Guardar reglas y seguir monitoreando':'🛡️ ACTIVAR MONITOREO'}</button>
+  <div class="ab-missing" id="abMissing"></div>
+  <button class="ab-btn ab-primary" id="abSave" ${busy?'disabled':''}>${busy?'Activando…':c?'Guardar y seguir':'🚀 ACTIVAR AHORA'}</button>
+  <button class="ab-btn ab-ghost" type="button" id="abCancel">Cancelar</button>
   <div id="abMsg" style="margin-top:10px"></div>
  </form>
  ${data?.recommendation?`<div class="ab-status">💡 <b>Recomendación Kravion:</b> ${esc(data.recommendation)}</div>`:''}
  ${c?.reports?.length?`<h3>Reportes por publicación</h3>${c.reports.map(reportHtml).join('')}`:''}`;
  const msg=t2=>{const m=$('#abMsg');if(m)m.textContent=t2;};
+ const missing=()=>{
+  const list=[];
+  if(!$('#abIg').value.trim().replace(/^@/,'').trim())list.push('Escribe tu usuario de Instagram');
+  if(!$('#abSize').value)list.push('Elige un plan');
+  const box=$('#abMissing');
+  if(box){box.style.display=list.length?'block':'none';box.innerHTML=list.length?'⚠️ <b>Falta:</b><br>• '+list.join('<br>• '):'';}
+  return list;
+ };
+ $('#abIg').addEventListener('input',missing);$('#abSize').addEventListener('change',missing);
+ $('#abNight').addEventListener('change',e=>{$('#abNightStart').disabled=!e.target.checked;$('#abNightEnd').disabled=!e.target.checked;});
+ $('#abCancel').onclick=closeSheet;
  $('#abForm').onsubmit=async e=>{
-  e.preventDefault();if(busy)return;busy=true;render();
+  e.preventDefault();if(busy)return;if(missing().length){$('#abIg').focus();return;}busy=true;render();
   try{
    const d=await api('autoboost-save',{igUsername:$('#abIg').value,comboSize:Number($('#abSize').value),
     mode:$('#abMode').value,capPost:Number($('#abCapPost').value),capDay:Number($('#abCapDay').value),
