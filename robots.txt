@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /krave-worker-deploy.js
+Disallow: /clients-snapshot.json
+Disallow: /krave-catalog/
+
+Sitemap: https://kraveai.netlify.app/sitemap.xml
