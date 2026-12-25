@@ -137,7 +137,7 @@ function refreshAccessUI(){
   if(id.admin){
     const meter=$('#kraveCoinMeter');if(meter)meter.hidden=true;
     const amount=$('#kraveCoinAmount');if(amount)amount.textContent='—';
-    document.body.classList.remove('krave-level-nuevo','krave-level-bronce','krave-level-plata','krave-level-oro','krave-level-transforming','krave-level-transformed');
+    document.body.classList.remove('krave-level-nuevo','krave-level-bronce','krave-level-plata','krave-level-oro','krave-level-diamante','krave-level-transforming','krave-level-transformed');
     document.body.classList.add('krave-level-supremo');
     const badge=$('#kraveLevelBadgeTop');
     if(badge){badge.hidden=false;badge.innerHTML='<svg class="krave-supremo-mark" viewBox="0 0 34 20" aria-hidden="true"><path d="M10 2 L18 17 L2 17 Z" fill="none" stroke="#8B5CF6" stroke-width="2.4" stroke-linejoin="round"/><path class="krave-supremo-inf" d="M19 10c2.2-3.2 5.8-3.2 7.2 0 1.4 3.2-1 5-3.6 3.2-2.6-1.8-2.6-4.6 0-6.4 2.6-1.8 5 0 3.6 3.2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg><span class="krave-supremo-txt">SUPREMO</span>';badge.className='krave-level-badge-top lvl-supremo';badge.title='Admin Supremo · Kravion, el Supremo';}
@@ -146,7 +146,7 @@ function refreshAccessUI(){
     const lb=$('#kraveLevelBadge');if(lb)lb.innerHTML='<svg class="krave-supremo-mark" viewBox="0 0 34 20" aria-hidden="true"><path d="M10 2 L18 17 L2 17 Z" fill="none" stroke="#8B5CF6" stroke-width="2.4" stroke-linejoin="round"/><path class="krave-supremo-inf" d="M19 10c2.2-3.2 5.8-3.2 7.2 0 1.4 3.2-1 5-3.6 3.2-2.6-1.8-2.6-4.6 0-6.4 2.6-1.8 5 0 3.6 3.2" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg><span class="krave-supremo-txt">SUPREMO ULTRA</span>';
     const spent=$('#kraveLevelSpent');if(spent)spent.textContent='Kravion, el Supremo';
     const fill=$('#kraveLevelFill');if(fill)fill.style.width='100%';
-    const next=$('#kraveLevelNext');if(next)next.textContent='Nivel máximo absoluto · por encima de Bronce, Plata y Oro.';
+    const next=$('#kraveLevelNext');if(next)next.textContent='Nivel máximo absoluto · por encima de Bronce, Plata, Oro y Diamante.';
     const ben=$('#kraveLevelBenefits');if(ben)ben.textContent='Control total de KraveAI · guardia, clientes, coins y pedidos.';
     const mascotName=$('#profileMascotName');if(mascotName)mascotName.textContent='Kravion, el Supremo';
   }else{
@@ -290,7 +290,7 @@ function kraveApplyLevel(level,username){
     }
     try{localStorage.setItem(seenKey,String(level.rank));}catch(e){}
   }
-  document.body.classList.remove('krave-level-nuevo','krave-level-bronce','krave-level-plata','krave-level-oro');
+  document.body.classList.remove('krave-level-nuevo','krave-level-bronce','krave-level-plata','krave-level-oro','krave-level-diamante','krave-level-supremo');
   document.body.classList.add('krave-level-'+level.id);
   const badge=$('#kraveLevelBadgeTop');
   if(badge){badge.hidden=id.admin;badge.textContent='◆ '+level.name+(level.rank>0?' VIP':'');badge.className='krave-level-badge-top lvl-'+level.id;}
@@ -300,7 +300,7 @@ function kraveApplyLevel(level,username){
     $('#kraveLevelBadge').textContent='◆ '+level.name+(level.rank>0?' VIP':'');
     $('#kraveLevelSpent').textContent=kraveCoinFmt(level.spentCoins)+' coins gastados';
     $('#kraveLevelFill').style.width=(level.progress||0)+'%';
-    $('#kraveLevelNext').textContent=level.next?('Te faltan '+kraveCoinFmt(level.next.missingCoins)+' coins para '+level.next.name):'Nivel máximo alcanzado ✦';
+    $('#kraveLevelNext').textContent=level.next?('Te faltan '+kraveCoinFmt(level.next.missingCoins)+' coins gastados para '+level.next.name+' ('+kraveCoinFmt(level.next.minSpent)+' en total)'):'Nivel máximo alcanzado ✦';
     $('#kraveLevelBenefits').textContent='Prioridad '+level.priority+' en soporte/rescate · recarga desde '+kraveCoinFmt(level.minRecharge)+' coins'+(level.rank>0?' · etiqueta anticipada en Actualizaciones':'');
   }
   /* Kravion entra normal y luego se transforma según nivel:

@@ -1462,31 +1462,42 @@ const KRAVE_LEVELS=[
  {id:'nuevo',name:'Nuevo',rank:0,minSpent:0,minRecharge:10000,priority:'normal'},
  {id:'bronce',name:'Bronce',rank:1,minSpent:10000,minRecharge:7500,priority:'prioritaria'},
  {id:'plata',name:'Plata',rank:2,minSpent:50000,minRecharge:5000,priority:'alta'},
- {id:'oro',name:'Oro',rank:3,minSpent:150000,minRecharge:2500,priority:'máxima'}
+ {id:'oro',name:'Oro',rank:3,minSpent:150000,minRecharge:2500,priority:'máxima'},
+ {id:'diamante',name:'Diamante',rank:4,minSpent:500000,minRecharge:1000,priority:'ultra'}
 ];
-function levelInfo(spentCoins){
+function levelInfo(spentCoins,floorId=null){
  const spent=Math.max(0,Math.round(Number(spentCoins||0)*100)/100);
- let cur=KRAVE_LEVELS[0];for(const l of KRAVE_LEVELS)if(spent>=l.minSpent)cur=l;
+ let earned=KRAVE_LEVELS[0];for(const l of KRAVE_LEVELS)if(spent>=l.minSpent)earned=l;
+ const floor=KRAVE_LEVELS.find(l=>l.id===floorId)||null;
+ const cur=floor&&floor.rank>earned.rank?floor:earned;
+ const granted=cur.rank>earned.rank;
  const next=KRAVE_LEVELS[cur.rank+1]||null;
- const progress=next?Math.min(100,Math.max(0,Math.round(((spent-cur.minSpent)/(next.minSpent-cur.minSpent))*1000)/10)):100;
- return{id:cur.id,name:cur.name,rank:cur.rank,spentCoins:spent,minRecharge:cur.minRecharge,priority:cur.priority,next:next?{id:next.id,name:next.name,minSpent:next.minSpent,missingCoins:Math.max(0,Math.round((next.minSpent-spent)*100)/100)}:null,progress};
+ /* Insignia otorgada (Jimena Oro): el gasto mostrado y el avance al
+    siguiente nivel siguen siendo reales; nunca se inventan coins gastados. */
+ const progress=next?Math.min(100,Math.max(0,Math.round((granted?(spent/next.minSpent):((spent-cur.minSpent)/(next.minSpent-cur.minSpent)))*1000)/10)):100;
+ return{id:cur.id,name:cur.name,rank:cur.rank,spentCoins:spent,earnedId:earned.id,granted,minRecharge:cur.minRecharge,priority:cur.priority,next:next?{id:next.id,name:next.name,minSpent:next.minSpent,missingCoins:Math.max(0,Math.round((next.minSpent-spent)*100)/100)}:null,progress};
 }
 function spentFromTransactions(txs){let cents=0;for(const t of txs||[]){const a=Number(t.amountCents||0);if(t.type==='order'&&a<0)cents+=-a;else if(t.type==='refund'&&a>0)cents-=a;}return Math.max(0,cents);}
-function walletLevel(w){const cents=w?.lifetimeSpentCents!=null?Number(w.lifetimeSpentCents||0):spentFromTransactions(w?.transactions);return levelInfo(centsCoins(Math.max(0,cents)));}
+function walletLevel(w){const cents=w?.lifetimeSpentCents!=null?Number(w.lifetimeSpentCents||0):spentFromTransactions(w?.transactions);return levelInfo(centsCoins(Math.max(0,cents)),w?.levelFloor||null);}
 async function ensureWalletLevel(env,username,wallet=null){
  const w=wallet||await getWallet(env,username);
  if(username==='Admin')return{wallet:w,level:null};
+ let dirty=false;
  if(w.lifetimeSpentCents==null){
   let cents=spentFromTransactions(w.transactions);
   try{const orders=(await listOrders(env)).filter(o=>o.username===username);const oc=orders.reduce((a,o)=>a+coinCents(Math.max(0,Number(o.coinsCharged||0)-Number(o.coinsRefunded||0))),0);cents=Math.max(cents,oc);}catch{}
-  w.lifetimeSpentCents=cents;if(env.KRAVE_SMM)await saveWallet(env,w).catch(()=>{});
+  w.lifetimeSpentCents=cents;dirty=true;
  }
+ /* Karmean otorgó a Jimena insignia Oro (2026-12-25). Piso de nivel,
+    no gasto inventado: Diamante exige 500,000 coins realmente gastados. */
+ if(String(username).toLowerCase()==='jimena'&&w.levelFloor!=='oro'&&w.levelFloor!=='diamante'){w.levelFloor='oro';dirty=true;}
+ if(dirty&&env.KRAVE_SMM)await saveWallet(env,w).catch(()=>{});
  return{wallet:w,level:walletLevel(w)};
 }
 async function getWallet(env,username){
  const raw=env.KRAVE_SMM?await env.KRAVE_SMM.get('wallet:'+username,'json').catch(()=>null):null;
- if(!raw||!Number.isFinite(raw.balanceCents))return{username,balanceCents:0,transactions:[],coinScaleVersion:COIN_SCALE_VERSION,updatedAt:null,lifetimeSpentCents:null};
- const w={username,balanceCents:raw.balanceCents,transactions:Array.isArray(raw.transactions)?raw.transactions:[],coinScaleVersion:raw.coinScaleVersion||1,updatedAt:raw.updatedAt||null,migratedAt:raw.migratedAt||null,lifetimeSpentCents:raw.lifetimeSpentCents==null?null:Number(raw.lifetimeSpentCents||0)};
+ if(!raw||!Number.isFinite(raw.balanceCents))return{username,balanceCents:0,transactions:[],coinScaleVersion:COIN_SCALE_VERSION,updatedAt:null,lifetimeSpentCents:null,levelFloor:null};
+ const w={username,balanceCents:raw.balanceCents,transactions:Array.isArray(raw.transactions)?raw.transactions:[],coinScaleVersion:raw.coinScaleVersion||1,updatedAt:raw.updatedAt||null,migratedAt:raw.migratedAt||null,lifetimeSpentCents:raw.lifetimeSpentCents==null?null:Number(raw.lifetimeSpentCents||0),levelFloor:raw.levelFloor||null};
  if(w.coinScaleVersion!==COIN_SCALE_VERSION){
   /* Migración única v1->v2: saldo e historial existentes x10, una sola vez. */
   w.balanceCents=Math.round(w.balanceCents*COINS_PER_MXN);

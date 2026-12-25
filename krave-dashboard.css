@@ -1162,18 +1162,21 @@ html.android-perf body.krave-vip .topbar,html.android-perf body.krave-vip .nav{b
 .krave-level-badge-top.lvl-bronce{color:#ffd7ae;border-color:rgba(205,127,50,.85);box-shadow:0 0 14px rgba(205,127,50,.45)}
 .krave-level-badge-top.lvl-plata{color:#f8fafc;border-color:rgba(226,232,240,.9);box-shadow:0 0 14px rgba(226,232,240,.5)}
 .krave-level-badge-top.lvl-oro{color:#fff3c4;border-color:rgba(250,204,21,.95);box-shadow:0 0 18px rgba(250,204,21,.65)}
+.krave-level-badge-top.lvl-diamante{color:#ecfeff;border-color:rgba(103,232,249,.95);background:linear-gradient(135deg,rgba(8,47,73,.88),rgba(14,116,144,.55));box-shadow:0 0 20px rgba(34,211,238,.65),inset 0 1px 0 rgba(255,255,255,.55)}
 .krave-level-card{margin:.7rem 0;padding:.8rem .9rem;border-radius:1.15rem;color:#eef2ff;background:rgba(20,20,25,.55);border:1px solid rgba(255,255,255,.24);backdrop-filter:blur(20px) saturate(175%);-webkit-backdrop-filter:blur(20px) saturate(175%)}
 .krave-level-card.lvl-bronce{border-color:rgba(205,127,50,.75);box-shadow:0 0 22px rgba(205,127,50,.28),inset 0 1px 0 rgba(255,255,255,.18)}
 .krave-level-card.lvl-plata{border-color:rgba(226,232,240,.8);box-shadow:0 0 22px rgba(226,232,240,.3),inset 0 1px 0 rgba(255,255,255,.22)}
 .krave-level-card.lvl-oro{border-color:rgba(250,204,21,.9);box-shadow:0 0 28px rgba(250,204,21,.42),inset 0 1px 0 rgba(255,255,255,.25)}
+.krave-level-card.lvl-diamante{border-color:rgba(103,232,249,.92);background:linear-gradient(145deg,rgba(8,47,73,.72),rgba(12,74,110,.38));box-shadow:0 0 32px rgba(34,211,238,.48),inset 0 1px 0 rgba(255,255,255,.38)}
 .krave-level-top{display:flex;align-items:center;justify-content:space-between;gap:.7rem}
 .krave-level-badge{font-weight:950;letter-spacing:.05em}
-.lvl-bronce .krave-level-badge{color:#f0b27a}.lvl-plata .krave-level-badge{color:#f8fafc}.lvl-oro .krave-level-badge{color:#fde68a}
+.lvl-bronce .krave-level-badge{color:#f0b27a}.lvl-plata .krave-level-badge{color:#f8fafc}.lvl-oro .krave-level-badge{color:#fde68a}.lvl-diamante .krave-level-badge{color:#a5f3fc;text-shadow:0 0 12px rgba(34,211,238,.8)}
 .krave-level-track{height:.45rem;margin:.6rem 0 .45rem;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden}
 .krave-level-track i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#a78bfa,#22d3ee);transition:width .8s cubic-bezier(.2,.8,.2,1)}
 .lvl-bronce .krave-level-track i{background:linear-gradient(90deg,#92400e,#f0b27a,#fde68a)}
 .lvl-plata .krave-level-track i{background:linear-gradient(90deg,#64748b,#e2e8f0,#fff)}
 .lvl-oro .krave-level-track i{background:linear-gradient(90deg,#b45309,#facc15,#fff7cc)}
+.lvl-diamante .krave-level-track i{background:linear-gradient(90deg,#0369a1,#22d3ee,#ecfeff)}
 .krave-level-card small{display:block;color:rgba(238,242,255,.78);font-weight:700;line-height:1.4}
 /* Kravion entra normal; al transformarse gana aura del nivel. */
 body.krave-level-transforming .krave-enigma-masc,body.krave-level-transforming #kraveMascotaCuadro,body.krave-level-transforming #kraveMascotaFlotante{animation:kraveLevelTransform 1.6s ease-in-out}
@@ -1182,6 +1185,8 @@ body.krave-level-bronce.krave-level-transformed .enigma-figura{filter:drop-shado
 body.krave-level-plata.krave-level-transformed .enigma-figura{filter:drop-shadow(0 16px 22px rgba(0,0,0,.55)) drop-shadow(0 0 22px rgba(226,232,240,.8))!important}
 body.krave-level-oro.krave-level-transformed .enigma-figura{filter:drop-shadow(0 16px 22px rgba(0,0,0,.55)) drop-shadow(0 0 28px rgba(250,204,21,.9))!important}
 body.krave-level-oro.krave-level-transformed .enigma-medalla-brillo{filter:blur(1.6px) brightness(1.5) sepia(.7) saturate(2.4)}
+body.krave-level-diamante.krave-level-transformed .enigma-figura{filter:drop-shadow(0 16px 22px rgba(0,0,0,.55)) drop-shadow(0 0 32px rgba(34,211,238,.95))!important}
+body.krave-level-diamante.krave-level-transformed .enigma-medalla-brillo{filter:blur(1.6px) brightness(1.7) hue-rotate(145deg) saturate(2.2)}
 @media(prefers-reduced-motion:reduce){body.krave-level-transforming .krave-enigma-masc,body.krave-level-transforming #kraveMascotaCuadro,body.krave-level-transforming #kraveMascotaFlotante{animation:none}.krave-level-track i{transition:none}}
 html.android-perf .krave-level-card,html.android-perf .krave-level-badge-top{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 
