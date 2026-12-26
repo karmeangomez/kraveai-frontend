@@ -1901,7 +1901,8 @@ async function hashPassword(password,saltB64,iterations=100000){
  return b64uBytes(bits);
 }
 async function makePassword(password){const salt=b64uBytes(crypto.getRandomValues(new Uint8Array(16)));return{salt,iterations:100000,hash:await hashPassword(password,salt,100000)};}
-function publicUser(u){return u?{username:u.username,name:u.name||u.username,active:u.active!==false,createdAt:u.createdAt,lastLoginAt:u.lastLoginAt||null}:null;}
+function canViewClientsUser(u){return !!u&&normUsername(u.username)!=='jerry'&&u.canViewClients!==false;}
+function publicUser(u){return u?{username:u.username,name:u.name||u.username,active:u.active!==false,canViewClients:canViewClientsUser(u),createdAt:u.createdAt,lastLoginAt:u.lastLoginAt||null}:null;}
 async function getUser(env,username){return env.KRAVE_SMM?await env.KRAVE_SMM.get('user:'+username,'json').catch(()=>null):null;}
 async function saveUser(env,u){await env.KRAVE_SMM.put('user:'+u.username,JSON.stringify(u));const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];if(!idx.includes(u.username)){idx.push(u.username);await env.KRAVE_SMM.put('users-index',JSON.stringify(idx.slice(0,500)));}}
 async function sessionHash(token){return b64uBytes(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(token||''))));}
@@ -3643,13 +3644,15 @@ export default {
         if(action==='admin-create-user'){
           if(u)return json(env,req,409,{error:'Ese usuario ya existe'});
           const password=String(input.password||'');if(password.length<6)return json(env,req,400,{error:'La contraseña debe tener mínimo 6 caracteres'});
-          u={username,name:String(input.name||username).trim().slice(0,80)||username,active:true,createdAt:new Date().toISOString(),password:await makePassword(password)};
+          u={username,name:String(input.name||username).trim().slice(0,80)||username,active:true,canViewClients:username!=='jerry'&&input.canViewClients!==false,createdAt:new Date().toISOString(),password:await makePassword(password)};
           await saveUser(env,u);return json(env,req,200,{ok:true,user:publicUser(u)});
         }
         if(!u)return json(env,req,404,{error:'Usuario no existe'});
         if(input.delete){await env.KRAVE_SMM.delete('user:'+username);const idx=(await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[]).filter(x=>x!==username);await env.KRAVE_SMM.put('users-index',JSON.stringify(idx));return json(env,req,200,{ok:true,deleted:username});}
         if(input.name!=null)u.name=String(input.name).trim().slice(0,80)||username;
         if(input.active!=null)u.active=!!input.active;
+        if(input.canViewClients!=null)u.canViewClients=!!input.canViewClients;
+        if(username==='jerry')u.canViewClients=false;
         if(input.password){const password=String(input.password);if(password.length<6)return json(env,req,400,{error:'La contraseña debe tener mínimo 6 caracteres'});u.password=await makePassword(password);}
         u.updatedAt=new Date().toISOString();await saveUser(env,u);return json(env,req,200,{ok:true,user:publicUser(u)});
       }
@@ -3923,14 +3926,20 @@ export default {
         if(!u||u.active===false||!u.password)return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
         const hash=await hashPassword(String(input.password||''),u.password.salt,Math.min(u.password.iterations||100000,100000));
         if(!await timingSafe(hash,u.password.hash))return json(env,req,401,{error:'Usuario o contraseña incorrectos'});
-        u.lastLoginAt=new Date().toISOString();await saveUser(env,u);
+        u.lastLoginAt=new Date().toISOString();if(normUsername(u.username)==='jerry')u.canViewClients=false;await saveUser(env,u);
         const session=await createUserSession(env,u);const ew=await ensureWalletLevel(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level},wallet:publicWallet(ew.wallet),level:ew.level,sessionToken:session.token,expiresAt:session.expiresAt});
       }
-      if(action==='user-me'){if(admin)return json(env,req,200,{ok:true,admin:true,user:{username:'Admin',name:'Admin',coins:null},wallet:{username:'Admin',coins:null,transactions:[]},level:null});const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});const ew=await ensureWalletLevel(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level},wallet:publicWallet(ew.wallet),level:ew.level});}
+      if(action==='user-me'){if(admin)return json(env,req,200,{ok:true,admin:true,user:{username:'Admin',name:'Admin',coins:null},wallet:{username:'Admin',coins:null,transactions:[]},level:null});const u=await sessionUser(env,req);if(!u)return json(env,req,401,{error:'Sesión vencida'});if(normUsername(u.username)==='jerry'&&u.canViewClients!==false){u.canViewClients=false;await saveUser(env,u);}const ew=await ensureWalletLevel(env,u.username);return json(env,req,200,{ok:true,user:{...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level},wallet:publicWallet(ew.wallet),level:ew.level});}
       if(action==='user-logout'){const token=String(req.headers.get('x-krave-user')||'').trim();if(token&&env.KRAVE_SMM)await env.KRAVE_SMM.delete('session:'+await sessionHash(token));return json(env,req,200,{ok:true});}
-      if (action === 'clients-refresh') { return json(env, req, 200, await clientsRefresh(env, input.users)); }
-      if (action === 'clients-snapshot') { const snap = await clientsSnapshot(env, ctx); if(!snap) return json(env, req, 503, { error:'Clientes no disponibles' }); return json(env, req, 200, snap); }
-      if (action === 'clients-stats') { const stats = await clientsStats(env, input.username, ctx); if(!stats) return json(env, req, 404, { error:'Artista no encontrado' }); return json(env, req, 200, stats); }
+      if (action === 'clients-refresh' || action === 'clients-snapshot' || action === 'clients-stats') {
+        /* Clientes VIP: solo Admin o cuenta autorizada. Jerry no puede ver
+           esta sección ni pedir sus datos al servidor. */
+        const account = admin ? null : await sessionUser(env, req);
+        if (!admin && !canViewClientsUser(account)) return json(env, req, 403, { error:'Clientes no disponible para esta cuenta', canViewClients:false });
+        if (action === 'clients-refresh') return json(env, req, 200, await clientsRefresh(env, input.users));
+        if (action === 'clients-snapshot') { const snap = await clientsSnapshot(env, ctx); if(!snap) return json(env, req, 503, { error:'Clientes no disponibles' }); return json(env, req, 200, snap); }
+        const stats = await clientsStats(env, input.username, ctx); if(!stats) return json(env, req, 404, { error:'Artista no encontrado' }); return json(env, req, 200, stats);
+      }
       if (action === 'clients-snapshot-ingest') {
         /* Renovación interna: la tarea automática de Muse lee Instagram y
            entrega aquí la lista con llave propia. Sin GitHub, sin aprobaciones. */

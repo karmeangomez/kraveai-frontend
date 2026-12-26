@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v241 sonido entrada VIP WebAudio sin reproductor — actualización automática.
+/* KraveAI Service Worker v242 Jerry sin Clientes — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v241";
+const CACHE_NAME = "kraveai-v242";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
@@ -15,9 +15,9 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // cross-origin: red directa
-  /* Rapidez v155: datos (catálogo/clientes) stale-while-revalidate:
+  /* Rapidez v155: datos de catálogo stale-while-revalidate:
      responde al instante desde caché y actualiza en segundo plano. */
-  const isData = url.pathname === "/clients-snapshot.json" || url.pathname.startsWith("/krave-catalog/");
+  const isData = url.pathname.startsWith("/krave-catalog/");
   if (isData) {
     event.respondWith((async () => {
       const c = await caches.open(CACHE_NAME);

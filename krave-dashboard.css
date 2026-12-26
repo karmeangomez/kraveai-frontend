@@ -654,7 +654,8 @@ body.krave-vip input::placeholder{color:rgba(255,255,255,.55)}
 body.krave-vip .nav .item{color:rgba(255,255,255,.72)!important}
 body.krave-vip .nav .item.active{color:#fff!important}
 body.krave-vip .nav-liquid{background:linear-gradient(160deg,rgba(255,255,255,.34),rgba(255,255,255,.16))!important;border-color:rgba(255,255,255,.55)!important;box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.7)!important}
-body.krave-client.krave-vip #view-clients.active{display:block!important}
+body.krave-client.krave-vip:not(.krave-no-clients) #view-clients.active{display:block!important}
+body.krave-no-clients #view-clients,body.krave-no-clients [data-vip-clients],body.krave-no-clients #recentClientsTitle,body.krave-no-clients #recentList,body.krave-no-clients #summaryFollowers,body.krave-no-clients #addFromHome{display:none!important}
 body.krave-client #addClientBtn{display:none!important}
 body{transition:background .6s ease,color .6s ease}
 

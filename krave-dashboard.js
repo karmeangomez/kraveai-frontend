@@ -128,7 +128,9 @@ function refreshAccessUI(){
   const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=vip?'#000000':(document.documentElement.dataset.kraveTheme==='night'?'#071426':'#eaf4ff');
   $$('[data-admin-only]').forEach(el=>{el.hidden=!id.admin;});
   $$('[data-client-only]').forEach(el=>{el.hidden=id.admin;});
-  $$('[data-vip-clients]').forEach(el=>{el.hidden=!(id.admin||vip);});
+  const canClients=id.admin||(vip&&!!id.username&&id.username.toLowerCase()!=='jerry'&&id.user?.canViewClients!==false);
+  document.body.classList.toggle('krave-no-clients',!id.admin&&!canClients);
+  $$('[data-vip-clients]').forEach(el=>{el.hidden=!canClients;});
   const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;
   const title=$('#profileTitle'),pname=$('#profileName'),sub=$('#profileSubtitle');
   if(title)title.textContent=id.name;
@@ -154,7 +156,7 @@ function refreshAccessUI(){
   }
   if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter();
   if(!id.admin&&typeof showView==='function'){
-    const forbidden=document.getElementById('view-accounts')?.classList.contains('active')||(!vip&&document.getElementById('view-clients')?.classList.contains('active'));
+    const forbidden=document.getElementById('view-accounts')?.classList.contains('active')||(!canClients&&document.getElementById('view-clients')?.classList.contains('active'));
     if(forbidden)showView('home');
   }
   return id;
@@ -920,7 +922,9 @@ $('#kraveVipEnter')?.addEventListener('click',()=>{
     kraveVipDespertando=false;
     refreshAccessUI();
     if(window.kraveMascota&&window.kraveMascota.pintar)window.kraveMascota.pintar();
-    if(typeof showView==='function')showView('clients');
+    const id=currentIdentity();
+    const canClients=id.admin||(!!id.username&&id.username.toLowerCase()!=='jerry'&&id.user?.canViewClients!==false);
+    if(typeof showView==='function')showView(canClients?'clients':'home');
     if(typeof showToast==='function')showToast('Artistas VIP');
   },reduce?350:1950);
 });
