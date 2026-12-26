@@ -924,6 +924,7 @@ $('#kraveVipEnter')?.addEventListener('click',()=>{
     if(window.kraveMascota&&window.kraveMascota.pintar)window.kraveMascota.pintar();
     const id=currentIdentity();
     const canClients=id.admin||(!!id.username&&id.username.toLowerCase()!=='jerry'&&id.user?.canViewClients!==false);
+    if(canClients&&typeof hydrateAllBatchRobust==='function')hydrateAllBatchRobust();
     if(typeof showView==='function')showView(canClients?'clients':'home');
     if(typeof showToast==='function')showToast('Artistas VIP');
   },reduce?350:1950);
