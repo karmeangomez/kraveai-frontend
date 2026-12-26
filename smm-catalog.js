@@ -430,14 +430,22 @@ function optionTitle(s){
  const extra=shortName(s).split(' · ').slice(1).join(' · ');
  return extra||'Estándar';
 }
-function optionMeta(s){
- if(isOwnIgService(s))return '🪙 '+coinsFmt(OWN_IG_PRICE_COINS)+' coins por comentario · elige cuentas activas · 1 a '+OWN_IG_MAX_COMMENTS;
- const x=s.stats||{};const parts=[];
- if(x.speedLabel&&!/no indicada|según panel/.test(x.speedLabel))parts.push(x.speedLabel);
- parts.push(guaranteeOf(s));
- parts.push(s.salePricePer1000==null?'Precio a consultar':'🪙 '+coinsFmt(s.salePricePer1000)+' coins / 1,000');
- return parts.join(' · ');
+/* Toda opción elegible dice código, tiempo, precio, mínimo, velocidad,
+   inicio, reposición y cancelación. Sin dato real se dice "no indicado",
+   nunca se inventa un tiempo. El recomendado solo viene preseleccionado:
+   la persona puede tocar cualquier otra opción. */
+function optionMetaLines(s){
+ if(isOwnIgService(s))return ['código #'+s.id+' · ◷ ritmo humano · 🪙 '+coinsFmt(OWN_IG_PRICE_COINS)+' coins/comentario · mín. 1','⚡ ritmo humano · inicio en minutos · sin reposición · sin cancelación'];
+ const x=s.stats||{},qty=defaultQty(s)||effectiveMin(s);
+ const speed=x.speedLabel&&!/no indicada|según panel/.test(x.speedLabel)?x.speedLabel:'velocidad no indicada';
+ const start=x.startLabel&&!/según panel/.test(x.startLabel)?x.startLabel:'inicio no indicado';
+ return [
+  'código #'+s.id+' · '+serviceTimeLabel(s,qty)+' · '+(s.salePricePer1000==null?'precio a consultar':'🪙 '+coinsFmt(s.salePricePer1000)+' coins / 1,000')+' · mín. '+effectiveMin(s).toLocaleString('es-MX'),
+  '⚡ '+speed+' · '+start+' · ♻ '+guaranteeOf(s)+' · '+(s.cancel?'cancelación disponible':'sin cancelación')
+ ];
 }
+function optionMeta(s){return optionMetaLines(s).join(' · ');}
+function optionMetaHtml(s){return optionMetaLines(s).map(l=>`<small>${esc(l)}</small>`).join('');}
 function analysisHtml(a){
  if(!a)return '';
  if(!a.read)return '<small>🙈 No pude verificar la foto/video con visión, así que no generé comentarios inventados. Sube la foto 📷 o escribe abajo qué se ve 👇</small>';
@@ -576,7 +584,7 @@ function renderCombo(box,groups){
   <label class="smm-field"><span>Tamaño del combo</span><select class="input" id="comboBudget">
    ${def.sizes.map((sz,i)=>`<option value="${sz}" ${plan.base===sz?'selected':''}>${sizeNames[i]} · ${sz.toLocaleString('es-MX')} ${esc(def.base)}${isIg&&sz===5000?' · 5,000 coins fijos':''}</option>`).join('')}</select>
   <small class="smm-custom-hint">Reparto proporcional natural: ${esc(def.ratioText)} (con mínimos de cada servicio). Total combo ${plan.fixedSmall?'<b>precio fijo</b>':isIg?'<b>-50%</b>':plan.discountPct?'<b>-'+plan.discountPct+'%</b>':'<b>precio rentable</b>'}: ${plan.fullTotal>plan.total?'<s>🪙 '+coinsFmt(plan.fullTotal)+' coins</s> → ':''}<b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
-  <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>⚡ El más rápido rentable · código #${r.svc.id} · ${esc(serviceTimeLabel(r.svc,r.qty))}${r.svc.stats?.speedLabel&&!/no indicada|según panel/.test(r.svc.stats.speedLabel)?' · '+esc(r.svc.stats.speedLabel):''}</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small>${r.fullCoins>r.coins?'<s>🪙 '+coinsFmt(r.fullCoins)+'</s> → ':''}🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
+  <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>⚡ El más rápido rentable · código #${r.svc.id} · ${esc(serviceTimeLabel(r.svc,r.qty))}${r.svc.stats?.speedLabel&&!/no indicada|según panel/.test(r.svc.stats.speedLabel)?' · ⚡ '+esc(r.svc.stats.speedLabel):' · ⚡ velocidad no indicada'} · mín. ${effectiveMin(r.svc).toLocaleString('es-MX')} · ♻ ${esc(guaranteeOf(r.svc))} · ${r.svc.cancel?'cancelación disponible':'sin cancelación'}</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small>${r.fullCoins>r.coins?'<s>🪙 '+coinsFmt(r.fullCoins)+'</s> → ':''}🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
   ${plan.off.map(r=>`<label class="smm-combo-row is-off"><input type="checkbox" data-combo-type="${r.type}" ${r.locked?'disabled':''}><span><b>${r.label}</b><small>${esc(r.reason)}</small></span></label>`).join('')}</div>
   ${isIg&&plan.include.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del Servicio Premium Artista (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>
   <button type="button" class="btn smm-generate-comments" id="comboOtherComments">✨ Otros comentarios</button>`:''}
@@ -726,13 +734,13 @@ function render(){
   </label>`}
   ${s?`<div class="smm-choice-head"><span>Opción elegida</span><small>${state.expanded?'Toca una opción':'Toca para ver todas'}</small></div>
   <button type="button" class="smm-selected" id="smmToggle" aria-expanded="${state.expanded}">
-    <span class="smm-option-main"><b>${esc(optionTitle(s))}</b><small>${esc(optionMeta(s))}</small></span>
+    <span class="smm-option-main"><b>${esc(optionTitle(s))}</b>${optionMetaHtml(s)}</span>
     <span class="smm-chevron">${state.expanded?'⌃':'⌄'}</span>
    </button>
    ${state.expanded?`<div class="smm-options" role="listbox" aria-label="Opciones de ${esc(group?.label||'servicio')}">
     <div class="smm-options-head">Arriba: recomendado · 📸 cuentas propias · barato · rápido</div>
     ${options.map(x=>`<button type="button" role="option" aria-selected="${x.id===s.id}" class="smm-option ${x.id===s.id?'active':''}" data-service="${x.id}">
-      <span class="smm-option-main"><b>${esc(optionTitle(x))}</b><small>${esc(optionMeta(x))}</small></span>
+      <span class="smm-option-main"><b>${esc(optionTitle(x))}</b>${optionMetaHtml(x)}</span>
       <span class="smm-check">${x.id===s.id?'✓':''}</span>
     </button>`).join('')}
    </div>`:''}
@@ -1004,7 +1012,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
    const ok=await new Promise(resolve=>{
     btn.disabled=true;btn.textContent='Confirma tu pedido abajo 👇';
     showPay(`<div class="smm-payment" role="alertdialog" aria-label="Confirmar pedido"><b>${state.admin?'¿Enviar ahora con KraveAI?':`¿Pagar ${coinsFmt(total)} coins y enviar?`}</b>
-     <p>${esc(shortName(s))} · Cantidad: <b>${Number(qtyEl.value).toLocaleString('es-MX')}</b>${customComments?`<br>Comentarios personalizados: <b>${commentLines.length.toLocaleString('es-MX')}</b> (uno por línea)<br>${commentLines.slice(0,3).map(x=>'• '+esc(x)).join('<br>')}${commentLines.length>3?'<br>…':''}`:''}${ownService?`<br>📸 Cuentas propias: <b>${esc(ownAllocationText(commentLines.length))}</b><br>Se encolan en ese URL exacto, sin saturar.`:''}<br>Enlace: ${esc(effectiveLink)}<br>${state.admin?`Cargo premium: ${coinsFmt(total)} coins · Sin código de pago.`:`Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-total)} coins</b>`}</p>
+     <p>${esc(shortName(s))} · código #${s.id} · ${esc(serviceTimeLabel(s,qtyEl.value))} · mín. ${effectiveMin(s).toLocaleString('es-MX')} · ♻ ${esc(guaranteeOf(s))} · ${s.cancel?'cancelación disponible':'sin cancelación'}<br>Cantidad: <b>${Number(qtyEl.value).toLocaleString('es-MX')}</b>${customComments?`<br>Comentarios personalizados: <b>${commentLines.length.toLocaleString('es-MX')}</b> (uno por línea)<br>${commentLines.slice(0,3).map(x=>'• '+esc(x)).join('<br>')}${commentLines.length>3?'<br>…':''}`:''}${ownService?`<br>📸 Cuentas propias: <b>${esc(ownAllocationText(commentLines.length))}</b><br>Se encolan en ese URL exacto, sin saturar.`:''}<br>Enlace: ${esc(effectiveLink)}<br>${state.admin?`Cargo premium: ${coinsFmt(total)} coins · Sin código de pago.`:`Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-total)} coins</b>`}</p>
      <div class="smm-confirm-row"><button class="btn" type="button" id="smmConfirmNo">No, cancelar</button><button class="btn primary" type="button" id="smmConfirmYes">${state.admin?'Sí, enviar':'Sí, pagar y enviar'}</button></div></div>`);
     document.getElementById('smmConfirmYes').onclick=()=>resolve(true);
     document.getElementById('smmConfirmNo').onclick=()=>resolve(false);

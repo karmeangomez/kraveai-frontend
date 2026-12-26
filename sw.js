@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v239 mascotas restauradas — actualización automática.
+/* KraveAI Service Worker v240 código y tiempo en todos los servicios — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v239";
+const CACHE_NAME = "kraveai-v240";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
