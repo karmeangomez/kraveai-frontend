@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v236 deslizar páginas — actualización automática.
+/* KraveAI Service Worker v237 aura original Kravion — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v236";
+const CACHE_NAME = "kraveai-v237";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
