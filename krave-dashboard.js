@@ -119,16 +119,37 @@ function currentIdentity(){
   return{admin,user,name:admin?'Admin':(user?.name||user?.username||'Mi cuenta'),username:admin?'':(user?.username||''),mode:admin?'admin':(userToken?'user':'')};
 }
 window.kraveCurrentIdentity=currentIdentity;
+/* Permisos por cuenta (los prende/apaga Admin en Cuentas). Si el perfil
+   guardado es viejo y no trae permisos, se conservan los valores de
+   arranque: Jerry sin Clientes, Pasu/Alejandro sin transferencia. */
+function kravePermsOf(user){
+  const username=String(user?.username||'').trim().toLowerCase().replace(/^@/,'');
+  const p=(user&&user.permissions&&typeof user.permissions==='object')?user.permissions:{};
+  const pay=(p.pay&&typeof p.pay==='object')?p.pay:{};
+  return{
+    clients:p.clients!=null?!!p.clients:(user&&user.canViewClients!=null?!!user.canViewClients:username!=='jerry'),
+    vip:p.vip!=null?!!p.vip:true,
+    pay:{
+      bank:pay.bank!=null?!!pay.bank:!(username==='pasu'||username==='alejandro'),
+      card:pay.card!=null?!!pay.card:true,
+      binance:pay.binance!=null?!!pay.binance:true,
+      usdt:pay.usdt!=null?!!pay.usdt:true
+    }
+  };
+}
+window.kravePermsOf=kravePermsOf;
 function refreshAccessUI(){
   const id=currentIdentity();
-  const vip=sessionStorage.getItem('krave_vip')==='1';
+  const perms=id.admin?{clients:true,vip:true}:kravePermsOf(id.user);
+  if(!id.admin&&!perms.vip){try{sessionStorage.removeItem('krave_vip');sessionStorage.removeItem('krave_vip_pending');}catch(e){}}
+  const vip=perms.vip&&sessionStorage.getItem('krave_vip')==='1';
   document.body.classList.toggle('krave-admin',id.admin);
   document.body.classList.toggle('krave-client',!id.admin);
   document.body.classList.toggle('krave-vip',vip);
   const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=vip?'#000000':(document.documentElement.dataset.kraveTheme==='night'?'#071426':'#eaf4ff');
   $$('[data-admin-only]').forEach(el=>{el.hidden=!id.admin;});
   $$('[data-client-only]').forEach(el=>{el.hidden=id.admin;});
-  const canClients=id.admin||(vip&&!!id.username&&id.username.toLowerCase()!=='jerry'&&id.user?.canViewClients!==false);
+  const canClients=id.admin||(vip&&!!id.username&&perms.clients);
   document.body.classList.toggle('krave-no-clients',!id.admin&&!canClients);
   $$('[data-vip-clients]').forEach(el=>{el.hidden=!canClients;});
   const label=document.querySelector('.krave-masc-perfil-txt');if(label)label.textContent=id.admin?'Admin':id.name;
@@ -634,6 +655,7 @@ async function refreshAccountsPanel(opts={}){
     ${isAdmin?'':`<div class="krave-manual-coins"><input class="input" type="number" step="1" inputmode="numeric" placeholder="Coins a sumar o restar" data-coin-input="${escHtml(u.username)}" value="${escHtml(coinInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-apply-coins="${escHtml(u.username)}">Aplicar</button></div>
     <div class="krave-exact-coins"><label>Saldo exacto</label><div class="krave-manual-coins"><input class="input" type="number" min="0" max="1000000" step="any" inputmode="decimal" placeholder="Escribe el saldo final" data-balance-input="${escHtml(u.username)}" value="${escHtml(balanceInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-set-balance="${escHtml(u.username)}">Guardar saldo</button></div><button type="button" class="krave-cancel-coins" data-user-cancel-coins="${escHtml(u.username)}" ${Number(u.coins||0)>0?'':'disabled'}>Cancelar coins (dejar en 0)</button></div>
     <div class="krave-client-password"><label>Nueva clave del cliente</label><div class="krave-manual-coins"><input class="input" type="text" placeholder="Escribe la nueva contraseña (mín. 6)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" data-password-input="${escHtml(u.username)}" value="${escHtml(passwordInputs[u.username]||'')}"><button type="button" class="krave-yes-btn" data-user-reset="${escHtml(u.username)}">Guardar clave</button></div><small>Se ve lo que escribes. Al guardarla, la cuenta queda activa y entra con esa clave.</small></div>
+    ${(()=>{const pm=kravePermsOf(u);const sw=(key,label,on)=>`<label class="krave-perm-row"><span>${label}</span><span class="krave-switch"><input type="checkbox" data-user-perm="${escHtml(u.username)}" data-perm="${key}" ${on?'checked':''} aria-label="${label} para @${escHtml(u.username)}"><i></i></span><b>${on?'Prendido':'Apagado'}</b></label>`;return `<div class="krave-client-perms"><label>🔐 Permisos de esta cuenta</label><small>Prende o apaga y se guarda al instante. Clientes vive dentro de VIP: si VIP está apagado, tampoco ve Clientes.</small>${sw('clients','👥 Clientes',pm.clients)}${sw('vip','✦ VIP',pm.vip)}${sw('pay.bank','🏦 Transferencia',pm.pay.bank)}${sw('pay.card','💳 Tarjeta',pm.pay.card)}${sw('pay.binance','🟡 Binance',pm.pay.binance)}${sw('pay.usdt','💵 USDT',pm.pay.usdt)}</div>`;})()}
     <div class="krave-client-actions"><button type="button" data-user-toggle="${escHtml(u.username)}" data-active="${u.active?'0':'1'}">${u.active?'Desactivar':'Activar'}</button><button type="button" data-user-delete="${escHtml(u.username)}">Borrar</button></div>`}
     <div class="krave-client-orders-head"><span><b>📦 Pedidos de ${escHtml(u.name||u.username)}</b><small>${list.length} en historial · ${active} activo(s) · 🪙 ${fmtCoins(spent)} coins usados</small></span></div>
     ${list.length?visible.map(accountOrderCard).join(''):'<div class="krave-empty">Todavía no tiene pedidos.</div>'}
@@ -758,6 +780,21 @@ async function refreshAccountsPanel(opts={}){
   box.querySelectorAll('[data-history-toggle]').forEach(b=>b.onclick=()=>{const u=b.dataset.historyToggle;accountsExpanded.has(u)?accountsExpanded.delete(u):accountsExpanded.add(u);accountsSignature='';refreshAccountsPanel({refreshOrders:false,silent:true});});
   box.querySelectorAll('[data-account-order-refresh]').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando…';try{await adminApi('order-status',token,{id:b.dataset.accountOrderRefresh});accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar';}});
   box.querySelectorAll('[data-user-toggle]').forEach(b=>b.onclick=async()=>{await adminApi('admin-update-user',token,{username:b.dataset.userToggle,active:b.dataset.active==='1'});accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
+  box.querySelectorAll('[data-user-perm]').forEach(sw=>sw.onchange=async()=>{
+   const username=sw.dataset.userPerm,key=sw.dataset.perm,on=sw.checked,u=byUser.get(username);
+   const labels={'clients':'👥 Clientes','vip':'✦ VIP','pay.bank':'🏦 Transferencia','pay.card':'💳 Tarjeta','pay.binance':'🟡 Binance','pay.usdt':'💵 USDT'};
+   sw.disabled=true;
+   try{
+    const permissions=kravePermsOf(u);
+    if(key.startsWith('pay.'))permissions.pay[key.slice(4)]=on;else permissions[key]=on;
+    const d=await adminApi('admin-update-user',token,{username,permissions});
+    if(u)u.permissions=d.user?.permissions||permissions;
+    const state=sw.closest('.krave-perm-row')?.querySelector('b');if(state)state.textContent=on?'Prendido':'Apagado';
+    showToast((labels[key]||key)+' '+(on?'prendido':'apagado')+' para @'+username);
+    accountsSignature='';
+   }catch(e){sw.checked=!on;showToast('❌ '+e.message);}
+   sw.disabled=false;
+  });
   box.querySelectorAll('[data-user-reset]').forEach(b=>b.onclick=async()=>{
    const username=b.dataset.userReset,u=byUser.get(username),input=box.querySelector(`[data-password-input="${CSS.escape(username)}"]`),clave=input?.value||'';
    if(clave.length<6){showToast('Escribe la nueva clave en el campo (mínimo 6 caracteres)');input?.focus();return;}
@@ -838,6 +875,8 @@ document.body.insertAdjacentHTML('beforeend',`
 function kraveVipAnnounce(){
   const loggedIn=!!sessionStorage.getItem('krave_admin')||!!localStorage.getItem('krave_user_session');
   if(!loggedIn||document.body.classList.contains('locked'))return;
+  const id=currentIdentity();
+  if(!id.admin&&!kravePermsOf(id.user).vip){try{sessionStorage.removeItem('krave_vip');sessionStorage.removeItem('krave_vip_pending');}catch(e){}const box=$('#kraveVipBackdrop');if(box)box.hidden=true;refreshAccessUI();return;}
   if(sessionStorage.getItem('krave_vip')==='1')return;
   if(sessionStorage.getItem('krave_vip_pending')!=='1')return;
   const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta','portal','despide');box.hidden=false;}
@@ -923,7 +962,7 @@ $('#kraveVipEnter')?.addEventListener('click',()=>{
     refreshAccessUI();
     if(window.kraveMascota&&window.kraveMascota.pintar)window.kraveMascota.pintar();
     const id=currentIdentity();
-    const canClients=id.admin||(!!id.username&&id.username.toLowerCase()!=='jerry'&&id.user?.canViewClients!==false);
+    const canClients=id.admin||(!!id.username&&kravePermsOf(id.user).clients&&kravePermsOf(id.user).vip);
     if(canClients&&typeof hydrateAllBatchRobust==='function')hydrateAllBatchRobust();
     if(typeof showView==='function')showView(canClients?'clients':'home');
     if(typeof showToast==='function')showToast('Artistas VIP');

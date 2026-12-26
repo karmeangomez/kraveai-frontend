@@ -230,7 +230,7 @@
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
 <link rel="stylesheet" href="/smm-catalog.css?v=20261225-codigo-tiempo-v240">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261225-jerry-sin-clientes-v243">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20261225-permisos-v244">
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
@@ -622,7 +622,8 @@ function kraveClientsIdentity(){
     const admin=!!sessionStorage.getItem('krave_admin')&&mode!=='user';
     let user=null;try{user=JSON.parse(localStorage.getItem('krave_user_profile')||'null');}catch(e){}
     const username=String(user?.username||'').trim().toLowerCase().replace(/^@/,'');
-    const allowed=admin||(!!localStorage.getItem('krave_user_session')&&mode!=='admin'&&!!username&&username!=='jerry'&&user?.canViewClients!==false);
+    const pm=(window.kravePermsOf?window.kravePermsOf(user):{clients:username!=='jerry'&&user?.canViewClients!==false,vip:true});
+    const allowed=admin||(!!localStorage.getItem('krave_user_session')&&mode!=='admin'&&!!username&&pm.clients&&pm.vip);
     return{admin,user,username,allowed,route:allowed&&(admin||sessionStorage.getItem('krave_vip')==='1')};
   }catch(e){return{admin:false,user:null,username:'',allowed:false,route:false};}
 }
@@ -1492,7 +1493,7 @@ function kraveUnlockUser(sessionToken,user){
   showToast('Hola, '+(user?.name||user?.username||''));
   if(window.kraveAdminChanged)window.kraveAdminChanged();
   if(window.kraveProfileChanged)window.kraveProfileChanged();
-  try{sessionStorage.setItem('krave_vip_pending','1');}catch(e){}
+  try{const pm=window.kravePermsOf?window.kravePermsOf(user):{vip:true};if(pm.vip)sessionStorage.setItem('krave_vip_pending','1');else{sessionStorage.removeItem('krave_vip');sessionStorage.removeItem('krave_vip_pending');document.body.classList.remove('krave-vip');}}catch(e){}
   if(window.kraveVipAnnounce)window.kraveVipAnnounce();
   if(window.kraveRefreshNotifications)setTimeout(window.kraveRefreshNotifications,300);
   if(kraveClientsIdentity().allowed&&typeof hydrateAllBatchRobust==='function')setTimeout(hydrateAllBatchRobust,350);
@@ -1792,8 +1793,8 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261225-codigo-tiempo-v240" defer></script>
-<script src="/krave-dashboard.js?v=20261225-jerry-sin-clientes-v243" defer></script>
+<script src="/smm-catalog.js?v=20261225-permisos-v244" defer></script>
+<script src="/krave-dashboard.js?v=20261225-permisos-v244" defer></script>
 <script>/* v243 Jerry sin Clientes + sonido VIP WebAudio en el toque, sin reproductor + carga diferida: soporte/actualizaciones/AutoBoost/mascota tras primer pintado */
 (function(){var files=['/krave-autoboost.js?v=20261225-deslizar-v236','/krave-soporte.js?v=20261225-deslizar-v236','/krave-actualizaciones.js?v=20261225-deslizar-v236','/krave-mascota.js?v=20261225-deslizar-v236'];function load(){files.reduce(function(p,f){return p.then(function(){return new Promise(function(r){var sc=document.createElement('script');sc.src=f;sc.onload=sc.onerror=r;document.body.appendChild(sc);});});},Promise.resolve());}if('requestIdleCallback' in window)requestIdleCallback(load,{timeout:2500});else setTimeout(load,1200);})();
 </script>
