@@ -841,50 +841,67 @@ function kraveVipAnnounce(){
   const box=$('#kraveVipBackdrop');if(box){box.classList.remove('despierta','portal','despide');box.hidden=false;}
 }
 window.kraveVipAnnounce=kraveVipAnnounce;
-/* Enigma v230: sonido corto SOLO WebAudio, sin archivo MP3 ni
+/* Enigma v241: sonido corto SOLO WebAudio, sin archivo MP3 ni
    elemento <audio>. Un MP3 en iOS crea sesión multimedia y aparece
    el reproductor Now Playing en pantalla bloqueada; WebAudio no.
-   Se crea/reanuda en el toque (pointerdown) y se suspende al terminar
-   para no dejar sesión de audio viva. Sin MediaSession/metadata. */
+   Todo se crea y programa SÍNCRONO dentro del toque (pointerdown/
+   touchstart/click), sin esperar la promesa de resume(): en iPhone
+   programar después de esa promesa puede perder el desbloqueo del
+   gesto y quedar mudo. El click posterior solo vuelve a pedir resume
+   sobre lo ya programado, sin duplicar el sonido. Se suspende al
+   terminar para no dejar sesión de audio viva. Sin MediaSession. */
 let kraveVipSonidoArmado=false;
 function kraveVipSonido(){
-  if(kraveVipSonidoArmado)return;kraveVipSonidoArmado=true;
-  setTimeout(()=>{kraveVipSonidoArmado=false;},2500);
   try{
     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
-    const ctx=kraveVipSonido.ctx||(kraveVipSonido.ctx=new AC());
-    const programar=()=>{
-      const t=ctx.currentTime+.02;
-      const comp=ctx.createDynamicsCompressor();
-      comp.threshold.value=-18;comp.knee.value=24;comp.ratio.value=8;
-      comp.attack.value=.003;comp.release.value=.25;comp.connect(ctx.destination);
-      const master=ctx.createGain();master.gain.value=1;master.connect(comp);
-      const tono=(tipo,f0,f1,inicio,dur,vol)=>{
-        const o=ctx.createOscillator(),g=ctx.createGain();
-        o.type=tipo;o.frequency.setValueAtTime(f0,inicio);
-        if(f1&&f1!==f0)o.frequency.exponentialRampToValueAtTime(f1,inicio+dur);
-        g.gain.setValueAtTime(.0001,inicio);
-        g.gain.exponentialRampToValueAtTime(vol,inicio+Math.min(.07,dur*.3));
-        g.gain.exponentialRampToValueAtTime(.0001,inicio+dur);
-        o.connect(g);g.connect(master);o.start(inicio);o.stop(inicio+dur+.05);
-      };
-      tono('sawtooth',220,1180,t,.7,.14);
-      tono('triangle',440,1760,t,.7,.1);
-      tono('sine',150,55,t+.75,1.05,.85);
-      tono('triangle',300,110,t+.75,.85,.32);
-      tono('sine',600,220,t+.75,.5,.14);
-      [1319,1760,2217,2637].forEach((f,i)=>tono('sine',f,f,t+.82+i*.1,.9,.2));
-      setTimeout(()=>{try{ctx.suspend();}catch(e){}},2200);
+    let ctx=kraveVipSonido.ctx;
+    if(ctx&&(ctx.state==='closed'||ctx.state==='interrupted')){kraveVipSonido.ctx=null;ctx=null;kraveVipSonidoArmado=false;}
+    if(!ctx)ctx=kraveVipSonido.ctx=new AC();
+    if(kraveVipSonidoArmado){
+      /* Ya programado en pointerdown: el click solo reanuda. */
+      if(ctx.state!=='running'){const r=ctx.resume();if(r&&r.catch)r.catch(()=>{});}
+      return;
+    }
+    kraveVipSonidoArmado=true;
+    setTimeout(()=>{kraveVipSonidoArmado=false;},2600);
+    /* Desbloqueo iOS: buffer silencioso arrancado en el mismo gesto. */
+    try{
+      const buf=ctx.createBuffer(1,1,22050),src=ctx.createBufferSource();
+      src.buffer=buf;src.connect(ctx.destination);src.start(0);
+    }catch(e){}
+    const t=ctx.currentTime+.01;
+    const comp=ctx.createDynamicsCompressor();
+    comp.threshold.value=-14;comp.knee.value=20;comp.ratio.value=6;
+    comp.attack.value=.003;comp.release.value=.25;comp.connect(ctx.destination);
+    const master=ctx.createGain();master.gain.value=.95;master.connect(comp);
+    const tono=(tipo,f0,f1,inicio,dur,vol)=>{
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.type=tipo;o.frequency.setValueAtTime(f0,inicio);
+      if(f1&&f1!==f0)o.frequency.exponentialRampToValueAtTime(f1,inicio+dur);
+      g.gain.setValueAtTime(.0001,inicio);
+      g.gain.exponentialRampToValueAtTime(vol,inicio+Math.min(.06,dur*.3));
+      g.gain.exponentialRampToValueAtTime(.0001,inicio+dur);
+      o.connect(g);g.connect(master);o.start(inicio);o.stop(inicio+dur+.05);
     };
-    if(ctx.state==='running')programar();
-    else{const listo=ctx.resume();if(listo&&listo.then)listo.then(()=>{if(ctx.state==='running')programar();}).catch(()=>{});else setTimeout(()=>{if(ctx.state==='running')programar();},60);}
-  }catch(e){}
+    tono('sawtooth',220,1180,t,.7,.16);
+    tono('triangle',440,1760,t,.7,.12);
+    tono('sine',150,55,t+.72,1.05,.9);
+    tono('triangle',300,110,t+.72,.85,.34);
+    tono('sine',600,220,t+.72,.5,.16);
+    [1319,1760,2217,2637].forEach((f,i)=>tono('sine',f,f,t+.79+i*.1,.9,.22));
+    /* Resume también síncrono en el gesto, después de programar:
+       currentTime no avanza suspendido, así que suena al desbloquear. */
+    if(ctx.state!=='running'){const r=ctx.resume();if(r&&r.catch)r.catch(()=>{});}
+    setTimeout(()=>{try{if(ctx.state==='running')ctx.suspend();}catch(e){}},2350);
+  }catch(e){kraveVipSonidoArmado=false;}
 }
 let kraveVipDespertando=false;
 /* El sonido arranca en el toque (pointerdown), no espera al click:
    así el gesto desbloquea el audio en iPhone/Android. El click de
    abajo lo vuelve a pedir como respaldo y la guarda evita doble. */
 $('#kraveVipEnter')?.addEventListener('pointerdown',()=>{kraveVipSonido();},{passive:true});
+$('#kraveVipEnter')?.addEventListener('touchstart',()=>{kraveVipSonido();},{passive:true});
+$('#kraveVipEnter')?.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' ')kraveVipSonido();});
 $('#kraveVipEnter')?.addEventListener('click',()=>{
   if(kraveVipDespertando)return;kraveVipDespertando=true;
   const box=$('#kraveVipBackdrop');

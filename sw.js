@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v240 código y tiempo en todos los servicios — actualización automática.
+/* KraveAI Service Worker v241 sonido entrada VIP WebAudio sin reproductor — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v240";
+const CACHE_NAME = "kraveai-v241";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
