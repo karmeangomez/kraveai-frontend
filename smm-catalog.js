@@ -22,7 +22,7 @@ const defaultQty=s=>s?.defaultQuantity??s?.min??null;
 const COINS_PER_MXN=10;
 const MIN_RECHARGE_COINS=10000;
 const effectiveMin=s=>Math.max(Number(s?.min||1),s?.minChargeCoins&&s?.salePricePer1000?Math.ceil(Number(s.minChargeCoins)/Number(s.salePricePer1000)*1000):1);
-const orderTotal=(s,qty)=>Math.round(Number(s?.salePricePer1000||0)*Number(qty||0)/1000*100)/100;
+const orderTotal=(s,qty)=>{const v=Number(s?.salePricePer1000||0)*Number(qty||0)/1000;return s?.network==='whatsapp'?Math.ceil(v*10-1e-9)/10:Math.round(v*100)/100;};
 const OWN_IG_SERVICE_ID=-1001,OWN_IG_PRICE_COINS=500,OWN_IG_MAX_COMMENTS=200;
 const isOwnIgService=s=>!!s&&(s.ownAccounts===true||Number(s.id)===OWN_IG_SERVICE_ID);
 const ownIgService=()=>({id:OWN_IG_SERVICE_ID,name:'Instagram Custom Comments Cuentas propias',category:'Instagram Comentarios personalizados cuentas propias',network:'instagram',type:'comments',customComments:true,ownAccounts:true,min:1,max:OWN_IG_MAX_COMMENTS,defaultQuantity:2,refill:false,cancel:false,dripfeed:false,salePricePer1000:OWN_IG_PRICE_COINS*1000,currency:'COINS',coinsPerMXN:COINS_PER_MXN,enabled:true,priceSource:'own',minChargeCoins:null,stats:{speedLabel:'Ritmo humano · cola segura',startLabel:'Inicio en minutos',score:99,badges:['own'],nonDrop:true,real:true}});
@@ -738,7 +738,7 @@ function render(){
    </div>`:''}
    <label class="smm-field"><span>Enlace · ${esc(NET_ES[s.network]||s.network)}</span><input class="input" id="smmLink" placeholder="${ownService?'Pega el enlace de Compartir, foto o reel':esc(linkHint(s))}" value="${esc(state.link)}"><small class="smm-custom-hint">${esc(linkHint(s))}. Si el link es de otra red, no se cobra.</small>${kraveRecentLinksHtml('smmLink')}</label>
    <div class="smm-row2">
-   <label class="smm-field"><span>Cantidad</span><input class="input" id="smmQty" type="number" inputmode="numeric" min="${effectiveMin(s)}" max="${s.max}" value="${qty}"></label>
+   <label class="smm-field"><span>Cantidad${s.network==='whatsapp'?' · desde '+effectiveMin(s).toLocaleString('es-MX'):''}</span><input class="input" id="smmQty" type="number" inputmode="numeric" step="1" min="${effectiveMin(s)}" max="${s.max}" value="${qty}"></label>
    <label class="smm-field"><span>Cargo en coins</span><input class="input smm-charge" id="smmCharge" readonly value="${chargeText(s,qty)}"></label>
    </div>
    <div class="smm-meta"><span>◷ <b id="smmTime">${esc(avgTime(s,qty))}</b></span><span>${ownService?'🪙 '+coinsFmt(OWN_IG_PRICE_COINS)+' coins/comentario · 1 a '+OWN_IG_MAX_COMMENTS:'Mín. '+effectiveMin(s).toLocaleString('es-MX')+' · Máx. '+s.max.toLocaleString('es-MX')}</span></div>

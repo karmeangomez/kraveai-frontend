@@ -215,7 +215,7 @@ const IG_LIKES_MIN_CHARGE_COINS=10000;
 function enrichStats(services){
  const groups=new Map();
  for(const s of services){
-  {const nm=NETWORK_MINIMUMS[s.type]||500;if(s.network==='instagram'||Number(s.max||0)>=nm)s.min=Math.max(Number(s.min||1),nm);}
+  {s._providerMin=Math.max(1,Number(s.min||1));if(s.network==='whatsapp'){/* Karmean 2026-12-25: en WhatsApp se puede meter desde 50; si el servicio real pide más, manda su mínimo real. */s.min=Math.max(50,s._providerMin);}else{const nm=NETWORK_MINIMUMS[s.type]||500;if(s.network==='instagram'||Number(s.max||0)>=nm)s.min=Math.max(s._providerMin,nm);}}
   const h=statText(s),sp=parseSpeed(s,h),st=parseStart(s,h);
   s._search=norm(`${s.id} ${s.category} ${s.name}`);
   s._stats={speedMin:sp?.min||null,speedMax:sp?.max||null,speedLabel:sp?`${fmtSpeed(sp.min)}${sp.max!==sp.min?'–'+fmtSpeed(sp.max):''}/día`:'Velocidad no indicada',startHours:st?.hours??null,startLabel:st?.label||'Inicio según panel',lifetime:/lifetime|de por vida|life time/.test(h),nonDrop:/non ?drop|no drop|0% drop|%0 drop|sin caida/.test(h),real:/100% real|real users|usuarios reales/.test(h),bestClaim:/\bbest\b|top pick|recomendado/.test(h)};
@@ -293,8 +293,8 @@ function applyPricing(services,cfg){
  return cfg;
 }
 function minChargeFor(s){return 0;}
-function orderAmountMXN(s,pricePer1000,quantity){return Math.round(Math.max(coinsToMXN(minChargeFor(s)),Number(pricePer1000||0)*Number(quantity||0)/1000)*100)/100;}
-function defaultQuantityFor(s){if(s.type==='likes')return Math.min(Math.max(Number(s.min||1),5000),Number(s.max)||Math.max(Number(s.min||1),5000));return s.min;}
+function orderAmountMXN(s,pricePer1000,quantity){const v=Math.max(coinsToMXN(minChargeFor(s)),Number(pricePer1000||0)*Number(quantity||0)/1000);return s?.network==='whatsapp'?Math.ceil(v*100-1e-9)/100:Math.round(v*100)/100;}
+function defaultQuantityFor(s){if(s.network==='whatsapp')return Math.min(Number(s.min||50),Number(s.max)||Number(s.min||50));if(s.type==='likes')return Math.min(Math.max(Number(s.min||1),5000),Number(s.max)||Math.max(Number(s.min||1),5000));return s.min;}
 function effectivePrice(s,p){
  const sale=p[String(s.id)];
  if(sale&&Number(sale.price)>0){const fixedFloor=NETWORK_FIXED_PRICE_MXN[s.type]?s._autoPrice||0:0;return{price:Math.max(Number(sale.price),s._minSafePrice||0,fixedFloor),enabled:!!sale.enabled,source:'manual'};}
@@ -490,7 +490,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
       svc.marginRatio = costMXN > 0 ? Math.round((sale / costMXN) * 100) / 100 : 0;
     }
   }
-  for (const svc of services) { svc.name = brandText(svc.name); svc.category = brandText(svc.category); {const nm=NETWORK_MINIMUMS[svc.type]||500;if(svc.network==='instagram'||Number(svc.max||0)>=nm)svc.min=Math.max(Number(svc.min||1),nm);} svc.minChargeCoins=null; svc.defaultQuantity=defaultQuantityFor(svc); svc.enabled=svc.enabled&&svc.min<=svc.max; const fixedCoins=(NETWORK_FIXED_PRICE_MXN[svc.type]||0)*COINS_PER_MXN; if(fixedCoins&&svc.salePricePer1000!=null)svc.salePricePer1000=Math.max(Number(svc.salePricePer1000)||0,fixedCoins); }
+  for (const svc of services) { svc.name = brandText(svc.name); svc.category = brandText(svc.category); {if(svc.network!=='whatsapp'){const nm=NETWORK_MINIMUMS[svc.type]||500;if(svc.network==='instagram'||Number(svc.max||0)>=nm)svc.min=Math.max(Number(svc.min||1),nm);}} svc.minChargeCoins=null; svc.defaultQuantity=defaultQuantityFor(svc); svc.enabled=svc.enabled&&svc.min<=svc.max; const fixedCoins=(NETWORK_FIXED_PRICE_MXN[svc.type]||0)*COINS_PER_MXN; if(fixedCoins&&svc.salePricePer1000!=null)svc.salePricePer1000=Math.max(Number(svc.salePricePer1000)||0,fixedCoins); }
   return json(env, req, 200, { total: body.total, totalCatalog: body.totalCatalog, ...(offset===0?{pricing:body.pricing,categories:[...new Set((body.categories||meta.categories||[]).map(brandText))].sort()}:{}), syncedAt: body.syncedAt, services:services.map(sv=>slimService(sv,admin)) });
 }
 
@@ -4106,7 +4106,7 @@ export default {
         if(!account)return json(env,req,401,{error:'Inicia sesión con tu cuenta para pedir'});
         const prep=await preparedCatalog(env),svc=prep.byId.get(Number(input.service));if(!svc)return json(env,req,400,{error:'Servicio no existe'});
         const sale=effectivePrice(svc,prep.prices);if(!sale.enabled||!(sale.price>0))return json(env,req,409,{error:'Precio a consultar'});if(sale.price<svc._minSafePrice)return json(env,req,409,{error:'Precio bajo costo seguro: no se cobra para no perder'}); // cargo = precio premium, jamás costo API
-        let customLines;try{customLines=parseCustomComments(svc,input);}catch(e){return json(env,req,e.status||400,{error:e.message});}const quantity=customLines?customLines.length:Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}`});
+        let customLines;try{customLines=parseCustomComments(svc,input);}catch(e){return json(env,req,e.status||400,{error:e.message});}const quantity=customLines?customLines.length:Number(input.quantity),link=String(input.link||'').trim();if(!Number.isInteger(quantity)||quantity<svc.min||(svc.max&&quantity>svc.max))return json(env,req,400,{error:`Cantidad debe estar entre ${svc.min} y ${svc.max}. No se descontó nada.`});
         let u;try{u=new URL(validateNetworkLink(svc,link).url);}catch(e){return json(env,req,e.status||400,{error:e.message});}
         const cfg=await paymentConfig(env);const bankConfigured=!!(cfg.clabe||cfg.account);
         let code=payCode();while(await getPayment(env,code))code=payCode();
@@ -4365,7 +4365,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         if (sale.price < svc._minSafePrice) return json(env, req, 409, { error:'Precio bajo costo seguro: no se ordena para no perder' });
         let customLines; try { customLines = parseCustomComments(svc, input); } catch(e) { return json(env, req, e.status || 400, { error:e.message }); }
         const quantity = customLines ? customLines.length : Number(input.quantity), link = String(input.link||'').trim();
-        if (!Number.isInteger(quantity) || quantity < svc.min || (svc.max && quantity > svc.max)) return json(env, req, 400, { error:`Cantidad debe estar entre ${svc.min} y ${svc.max}` });
+        if (!Number.isInteger(quantity) || quantity < svc.min || (svc.max && quantity > svc.max)) return json(env, req, 400, { error:`Cantidad debe estar entre ${svc.min} y ${svc.max}. No se descontó nada.` });
         let u; try { u = new URL(validateNetworkLink(svc,link).url); } catch(e) { return json(env, req, e.status||400, { error:e.message }); }
         const extra = { service:String(svc.id), link:u.toString(), quantity:String(quantity) };
         if (customLines) extra.comments = customLines.join('\n');
