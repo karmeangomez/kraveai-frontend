@@ -263,3 +263,6 @@ body.krave-live-open{overflow:hidden}
 .smm-order-details summary{cursor:pointer;font-weight:850;opacity:.85;padding:.25rem 0}
 .smm-resolved-incidents{display:grid;gap:.6rem}.smm-resolved-incidents summary{cursor:pointer;font-weight:900;padding:.6rem}
 @media(max-width:480px){.smm-orders-tabs button{font-size:.74rem;padding:.55rem .25rem}.smm-order-actions .btn{flex:1}}
+.krave-live-summary{margin-top:.7rem;padding:.85rem;border-radius:1rem;background:rgba(139,92,246,.16);border:1px solid rgba(167,139,250,.45);display:grid;gap:.35rem}
+.krave-live-summary p{margin:0;line-height:1.45}
+.krave-live-summary-btns{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.4rem}

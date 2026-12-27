@@ -1208,6 +1208,24 @@ async function liveCursorTo(root,sel){
  await liveSleep(650);cur.classList.add('click');await liveSleep(220);cur.classList.remove('click');
 }
 function closeLiveIncident(){const el=document.getElementById('kraveLiveIncident');if(el)el.remove();document.body.classList.remove('krave-live-open');liveIncidentState=null;}
+
+function liveSummaryHtml(order,incident,action){
+ const state=incident?.stateLabel||'🛡️ Bajo vigilancia';
+ const resolved=incident?.status==='resolved';
+ return `<div class="krave-live-summary"><b>✦ Resumen de Kravion</b>
+ <p><b>Qué consulté:</b> tu pedido ${esc(order.orderCode||('#'+(order.providerOrder||order.id)))} y su incidencia en KraveAI.</p>
+ <p><b>Qué encontré:</b> ${esc(incident?(incident.label+' · '+state):'sin incidencia abierta; tu pedido sigue bajo vigilancia')}${order.percent!=null?' · avance '+order.percent+'%':''}.</p>
+ <p><b>Qué hice:</b> ${esc(action||'Revisé estado, respuestas y siguiente paso en vivo.')}</p>
+ <p><b>Estado actual:</b> ${esc(state)}${resolved?'':' · todavía no está resuelto'}.</p>
+ <p><b>Qué sigue:</b> ${esc(incident?.nextStep||'Kravion sigue vigilando y te avisa si cambia.')} Se vuelve a revisar automáticamente y te llega aviso cuando cambie el estado.</p>
+ <div class="krave-live-summary-btns"><button type="button" class="btn primary" data-live-follow>Ver seguimiento</button><button type="button" class="btn" data-live-ask>Preguntar a Kravion</button><button type="button" class="btn" data-live-close2>Cerrar</button></div></div>`;
+}
+function wireLiveSummary(root){
+ const f=root.querySelector('[data-live-follow]');if(f)f.onclick=async()=>{closeLiveIncident();await openIncidents(true);};
+ const a=root.querySelector('[data-live-ask]');if(a)a.onclick=()=>{closeLiveIncident();if(window.kraveOpenSupport)window.kraveOpenSupport();};
+ const c=root.querySelector('[data-live-close2]');if(c)c.onclick=closeLiveIncident;
+}
+
 async function openLiveIncident(orderId,opts={}){
  Object.assign(state,kraveSyncIdentityState());
  closeLiveIncident();
@@ -1260,7 +1278,7 @@ async function openLiveIncident(orderId,opts={}){
    timeline([['Pedido recibido','done'],['Incidencia en KraveAI','done'],['En revisión',inc.ticketSent?'done':'now'],['Resuelta','todo']]);
    status(d.duplicate?'Ya estaba abierta: no se duplicó':'Incidencia recibida y en seguimiento');
    root.querySelector('[data-live-result]').innerHTML=`<b>${esc(inc.stateLabel||'📥 Recibida')}</b><br>Incidencia KraveAI: ${esc(inc.id||'')}<br>${esc(d.message||'Kravion ya la está siguiendo.')}<br><small>${esc(inc.nextStep||'Te avisaremos aquí cuando haya respuesta.')}</small>`;
-   showToast(d.duplicate?'Ya tienes esta incidencia abierta':'✅ Incidencia recibida en KraveAI');
+   root.querySelector('[data-live-result]').insertAdjacentHTML('beforeend',liveSummaryHtml(order,inc,d.duplicate?'Confirmé que ya estaba abierta y no dupliqué el reclamo.':'Escribí y envié tu reclamo; quedó en la cola interna de seguimiento.'));wireLiveSummary(root);showToast(d.duplicate?'Ya tienes esta incidencia abierta':'✅ Incidencia recibida en KraveAI');
   }else if(opts.form&&!incident){
    status('Completa tu reclamo en Incidencias');
    field('type').textContent='Elige el tipo en el formulario';
@@ -1274,7 +1292,7 @@ async function openLiveIncident(orderId,opts={}){
    root.querySelector('[data-live-send]').textContent=incident.stateLabel||'En seguimiento';root.querySelector('[data-live-send]').classList.add('sent');
    const replies=(incident.ticketReplies||[]).length?incident.ticketReplies:(incident.ticketReply?[{text:incident.ticketReply,at:incident.ticketReplyAt}]:[]);
    root.querySelector('[data-live-result]').innerHTML=`<b>${esc(incident.stateLabel||'📥 Recibida')}</b>${pct!=null?' · Avance '+pct+'%':''}<br>Incidencia KraveAI: ${esc(incident.id)}<br>${esc(incident.actionLabel||'')}<br><small>Siguiente paso: ${esc(incident.nextStep||'Kravion lo sigue vigilando.')}</small>${replies.map(r=>`<div class="smm-ticket-reply">💬 ${esc(brandText(r.text))}</div>`).join('')}`;
-   status('Seguimiento en vivo activo');
+   root.querySelector('[data-live-result]').insertAdjacentHTML('beforeend',liveSummaryHtml(order,incident,'Consulté el pedido, abrí la incidencia y revisé estado y respuestas.'));wireLiveSummary(root);status('Seguimiento en vivo activo');
   }else{
    status('Sin incidencia abierta en este pedido');
    field('type').textContent='Protección KraveAI activa';
