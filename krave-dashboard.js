@@ -534,6 +534,7 @@ async function adminApi(action,token,body={}){
 }
 const escHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtCoins=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
+const kraveBrandText=s=>{const raw=String(s??'');if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';if(/KV put\(\) limit exceeded|put\(\) limit exceeded for the day/i.test(raw))return 'KraveAI tiene una pausa breve de guardado; tus datos y saldos siguen seguros';return raw.replace(/smm\s*provider/gi,'KraveAI').replace(/\bSMM\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');};
 const fmtDateTime=v=>{if(!v)return'—';const d=new Date(v);return isNaN(d)?String(v):d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'numeric',minute:'2-digit'});};
 let decisionResolver=null;
 function kraveConfirmDecision({title,body,yes='Sí, confirmar',no='No, volver',danger=false}={}){
@@ -576,7 +577,7 @@ function kraveOpenReceipt(receipt,code=''){
 }
 window.kraveOpenReceipt=kraveOpenReceipt;
 
-let accountsLoading=false,accountsSignature='',accountsCycle=0;
+let accountsLoading=false,accountsSignature='',accountsCycle=0,accountsOrdersCache=null;
 const accountsExpanded=new Set();
 function orderStatusLabel(o){
  const raw=String(o.providerStatus||o.status||'').toLowerCase();
@@ -590,13 +591,13 @@ function orderStatusLabel(o){
  return['📦 '+(o.status||'Registrado'),'live'];
 }
 function accountOrderCard(o){
- const[st,cls]=orderStatusLabel(o),pct=o.percent;
+ const[st,cls]=orderStatusLabel(o),qty=Number(o.quantity||0),delivered=o.remains!=null?Math.max(0,qty-Number(o.remains)):(o.delivered==null?null:Number(o.delivered)),pct=qty&&delivered!=null?Math.min(100,Math.round(delivered/qty*100)):o.percent;
  return `<article class="krave-account-order">
   <div class="krave-account-order-top"><span class="krave-order-status ${cls}">${escHtml(st)}</span><small>${escHtml(fmtDateTime(o.createdAt))}</small></div>
-  <b>${escHtml(String(o.serviceName||'Servicio KraveAI').replace(/\bSMM\w*\b/gi,'KraveAI'))}</b>
-  <div class="krave-account-order-grid"><span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span><span><small>Entregado</small><b>${o.delivered==null?'—':Number(o.delivered).toLocaleString('es-MX')}</b></span><span><small>Faltan</small><b>${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</b></span><span><small>Coins</small><b>🪙 ${fmtCoins(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*10)}</b></span></div>
+  <b>${escHtml(kraveBrandText(o.serviceName||'Servicio KraveAI'))}</b>
+  <div class="krave-account-order-grid"><span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span><span><small>Entregado</small><b>${delivered==null?'—':delivered.toLocaleString('es-MX')}</b></span><span><small>Faltan</small><b>${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</b></span><span><small>Coins</small><b>🪙 ${fmtCoins(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*10)}</b></span></div>
   ${pct!=null?`<div class="krave-order-progress"><i style="width:${Math.max(0,Math.min(100,pct))}%"></i></div><small>${pct}% entregado</small>`:''}
-  <p>${o.link?`<a href="${escHtml(o.link)}" target="_blank" rel="noopener">🔗 Abrir enlace</a><br>`:''}${o.providerOrder?`Pedido KraveAI #${escHtml(o.providerOrder)} · `:''}Actualizado ${escHtml(fmtDateTime(o.lastCheckedAt||o.updatedAt))}${o.coinsRefunded?`<br>Regresados: 🪙 ${fmtCoins(o.coinsRefunded)} coins`:''}${o.lastError?`<br><span class="krave-order-error">⚠️ ${escHtml(String(o.lastError).replace(/\bSMM\w*\b/gi,'KraveAI'))}</span>`:''}</p>
+  <p>${o.link?`<a href="${escHtml(o.link)}" target="_blank" rel="noopener">🔗 Abrir enlace</a><br>`:''}${o.providerOrder?`Pedido KraveAI #${escHtml(o.providerOrder)} · `:''}Actualizado ${escHtml(fmtDateTime(o.lastCheckedAt||o.updatedAt))}${o.coinsRefunded?`<br>Regresados: 🪙 ${fmtCoins(o.coinsRefunded)} coins`:''}${o.lastError?`<br><span class="krave-order-error">⚠️ ${escHtml(kraveBrandText(o.lastError))}</span>`:''}</p>
   ${o.providerOrder?`<button type="button" class="krave-mini-btn" data-account-order-refresh="${escHtml(o.id)}">↻ Consultar</button>`:''}
  </article>`;
 }
@@ -611,10 +612,11 @@ async function refreshAccountsPanel(opts={}){
  const coinInputs={},balanceInputs={},passwordInputs={};const ownIgInputs={museUsername:box.querySelector('#ownIgMuseUsername')?.value||'',link:box.querySelector('#ownIgLink')?.value||'',comment:box.querySelector('#ownIgComment')?.value||'',account:box.querySelector('#ownIgAccount')?.value||''};box.querySelectorAll('[data-coin-input]').forEach(i=>{if(i.value)coinInputs[i.dataset.coinInput]=i.value;});box.querySelectorAll('[data-balance-input]').forEach(i=>{if(i.value)balanceInputs[i.dataset.balanceInput]=i.value;});box.querySelectorAll('[data-password-input]').forEach(i=>{if(i.value)passwordInputs[i.dataset.passwordInput]=i.value;});
  try{
   const refreshOrders=opts.refreshOrders!=null?!!opts.refreshOrders:(accountsCycle%3===0);accountsCycle++;
+  let ordersError='';
   const[usersData,rechargeData,ordersData,ownIgData]=await Promise.all([
    adminApi('admin-list-users',token),
    adminApi('recharges',token).catch(()=>({recharges:[]})),
-   adminApi('orders',token,{refresh:refreshOrders}).catch(()=>({orders:[]})),
+   adminApi('orders',token,{refresh:refreshOrders}).then(d=>{accountsOrdersCache=Array.isArray(d.orders)?d.orders:[];try{localStorage.setItem('krave_admin_orders_cache',JSON.stringify(accountsOrdersCache.slice(0,100)));}catch(_){}return d;}).catch(e=>{ordersError=kraveBrandText(e.message||'No se pudieron actualizar los pedidos');if(!accountsOrdersCache){try{accountsOrdersCache=JSON.parse(localStorage.getItem('krave_admin_orders_cache')||'[]');}catch(_){accountsOrdersCache=[];}}return{orders:accountsOrdersCache||[]};}),
    adminApi('admin-ig-own-list',token).catch(e=>({accounts:[],tasks:[],ownIgError:e.message||'No se pudo leer el estado'}))
   ]);
   const users=usersData.users||[],recharges=rechargeData.recharges||[],orders=ordersData.orders||[],ownIgAccounts=ownIgData.accounts||[],ownIgTasks=ownIgData.tasks||[],ownIgQueue=ownIgData.queue||{},ownIgError=ownIgData.ownIgError||'';
@@ -626,7 +628,7 @@ async function refreshAccountsPanel(opts={}){
     <div class="krave-ig-mini-head" id="ownIgMiniHead"><span>📸 <b>Perfiles IG</b><small>${ownIgReadyAccounts.length} activa(s) · ${ownIgQueue.waiting||0} en cola</small></span><button type="button" id="ownIgMiniToggle" aria-label="${ownIgMiniState.min?'Expandir':'Minimizar'} ventana">${ownIgMiniState.min?'＋':'−'}</button></div>
     <div class="krave-ig-mini-body">${ownIgAccounts.length?ownIgAccounts.map(a=>{const ready=ownIgReady(a);const st=ready?'🟢 Activa · esperando orden':a.sessionStatus==='vencida'?'❌ Sesión vencida':a.mode==='muse'?'🟠 Esperando inicio de sesión':'⚠️ No activa · añádela en el navegador';return `<div class="krave-ig-mini-profile"><span class="krave-ig-mini-avatar">${escHtml((a.username||'?').slice(0,1).toUpperCase())}</span><span class="krave-ig-mini-meta"><b>@${escHtml(a.username)}</b><small>${st}</small></span><a href="https://www.instagram.com/${ready?escHtml(a.username)+'/':'accounts/login/'}" target="_blank" rel="noopener">Abrir</a></div>`;}).join(''):'<p>Sin perfiles todavía. Añade una cuenta abajo.</p>'}<small class="krave-ig-mini-note">Sesiones guardadas en el navegador de Muse · cola automática</small></div>
   </aside>`;
-  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,ownIgError,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
+  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,ownIgError,ordersError,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
   const liveLabel=$('#accountsLiveAt');
   if(opts.silent&&signature===accountsSignature&&liveLabel){liveLabel.textContent='En vivo · actualizado '+fmtDateTime(new Date().toISOString());return;}
   accountsSignature=signature;
@@ -666,6 +668,7 @@ async function refreshAccountsPanel(opts={}){
   box.innerHTML=`
    <div class="krave-live-bar"><span class="krave-live-dot"></span><b>En vivo</b><small id="accountsLiveAt">Actualizado ${escHtml(fmtDateTime(new Date().toISOString()))}</small></div>
    <div class="krave-accounts-summary krave-admin-tiles"><span class="${pending.length?'krave-attention':''}"><small>🧾 Pagos por decidir</small><b>${pending.length}</b></span><span><small>👥 Clientes</small><b>${users.length}</b></span><span><small>📦 Pedidos</small><b>${orders.length}</b></span></div>
+   ${ordersError?`<div class="krave-admin-alert">⚠️ Pedidos: mostrando el último dato real (${orders.length}). ${escHtml(ordersError)}</div>`:''}
    ${pending.length?`<div class="krave-admin-alert">🔔 Tienes ${pending.length} pago(s) esperando tu Sí o No.</div>`:'<div class="krave-admin-ok">✅ Todo tranquilo. Nada esperando tu decisión.</div>'}
 
    <details class="krave-accounts-section krave-admin-fold" ${pending.length?'open':''}><summary><span>🧾 Pagos</span><small>${pending.length?pending.length+' esperando tu Sí/No':'Nada pendiente'}</small></summary><p class="krave-section-note">Revisa el comprobante y toca Sí o No. Nada se acredita solo.</p>${pendingHtml}
