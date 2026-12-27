@@ -679,12 +679,17 @@ function renderCombo(box,groups){
      document.getElementById('comboNo').onclick=()=>resolve(false);
    });
    if(!ok){showPay('<div class="smm-payment"><b>Cancelado</b><p>No se envió nada ni se descontó ningún coin.</p></div>');return;}
+   /* Guardia de reserva: aparta el costo total del combo antes de la
+      primera parte; si no alcanza, no se envía ni se descuenta nada. */
+   let reserveHoldId=null;
+   try{const hold=await api('reserve-hold',{parts:plan2.rows.map(r=>({service:r.svc.id,quantity:r.qty})),network:net,comboSize:plan2.base},20000);reserveHoldId=hold.holdId;}
+   catch(err){showPay(`<div class="smm-payment smm-error"><b>⏸️ Servicio en pausa temporal</b><p>${esc(err?.message||'Inténtalo más tarde.')} No se envió ninguna parte del combo.</p></div>`);return;}
    const sent=[],failed=[];
    for(const r of plan2.rows){
      showPay(`<div class="smm-payment"><b>⏳ Enviando ${esc(r.label)}… (${sent.length+failed.length+1}/${plan2.rows.length})</b><p class="muted">No cierres la app…</p></div>`);
      try{
        const requestId=(crypto.randomUUID?crypto.randomUUID():'combo-'+Date.now()+'-'+r.type);
-       kraveSaveLink(link2);const d=await api('add',{service:r.svc.id,link:link2,quantity:r.qty,combo:true,comboSize:plan2.base,...(isIg&&r.type==='comments'?{comments:commentLines.join('\n')}:{}),requestId},35000);
+       kraveSaveLink(link2);const d=await api('add',{service:r.svc.id,link:link2,quantity:r.qty,combo:true,comboSize:plan2.base,reserveHoldId,...(isIg&&r.type==='comments'?{comments:commentLines.join('\n')}:{}),requestId},35000);
        if(d.record?.status==='send_failed')throw new Error('No se envió'+(d.record.coinsRefunded?' · coins regresados':''));
        if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
        sent.push({...r,order:d.order});

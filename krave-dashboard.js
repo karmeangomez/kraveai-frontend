@@ -613,11 +613,12 @@ async function refreshAccountsPanel(opts={}){
  try{
   const refreshOrders=opts.refreshOrders!=null?!!opts.refreshOrders:(accountsCycle%3===0);accountsCycle++;
   let ordersError='';
-  const[usersData,rechargeData,ordersData,ownIgData]=await Promise.all([
+  const[usersData,rechargeData,ordersData,ownIgData,reserveData]=await Promise.all([
    adminApi('admin-list-users',token),
    adminApi('recharges',token).catch(()=>({recharges:[]})),
    adminApi('orders',token,{refresh:refreshOrders}).then(d=>{accountsOrdersCache=Array.isArray(d.orders)?d.orders:[];try{localStorage.setItem('krave_admin_orders_cache',JSON.stringify(accountsOrdersCache.slice(0,100)));}catch(_){}return d;}).catch(e=>{ordersError=kraveBrandText(e.message||'No se pudieron actualizar los pedidos');if(!accountsOrdersCache){try{accountsOrdersCache=JSON.parse(localStorage.getItem('krave_admin_orders_cache')||'[]');}catch(_){accountsOrdersCache=[];}}return{orders:accountsOrdersCache||[]};}),
-   adminApi('admin-ig-own-list',token).catch(e=>({accounts:[],tasks:[],ownIgError:e.message||'No se pudo leer el estado'}))
+   adminApi('admin-ig-own-list',token).catch(e=>({accounts:[],tasks:[],ownIgError:e.message||'No se pudo leer el estado'})),
+   adminApi('admin-reserve',token).catch(()=>null)
   ]);
   const users=usersData.users||[],recharges=rechargeData.recharges||[],orders=ordersData.orders||[],ownIgAccounts=ownIgData.accounts||[],ownIgTasks=ownIgData.tasks||[],ownIgQueue=ownIgData.queue||{},ownIgError=ownIgData.ownIgError||'';
   const ownIgReady=a=>!!(a.mode==='muse'&&a.ready);
@@ -628,7 +629,7 @@ async function refreshAccountsPanel(opts={}){
     <div class="krave-ig-mini-head" id="ownIgMiniHead"><span>📸 <b>Perfiles IG</b><small>${ownIgReadyAccounts.length} activa(s) · ${ownIgQueue.waiting||0} en cola</small></span><button type="button" id="ownIgMiniToggle" aria-label="${ownIgMiniState.min?'Expandir':'Minimizar'} ventana">${ownIgMiniState.min?'＋':'−'}</button></div>
     <div class="krave-ig-mini-body">${ownIgAccounts.length?ownIgAccounts.map(a=>{const ready=ownIgReady(a);const st=ready?'🟢 Activa · esperando orden':a.sessionStatus==='vencida'?'❌ Sesión vencida':a.mode==='muse'?'🟠 Esperando inicio de sesión':'⚠️ No activa · añádela en el navegador';return `<div class="krave-ig-mini-profile"><span class="krave-ig-mini-avatar">${escHtml((a.username||'?').slice(0,1).toUpperCase())}</span><span class="krave-ig-mini-meta"><b>@${escHtml(a.username)}</b><small>${st}</small></span><a href="https://www.instagram.com/${ready?escHtml(a.username)+'/':'accounts/login/'}" target="_blank" rel="noopener">Abrir</a></div>`;}).join(''):'<p>Sin perfiles todavía. Añade una cuenta abajo.</p>'}<small class="krave-ig-mini-note">Sesiones guardadas en el navegador de Muse · cola automática</small></div>
   </aside>`;
-  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,ownIgError,ordersError,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
+  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,ownIgError,ordersError,reserveData,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
   const liveLabel=$('#accountsLiveAt');
   if(opts.silent&&signature===accountsSignature&&liveLabel){liveLabel.textContent='En vivo · actualizado '+fmtDateTime(new Date().toISOString());return;}
   accountsSignature=signature;
@@ -668,6 +669,17 @@ async function refreshAccountsPanel(opts={}){
   box.innerHTML=`
    <div class="krave-live-bar"><span class="krave-live-dot"></span><b>En vivo</b><small id="accountsLiveAt">Actualizado ${escHtml(fmtDateTime(new Date().toISOString()))}</small></div>
    <div class="krave-accounts-summary krave-admin-tiles"><span class="${pending.length?'krave-attention':''}"><small>🧾 Pagos por decidir</small><b>${pending.length}</b></span><span><small>👥 Clientes</small><b>${users.length}</b></span><span><small>📦 Pedidos</small><b>${orders.length}</b></span></div>
+   ${reserveData?(()=>{const r=reserveData,dot=r.level==='verde'?'🟢':r.level==='amarillo'?'🟡':'🔴',money=v=>v==null?'—':'$'+Number(v).toFixed(2)+' USD';
+     return `<div class="krave-reserve krave-reserve-${escHtml(r.level||'rojo')}" role="status" aria-label="Semáforo de reserva">
+      <div class="krave-reserve-head"><b>${dot} Reserva ${escHtml(r.level||'')}</b><small>Guardia activa: ningún pedido se cobra si su costo real no cabe en el saldo</small></div>
+      <div class="krave-reserve-grid">
+       <span><small>Saldo operativo</small><b>${money(r.balanceUSD)}</b></span>
+       <span><small>Coins en circulación</small><b>🪙 ${fmtCoins(r.coinsInCirculation)}</b></span>
+       <span><small>Cubre combos Pequeños</small><b>${r.combosCovered==null?'—':r.combosCovered}</b></span>
+       <span><small>Costo combo Pequeño</small><b>${money(r.comboSmallCostUSD)}</b></span>
+      </div>
+      <small class="krave-reserve-rule">Disponible con colchón: ${money(r.availableUSD)}${r.heldUSD>0?' · apartado en combos en curso: '+money(r.heldUSD):''}. Rojo: saldo &lt; $10 o &lt; 2 combos · Amarillo: &lt; $25 o &lt; 5 combos · Verde: lo demás.</small>
+     </div>`;})():''}
    ${ordersError?`<div class="krave-admin-alert">⚠️ Pedidos: mostrando el último dato real (${orders.length}). ${escHtml(ordersError)}</div>`:''}
    ${pending.length?`<div class="krave-admin-alert">🔔 Tienes ${pending.length} pago(s) esperando tu Sí o No.</div>`:'<div class="krave-admin-ok">✅ Todo tranquilo. Nada esperando tu decisión.</div>'}
 

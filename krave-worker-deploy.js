@@ -1071,6 +1071,98 @@ async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
  }catch{return null;}
 }
 const notifyOrder=(env,o,type,title,body,dedupe)=>notifyKrave(env,['admin',o?.username&&o.username!=='Admin'?o.username:null],type,title,body,dedupe);
+/* ===== v250 Guardia de reserva =====
+   Nunca vender capacidad que no existe: antes de debitar coins se calcula
+   el costo operativo REAL (rate USD/1,000 del catálogo × cantidad/1,000,
+   × runs si dripfeed), nunca el valor facial de los coins. Se exige
+   costo <= saldo operativo - colchón, colchón = máx($0.25, 10% del costo).
+   Saldo con caché de 20 s por isolate; tras cada envío aceptado se
+   descuenta el costo estimado de la caché para no sobrevender en ráfaga.
+   Combos/AutoBoost apartan su costo total (hold) antes de la primera
+   parte: otros pedidos ven ese dinero como ya comprometido. Si no se
+   puede verificar saldo o costo, no se cobra a ciegas. */
+const RESERVE_CUSHION_MIN_USD=0.25,RESERVE_CUSHION_PCT=0.10,RESERVE_BALANCE_CACHE_MS=20000;
+let reserveBalanceCache={amount:null,at:0};
+const reserveCushionUSD=cost=>Math.max(RESERVE_CUSHION_MIN_USD,Math.round(cost*RESERVE_CUSHION_PCT*1000000)/1000000);
+const reserveCostUSD=(svc,quantity,runs=1)=>svc&&Number(svc._rate)>0&&Number(quantity)>0?Math.ceil(Number(svc._rate)*Number(quantity)/1000*Math.max(1,Number(runs)||1)*1000000)/1000000:null;
+async function reserveBalanceUSD(env,{force=false}={}){
+ if(!force&&reserveBalanceCache.amount!=null&&Date.now()-reserveBalanceCache.at<RESERVE_BALANCE_CACHE_MS)return reserveBalanceCache.amount;
+ const bal=await provider(env,'balance',{});
+ const amount=Number(bal?.balance);
+ if(!Number.isFinite(amount))throw Object.assign(new Error('saldo no verificable'),{status:503});
+ reserveBalanceCache={amount,at:Date.now()};
+ return amount;
+}
+function reserveSpendCached(costUSD){if(reserveBalanceCache.amount!=null)reserveBalanceCache.amount=Math.max(0,Math.round((reserveBalanceCache.amount-costUSD)*1000000)/1000000);}
+async function reserveHolds(env){
+ try{const list=await env.KRAVE_SMM.get('reserve-holds','json')||[];const now=Date.now();return Array.isArray(list)?list.filter(h=>h&&Date.parse(h.expiresAt||0)>now):[];}catch{return[];}
+}
+async function saveReserveHolds(env,list){try{await env.KRAVE_SMM.put('reserve-holds',JSON.stringify(list.slice(-100)));}catch{}}
+const reserveHoldRemaining=h=>(h.parts||[]).filter(x=>!x.sent).reduce((a,x)=>a+Number(x.costUSD||0),0);
+async function reserveCheck(env,items,{username=null,adminView=false,holdId=null,label=null,notify=true}={}){
+ const parts=(items||[]).map(it=>({service:it.svc?.id||it.service||null,name:brandText(it.svc?.name||it.name||'Servicio KraveAI'),quantity:Number(it.quantity||0),costUSD:it.costUSD!=null?Number(it.costUSD):reserveCostUSD(it.svc,it.quantity,it.runs)}));
+ const totalCostUSD=Math.round(parts.reduce((a,x)=>a+(x.costUSD||0),0)*1000000)/1000000;
+ const describe=parts.map(x=>`#${x.service} ${x.name} ×${x.quantity.toLocaleString('es-MX')}`).join(' + ');
+ const block=async(reason,balanceUSD,availableUSD)=>{
+  if(notify)await notifyKrave(env,['admin'],'balance_low','🛑 Guardia de reserva: pedido en pausa',
+   `${label||describe}${username?' · @'+username:''} · costo estimado $${totalCostUSD.toFixed(4)} USD · saldo operativo ${balanceUSD==null?'no verificable':'$'+balanceUSD.toFixed(2)+' USD'}${availableUSD!=null?' · disponible con colchón $'+availableUSD.toFixed(2)+' USD':''}. No se debitaron coins ni se envió nada.`,
+   'reserve-block:'+(parts[0]?.service||'x')+':'+new Date().toISOString().slice(0,13)).catch(()=>null);
+  const msg=adminView
+   ?`Saldo operativo insuficiente: hay ${balanceUSD==null?'saldo no verificable':'$'+balanceUSD.toFixed(2)+' USD'} y esto cuesta aprox. $${totalCostUSD.toFixed(4)} USD${availableUSD!=null?' (disponible con colchón $'+availableUSD.toFixed(2)+')':''}. No se debitaron coins ni se envió nada.`
+   :'Servicio en pausa temporal, inténtalo más tarde. No se descontó ningún coin.';
+  throw Object.assign(new Error(msg),{status:409,reservePaused:true,reason,estimatedCostUSD:totalCostUSD,providerBalanceUSD:balanceUSD,availableUSD,cushionUSD:reserveCushionUSD(totalCostUSD)});
+ };
+ if(!parts.length||parts.some(x=>!(x.costUSD>0)||!(x.quantity>0)))return block('costo_no_verificable',null,null);
+ let balanceUSD;
+ try{balanceUSD=await reserveBalanceUSD(env);}catch{return block('saldo_no_verificable',null,null);}
+ const holds=await reserveHolds(env);
+ const heldUSD=holds.filter(h=>h.id!==holdId).reduce((a,h)=>a+reserveHoldRemaining(h),0);
+ const cushionUSD=reserveCushionUSD(totalCostUSD);
+ const availableUSD=Math.round((balanceUSD-heldUSD-cushionUSD)*1000000)/1000000;
+ if(totalCostUSD>availableUSD+1e-9)return block('saldo_insuficiente',balanceUSD,availableUSD);
+ return{ok:true,totalCostUSD,balanceUSD,heldUSD,cushionUSD,availableUSD,parts};
+}
+async function reserveCreateHold(env,items,{username,ttlMs=15*60000,label=null}={}){
+ const check=await reserveCheck(env,items,{username,label});
+ const hold={id:crypto.randomUUID(),username:username||null,label:label||null,totalCostUSD:check.totalCostUSD,
+  parts:check.parts.map(x=>({...x,sent:false})),createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+ttlMs).toISOString()};
+ const holds=await reserveHolds(env);holds.push(hold);await saveReserveHolds(env,holds);
+ return{hold,check};
+}
+async function reserveConsumeHold(env,holdId,service,quantity){
+ if(!holdId)return;
+ const holds=await reserveHolds(env);const hold=holds.find(h=>h.id===holdId);if(!hold)return;
+ const part=(hold.parts||[]).find(x=>!x.sent&&Number(x.service)===Number(service)&&Number(x.quantity)===Number(quantity));
+ if(part){part.sent=true;part.sentAt=new Date().toISOString();}
+ await saveReserveHolds(env,holds.filter(h=>reserveHoldRemaining(h)>0));
+}
+async function reserveComboSmallCostUSD(env){
+ const prep=await preparedCatalog(env);let best=null;
+ for(const kind of['video','foto']){
+  const plan=await abComboPlan(env,5000,kind).catch(()=>null);if(!plan?.rows?.length)continue;
+  let cost=0,ok=true;
+  for(const r of plan.rows){const svc=prep.byId.get(Number(r.service));const c=reserveCostUSD(svc,r.qty);if(!(c>0)){ok=false;break;}cost+=c;}
+  if(ok)best=best==null?cost:Math.max(best,cost);
+ }
+ return best==null?null:Math.round(best*1000000)/1000000;
+}
+async function adminReserveStatus(env){
+ const [balanceUSD,comboCostUSD,holds]=await Promise.all([
+  reserveBalanceUSD(env).catch(()=>null),reserveComboSmallCostUSD(env).catch(()=>null),reserveHolds(env)]);
+ const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];
+ let coinsInCirculation=0,clients=0;
+ for(const name of idx.slice(0,500)){const w=await getWallet(env,name).catch(()=>null);if(w){clients++;coinsInCirculation+=centsCoins(w.balanceCents);}}
+ coinsInCirculation=Math.round(coinsInCirculation*100)/100;
+ const heldUSD=Math.round(holds.reduce((a,h)=>a+reserveHoldRemaining(h),0)*1000000)/1000000;
+ const cushionUSD=comboCostUSD!=null?reserveCushionUSD(comboCostUSD):RESERVE_CUSHION_MIN_USD;
+ const availableUSD=balanceUSD==null?null:Math.round((balanceUSD-heldUSD-cushionUSD)*1000000)/1000000;
+ const combosCovered=(availableUSD!=null&&comboCostUSD>0)?Math.max(0,Math.floor(availableUSD/comboCostUSD)):null;
+ const level=balanceUSD==null?'rojo':(balanceUSD<10||(combosCovered!=null&&combosCovered<2))?'rojo':(balanceUSD<25||(combosCovered!=null&&combosCovered<5))?'amarillo':'verde';
+ return{ok:true,balanceUSD,heldUSD,cushionUSD,availableUSD,coinsInCirculation,clients,comboSmallCostUSD:comboCostUSD,combosCovered,level,
+  rule:'Rojo: saldo < $10 o cubre < 2 combos Pequeños · Amarillo: saldo < $25 o cubre < 5 combos · Verde: lo demás. Colchón por pedido: máx($0.25, 10% del costo).',
+  checkedAt:new Date().toISOString()};
+}
+
 
 /* ===== Soporte Kravion: guardián 24/7 dentro de KraveAI =====
    El cliente escribe su problema en el chat de la app; Kravion analiza
@@ -1497,14 +1589,19 @@ async function rescueComments(env,o){
 async function sendRescueReplacement(env,o){
  if(o.rescueState==='done')return true;
  const plan=o.rescuePlan||{},candidates=plan.candidates||[];
+ let reserveBlocked=false;
  for(const cand of candidates){
   try{
+   const prepR=await preparedCatalog(env);const svcR=prepR.byId.get(Number(cand.id));
+   const guardR=await reserveCheck(env,[{svc:svcR,quantity:o.quantity}],{username:o.username,label:'Rescate pedido '+(o.providerOrder||o.id)}).catch(e=>{if(e.reservePaused){reserveBlocked=true;return null;}throw e;});
+   if(!guardR)continue;
    const extra={service:String(cand.id),link:o.link,quantity:String(o.quantity)};
    if(o.type==='comments'){if(!plan.comments)break;extra.comments=plan.comments;}
    const sent=await provider(env,'add',extra);
    if(!sent.order)continue;
    const now=new Date().toISOString();
    const record={id:orderId(),requestId:null,username:o.username,accountName:o.accountName||o.username,service:cand.id,serviceName:cand.name,network:o.network,type:o.type,link:o.link,quantity:o.quantity,...(o.type==='comments'?{customComments:Number(o.quantity),commentsText:plan.comments}:{}),amountMXN:o.amountMXN||coinsToMXN(o.amountCoins||0),amountCoins:o.amountCoins||o.coinsCharged||0,...(o.combo?{combo:true,comboSize:o.comboSize||null,comboDiscount:o.comboDiscount||null,fullAmountCoins:o.fullAmountCoins||null}:{}),serviceRefill:!!cand.refill,serviceCancel:!!cand.cancel,expectedStartHours:cand.startHours,speedPerDay:cand.speedPerDay,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:0,coinsRefunded:0,paymentStatus:'rescue_replacement',status:'Pending',providerStatus:'Pending',providerOrder:sent.order,orderedAt:now,createdAt:now,replacesOrderId:o.id,replacesProviderOrder:o.providerOrder,rescueAvgMins:cand.avgMins||null,rescueEstMins:cand.estMins||null,rescueMinsSource:cand.minsSource};
+   reserveSpendCached(guardR.totalCostUSD);
    await saveOrder(env,record);
    o.rescueState='done';o.replacementOrderId=record.id;o.replacementProviderOrder=sent.order;o.rescuedAt=now;
    const inc=upsertIncident(o,'rescue',`El servicio lento fue cancelado y KraveAI reenvió la misma cantidad (${Number(o.quantity).toLocaleString('es-MX')}) al mismo link desde el servicio más rápido disponible, sin cobrar coins otra vez.`,'Reenvío rápido enviado automáticamente · KraveAI lo está siguiendo');
@@ -1514,6 +1611,7 @@ async function sendRescueReplacement(env,o){
    return true;
   }catch{/* siguiente candidato más rápido */}
  }
+ if(reserveBlocked){o.rescueState='ready';return false;}
  o.rescueState='failed';
  upsertIncident(o,'rescue','El pedido lento se canceló, pero el reenvío rápido no fue aceptado. KraveAI regresa los coins automáticamente y Admin quedó avisado.','Reembolso automático en curso');
  await notifyKrave(env,['admin'],'rescue_failed','🚨 Reenvío rápido no aceptado',`Pedido ${o.providerOrder||o.id} de @${o.username||''}: se canceló el servicio lento y ningún reemplazo rápido fue aceptado. Coins en reembolso automático.`,'rescue-failed:'+o.id);
@@ -1674,7 +1772,7 @@ async function monitorIncidents(env,scopeUsername=null,limit=30){
   if(/cancel|refund/.test(st))return ['cancel_requested','cancel_unconfirmed','ready'].includes(o.rescueState||'')&&now-last>5*60000;
   return now-last>2*60000;
  }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||Number(b.levelRank||0)-Number(a.levelRank||0)||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
- if(!scopeUsername){try{const bal=await provider(env,'balance',{});const amount=Number(bal?.balance);if(Number.isFinite(amount)&&amount<25)await notifyKrave(env,['admin'],'balance_low',amount<10?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<10?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
+ if(!scopeUsername){try{const amount=await reserveBalanceUSD(env);const comboCost=await reserveComboSmallCostUSD(env).catch(()=>null);const criticalBelow=Math.max(10,comboCost?comboCost*2:0);if(amount<25||amount<criticalBelow)await notifyKrave(env,['admin'],'balance_low',amount<criticalBelow?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos${comboCost?' · un combo Pequeño cuesta aprox. $'+comboCost.toFixed(2)+' USD, cubre '+Math.max(0,Math.floor((amount-reserveCushionUSD(comboCost))/comboCost))+' combo(s)':''}. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<criticalBelow?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
  await backfillServiceMeta(env,due);
  for(let i=0;i<due.length;i+=3)await Promise.all(due.slice(i,i+3).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
  return due;
@@ -2003,14 +2101,10 @@ async function adminRetryFailedOrderUnlocked(env,id){
  let customLines=null;
  try{customLines=parseCustomComments(svc,{comments:o.commentsText||''});}catch(e){throw Object.assign(new Error('Los comentarios originales ya no son válidos; no se reenvió ni se cobró nada'),{status:409,orderRecord:publicOrder(o,true)});}
  if(customLines&&customLines.length!==quantity)throw Object.assign(new Error('La cantidad de comentarios originales no coincide; no se reenvió ni se cobró nada'),{status:409,orderRecord:publicOrder(o,true)});
- if(!(svc._rate>0))throw Object.assign(new Error('No se pudo verificar el costo operativo del servicio; no se reenvió ni se cobró nada'),{status:503,orderRecord:publicOrder(o,true)});
- const estimatedCostUSD=Math.ceil((svc._rate*quantity/1000)*1000000)/1000000;
- const bal=await provider(env,'balance',{});
- const providerBalanceUSD=Number(bal?.balance);
- if(!Number.isFinite(providerBalanceUSD))throw Object.assign(new Error('No se pudo verificar el saldo operativo; no se reenvió ni se cobró nada'),{status:503,orderRecord:publicOrder(o,true)});
- if(providerBalanceUSD+1e-9<estimatedCostUSD){
-  throw Object.assign(new Error(`Saldo operativo insuficiente: hay $${providerBalanceUSD.toFixed(2)} USD y este reenvío cuesta aprox. $${estimatedCostUSD.toFixed(4)} USD. No se debitaron coins.`),{status:409,orderRecord:publicOrder(o,true),providerBalanceUSD,estimatedCostUSD});
- }
+ let guardRetry;
+ try{guardRetry=await reserveCheck(env,[{svc,quantity,runs:o.runs}],{username:o.username,adminView:true,label:'Reenvío pedido '+o.id});}
+ catch(e){e.orderRecord=publicOrder(o,true);throw e;}
+ const estimatedCostUSD=guardRetry.totalCostUSD,providerBalanceUSD=guardRetry.balanceUSD;
  const walletBefore=await getWallet(env,o.username);
  if(!resumingDebited&&walletBefore.balanceCents<chargedCents){
   throw Object.assign(new Error(`Coins insuficientes: @${o.username} tiene ${centsCoins(walletBefore.balanceCents)} y el reenvío cobra ${centsCoins(chargedCents)} coins originales. No se envió nada.`),{status:409,orderRecord:publicOrder(o,true),coins:centsCoins(walletBefore.balanceCents),needed:centsCoins(chargedCents),missing:centsCoins(chargedCents-walletBefore.balanceCents),providerBalanceUSD,estimatedCostUSD});
@@ -2066,6 +2160,7 @@ async function adminRetryFailedOrderUnlocked(env,id){
  try{
   sent=await provider(env,'add',extra);
   if(!sent?.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
+  reserveSpendCached(estimatedCostUSD);
  }catch(e){
   const cleanError=brandText(e.message||'No se pudo enviar con KraveAI');
   let refunded=false;
@@ -3436,7 +3531,7 @@ async function abComboPlan(env,size,kind){
   if(size===5000&&qty!==fixedQty[type])continue; /* fijo exacto o no entra */
   const fullMXN=orderAmountMXN(svc,sale.price,qty);
   const coins=size===5000?fixedCoins[type]:mxnToCoins(Math.round(fullMXN/2*100)/100);
-  rows.push({type,service:svc.id,serviceName:brandText(svc.name),qty,coins,fullCoins:mxnToCoins(fullMXN)});
+  rows.push({type,service:svc.id,serviceName:brandText(svc.name),qty,coins,fullCoins:mxnToCoins(fullMXN),costUSD:reserveCostUSD(svc,qty)});
  }
  return{size,kind:isVideo?'video':'foto',rows,total:Math.round(rows.reduce((a,r)=>a+r.coins,0)*100)/100};
 }
@@ -3491,7 +3586,15 @@ async function abExecutePart(env,cfg,report,part){
   comboDiscount:cfg.comboSize===5000?'precio fijo 5,000 coins':'-50%',autoboost:true,autoboostReport:report.id,
   coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:part.coins,coinsRefunded:0,
   paymentStatus:'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
- let debit=null;
+ let debit=null,guardPart=null;
+ try{
+  const prepP=await preparedCatalog(env);const svcP=prepP.byId.get(Number(part.service));
+  guardPart=await reserveCheck(env,[{svc:svcP,quantity:part.qty,costUSD:part.costUSD}],{username:cfg.username,holdId:report.reserveHoldId||null,label:'AutoBoost '+report.id+' · '+part.type});
+ }catch(e){
+  part.status='skipped';part.error='Servicio en pausa temporal: no se envió ni se descontó nada.';
+  await abNotify(env,cfg,'🛡️ Kravion AutoBoost','Detecté tu publicación pero '+part.type+' quedó en pausa temporal: no se envió ni se descontó nada. Kravion lo reintenta cuando el servicio vuelva.','ab-reserva:'+report.id+':'+part.type);
+  return part;
+ }
  try{
   debit=await walletMove(env,cfg.username,-coinCents(part.coins),'order','AutoBoost '+report.id+' · '+part.type,'autoboost:'+report.id+':'+part.type);
  }catch(e){
@@ -3509,6 +3612,7 @@ async function abExecutePart(env,cfg,report,part){
   if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
   record.providerOrder=sent.order;record.orderedAt=new Date().toISOString();
   record.status='Pending';record.providerStatus='Pending';
+  reserveSpendCached(guardPart.totalCostUSD);await reserveConsumeHold(env,report.reserveHoldId,part.service,part.qty);
   await saveOrder(env,record).catch(()=>{});
   part.status='sent';part.orderId=record.id;part.sentAt=new Date().toISOString();part.error=null;
  }catch(e){
@@ -3737,6 +3841,23 @@ async function abCheckConfig(env,cfg,{force=false,infoOverride=null,manual=false
     :'El combo supera tu tope configurado: no se envió nada ni se descontó nada.';
    await abNotify(env,cfg,'🛡️ Kravion AutoBoost',`${effectiveManual?'Verifiqué':'Detecté'} tu publicación ${post.kind} pero no se envió: ${report.reason}`,'ab-skip:'+report.id);
   }else{
+   /* Guardia de reserva: costo total de la publicación apartado antes
+      de cobrar cualquier parte. Parcial: recorta partes hasta que quepa. */
+   let holdInfo=null;
+   try{holdInfo=await reserveCreateHold(env,chosen.map(r=>({service:r.service,name:r.serviceName,quantity:r.qty,costUSD:r.costUSD})),{username:cfg.username,ttlMs:24*3600000,label:'AutoBoost combo '+AB_SIZE_NAMES[cfg.comboSize]});}
+   catch(e){
+    if(cfg.partial&&chosen.length>1){
+     while(chosen.length>1&&!holdInfo){chosen=chosen.slice(0,-1);
+      try{holdInfo=await reserveCreateHold(env,chosen.map(r=>({service:r.service,name:r.serviceName,quantity:r.qty,costUSD:r.costUSD})),{username:cfg.username,ttlMs:24*3600000,label:'AutoBoost combo parcial '+AB_SIZE_NAMES[cfg.comboSize]});}catch{holdInfo=null;}}
+    }
+    if(!holdInfo){
+     report.status='skipped';
+     report.reason='Servicio en pausa temporal: no se envió nada ni se descontó nada. Kravion lo reintenta cuando el servicio vuelva.';
+     await abNotify(env,cfg,'🛡️ Kravion AutoBoost',`${effectiveManual?'Verifiqué':'Detecté'} tu publicación ${post.kind} pero quedó en pausa temporal: no se envió ni se descontó nada.`,'ab-reserva-skip:'+report.id);
+     reports.unshift(report);createdReports.push(report);changed=true;continue;
+    }
+   }
+   report.reserveHoldId=holdInfo.hold.id;report.reserveCostUSD=holdInfo.hold.totalCostUSD;
    report.status='ejecutando';
    report.partial=chosen.length<plan.rows.length;
    report.parts=chosen.map(r=>({...r,status:'pending',
@@ -3918,7 +4039,7 @@ export default {
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v249', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v250', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
@@ -4423,8 +4544,11 @@ export default {
         if(pay.status!=='paid'&&input.createOrder!==false&&!pay.order){const prep=await preparedCatalog(env);const svc=prep.byId.get(pay.service);if(!svc)return json(env,req,409,{error:'Servicio ya no existe: no se ordenó'});const minTotal=svc._minSafePrice*pay.quantity/1000;if(pay.amountMXN<minTotal)return json(env,req,409,{error:'El costo subió y el pago ya no deja ganancia mínima: no se ordenó, revisar con Admin',minTotalMXN:+minTotal.toFixed(2)});}
         if(pay.status!=='paid'){
           if(input.createOrder!==false&&!pay.order){
+            const prepG=await preparedCatalog(env);const svcG=prepG.byId.get(Number(pay.service));
+            const guardG=await reserveCheck(env,[{svc:svcG,quantity:pay.quantity}],{username:pay.username,adminView:true,label:'Pedido pagado '+pay.code});
             try{const sent=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity),...(pay.comments?{comments:String(pay.comments)}:{})});
               if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
+              reserveSpendCached(guardG.totalCostUSD);
               pay.order=sent.order;pay.orderedAt=new Date().toISOString();
             }catch(e){pay.lastError=isInternalErrorText(e.message)?null:brandText(e.message||'No se pudo enviar con KraveAI');await savePayment(env,pay);const failed=await syncPaymentOrder(env,pay);failed.status='send_failed';failed.lastError=pay.lastError;await saveOrder(env,failed);throw e;}
           }
@@ -4608,6 +4732,21 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         return json(env, req, 200, { ok:true, service:Number(id), sale:p[id] || null });
       }
       if (action === 'balance') { if (!admin) return json(env, req, 401, { error:'Admin requerido' }); return json(env, req, 200, await provider(env,'balance')); }
+      if (action === 'admin-reserve') { if (!admin) return json(env, req, 401, { error:'Admin requerido' }); return json(env, req, 200, await adminReserveStatus(env)); }
+      if (action === 'reserve-hold') {
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if (!account) return json(env, req, 401, { error:'Inicia sesión con tu cuenta para pedir' });
+        const prepH=await preparedCatalog(env);
+        const rawParts=(Array.isArray(input.parts)?input.parts:[]).slice(0,10);
+        if(!rawParts.length)return json(env,req,400,{error:'Faltan las partes del combo. No se descontó nada.'});
+        const items=[];
+        for(const rp of rawParts){const svcH=prepH.byId.get(Number(rp.service));const qtyH=Number(rp.quantity);
+          if(!svcH||!Number.isInteger(qtyH)||qtyH<svcH.min||(svcH.max&&qtyH>svcH.max))return json(env,req,400,{error:'Una parte del combo ya no es válida. Recarga la app. No se descontó nada.'});
+          items.push({svc:svcH,quantity:qtyH});}
+        try{const {hold,check}=await reserveCreateHold(env,items,{username:account.username,ttlMs:15*60000,label:'Combo '+(input.network||'')+' '+(input.comboSize||'')});
+          return json(env,req,200,{ok:true,holdId:hold.id,expiresAt:hold.expiresAt,...(admin?{estimatedCostUSD:check.totalCostUSD,balanceUSD:check.balanceUSD}:{})});}
+        catch(e){return json(env,req,e.status||409,{error:e.message,reservePaused:!!e.reservePaused,...(admin?{estimatedCostUSD:e.estimatedCostUSD,providerBalanceUSD:e.providerBalanceUSD}:{})});}
+      }
       if (action === 'add') {
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
         if (!account) return json(env, req, 401, { error:'Inicia sesión con tu cuenta para pedir' });
@@ -4709,7 +4848,9 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         if(comboHalf&&svc.network!=='instagram'&&amountMXN+1e-9<svc._minSafePrice*quantity/1000)return json(env,req,409,{error:'Ese combo ya no deja la ganancia mínima: no se ordenó para no perder. No se descontó nada.'});
         if(comboFixedSmall&&svc._rate>0&&amountMXN<svc._rate*(prep.cfg?.fxMXN||19)*quantity/1000*2)return json(env,req,409,{error:'Ese servicio ya no deja ganancia en el Pequeño fijo: no se ordenó para no perder. No se descontó nada.'});
         let record={id:orderId(),requestId:requestId||null,username:account.username,accountName:account.name||account.username,service:svc.id,serviceName:brandText(svc.name),network:svc.network,type:svc.type,link:u.toString(),quantity,...(customLines?{customComments:customLines.length,commentsText:customLines.join('\n')}:{}) ,amountMXN,amountCoins,...(comboEligible?{combo:true,comboSize:Number(input.comboSize)||null,comboDiscount:comboDiscountLabel,fullAmountCoins:mxnToCoins(fullMXN)}:{}),serviceRefill:!!svc.refill,serviceCancel:!!svc.cancel,expectedStartHours:svc._stats?.startHours??null,speedPerDay:svc._stats?.speedMax??null,coinScaleVersion:COIN_SCALE_VERSION,coinsCharged:admin?0:amountCoins,coinsRefunded:0,paymentStatus:admin?'admin_direct':'coins_paid',status:'sending',providerStatus:null,providerOrder:null,createdAt:new Date().toISOString()};
-        let debit=null;
+        let debit=null,guardAdd=null;
+        try{guardAdd=await reserveCheck(env,[{svc,quantity,runs:input.runs}],{username:account.username,adminView:admin,holdId:input.reserveHoldId||null,label:(comboEligible?'Combo ':'Pedido ')+'#'+svc.id});}
+        catch(e){return json(env,req,e.status||409,{error:e.message,reservePaused:!!e.reservePaused,...(admin?{estimatedCostUSD:e.estimatedCostUSD,providerBalanceUSD:e.providerBalanceUSD,availableUSD:e.availableUSD}:{})});}
         if(!admin){
           /* ESTRICTO: saldo menor que el cargo = no se guarda pedido, no se
              descuenta nada y nunca se llama a crear el pedido. */
@@ -4730,6 +4871,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         try{
           sent=await provider(env,'add',extra);
           if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
+          reserveSpendCached(guardAdd.totalCostUSD);await reserveConsumeHold(env,input.reserveHoldId,svc.id,quantity);
         }catch(e){
           record.status='send_failed';record.lastError=isInternalErrorText(e.message)?null:brandText(e.message||'No se pudo enviar con KraveAI');
           let refunded=false;
