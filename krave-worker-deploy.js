@@ -10,9 +10,12 @@
 let cache = { at: 0, services: null, byId: null, categories: [], sorted: null, fingerprint: null, prices: {}, cfg: null, pageCache: new Map() };
 let snapshotMeta = { at: 0, meta: null };
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const INTERNAL_ERROR_RE=/too many subrequests|subrequests? by single worker|worker invocation|KV (?:put|get|delete)\(\)|put\(\) limit exceeded|supabase (?:get|put|delete) \d+|storage[_ -]?limit|failed to fetch|networkerror|fetch failed|internal server error|service unavailable|bad gateway|gateway timeout|error 1\d{3}\b/i;
+const isInternalErrorText=s=>INTERNAL_ERROR_RE.test(String(s??''));
+const publicErrorText=s=>{const raw=String(s??'').trim();return !raw||isInternalErrorText(raw)?null:brandText(raw);};
 const brandText = s => { const raw=String(s ?? '');
+ if(isInternalErrorText(raw))return 'KraveAI está actualizando el seguimiento';
  if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';
- if(/KV put\(\) limit exceeded|put\(\) limit exceeded for the day/i.test(raw))return 'KraveAI tiene una pausa breve de guardado; tus datos y saldos siguen seguros';
  return raw.normalize('NFKC')
  .replace(/https?:\/\/[^\s)]+/gi,'KraveAI').replace(/\b[\w.-]*smm[\w.-]*\.(?:co|com|net|io|org)\b/gi,'KraveAI')
  .replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI')
@@ -771,13 +774,19 @@ function rechargeDue(cfg,method,amountMXN){const crypto=method==='binance'||meth
 function payCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(8);crypto.getRandomValues(b);return 'KRAVE-'+[...b].map(x=>a[x%a.length]).join('');}
 async function getPayment(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('payment:'+code,'json').catch(()=>null):null;}
 async function savePayment(env,pay){await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
-function publicPayment(pay,admin=false){const{receipt,...rest}=pay;const out={...rest,serviceName:brandText(pay.serviceName),lastError:pay.lastError?brandText(pay.lastError):pay.lastError,amountCoins:mxnToCoins(pay.amountMXN),coinsPerMXN:COINS_PER_MXN,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};if(!admin)delete out.amountMXN;return out;}
+function publicPayment(pay,admin=false){const{receipt,...rest}=pay;const out={...rest,serviceName:brandText(pay.serviceName),lastError:publicErrorText(pay.lastError),amountCoins:mxnToCoins(pay.amountMXN),coinsPerMXN:COINS_PER_MXN,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};if(!admin)delete out.amountMXN;return out;}
 
 /* Pedidos KraveAI: registro propio + seguimiento real KraveAI.
    Cliente ve su pedido; Admin ve todos. Costo/cargo interno solo Admin. */
 function orderId(){return payCode().replace('KRAVE-','KRAVE-ORD-');}
+function normalizeStoredOrder(o){
+ if(!o||typeof o!=='object')return null;
+ if(isInternalErrorText(o.lastError)){o.lastError=null;o.__clearInternalError=true;}
+ if(isInternalErrorText(o.storageWarning)){delete o.storageWarning;o.__clearInternalError=true;}
+ return o;
+}
 async function getOrder(env,id){
- const o=env.KRAVE_SMM?await env.KRAVE_SMM.get('order:'+id,'json').catch(()=>null):null;
+ const o=normalizeStoredOrder(env.KRAVE_SMM?await env.KRAVE_SMM.get('order:'+id,'json').catch(()=>null):null);
  if(!o)return null;
  let changed=false;
  if(o.coinScaleVersion!==COIN_SCALE_VERSION){
@@ -789,6 +798,7 @@ async function getOrder(env,id){
  if(changed){try{return await saveOrder(env,o,{index:false});}catch{return o;}}return o;
 }
 async function saveOrder(env,order,opts={}){
+ delete order.__clearInternalError;
  order.updatedAt=new Date().toISOString();
  await env.KRAVE_SMM.put('order:'+order.id,JSON.stringify(order),{expirationTtl:60*60*24*365});
  /* Pedido ya indexado: no releer/reescribir el índice en cada refresco.
@@ -808,8 +818,8 @@ function orderProgress(o){
 function publicOrder(o,admin){
  // Pedido ya enviado con KraveAI nunca es "esperando pago": Admin directo o pago confirmado.
  if(o.providerOrder){o.status=o.providerStatus||o.status||'Pending';if(o.paymentStatus==='pending'||o.paymentStatus==='receipt_uploaded')o.paymentStatus=o.username==='Admin'&&!o.paymentCode?'admin_direct':'paid';}
- const{requestId,providerChargeUSD,providerCurrency,incidents:rawIncidents,serviceRefill,serviceCancel,expectedStartHours,speedPerDay,lastRefillCheckAt,lastMonitorAt,maxDelivered,lastProgressAt,dropDetectedAt,dropAmount,history,monitorErrors,commentsText,rescuePlan,retryAttemptId,retryDebitRef,retryRefundRef,retryPreviousError,...rest}=o;
- const out={...rest,serviceName:brandText(o.serviceName),lastError:o.lastError?brandText(o.lastError):o.lastError,refillAvailable:!!serviceRefill,incidents:publicIncidents(o,admin),...orderProgress(o)};
+ const{requestId,providerChargeUSD,providerCurrency,incidents:rawIncidents,serviceRefill,serviceCancel,expectedStartHours,speedPerDay,lastRefillCheckAt,lastMonitorAt,maxDelivered,lastProgressAt,dropDetectedAt,dropAmount,history,monitorErrors,commentsText,rescuePlan,retryAttemptId,retryDebitRef,retryRefundRef,retryPreviousError,storageWarning,__clearInternalError,...rest}=o;
+ const out={...rest,serviceName:brandText(o.serviceName),lastError:publicErrorText(o.lastError),refillAvailable:!!serviceRefill,incidents:publicIncidents(o,admin),...orderProgress(o)};
  if(out.coinScaleVersion!==COIN_SCALE_VERSION){for(const k of ['coinsCharged','coinsRefunded','walletBalanceAfter'])if(Number.isFinite(Number(out[k])))out[k]=Math.round(Number(out[k])*COINS_PER_MXN*100)/100;out.coinScaleVersion=COIN_SCALE_VERSION;}
  if(out.amountCoins==null&&out.amountMXN!=null)out.amountCoins=mxnToCoins(out.amountMXN);
  out.coinsPerMXN=COINS_PER_MXN;
@@ -819,7 +829,7 @@ function publicOrder(o,admin){
 }
 async function syncPaymentOrder(env,pay,svc=null,opts={}){
  if(!env.KRAVE_SMM)return null;
- let o=await getOrder(env,pay.code);
+ let o=opts.existing?normalizeStoredOrder(opts.existing):await getOrder(env,pay.code);
  const now=new Date().toISOString();
  if(!o)o={id:pay.code,createdAt:pay.createdAt||now};
  Object.assign(o,{
@@ -839,7 +849,7 @@ function orderMeaningfulSignature(o){
 }
 async function refreshOrder(env,o,opts={}){
  if(!o?.providerOrder)return o;
- const prevDelivered=orderProgress(o).delivered,prevRemains=o.remains==null?null:Number(o.remains),prevStatus=String(o.providerStatus||o.status||'');const prevIncidents=new Map((o.incidents||[]).map(i=>[i.id,i.status+'|'+(i.ticketId||'')+'|'+(i.refillId||'')]));const prevSignature=orderMeaningfulSignature(o),prevCheckedAt=Date.parse(o.lastCheckedAt||o.lastMonitorAt||0)||0;
+ const hadInternalError=!!o.__clearInternalError;const prevDelivered=orderProgress(o).delivered,prevRemains=o.remains==null?null:Number(o.remains),prevStatus=String(o.providerStatus||o.status||'');const prevIncidents=new Map((o.incidents||[]).map(i=>[i.id,i.status+'|'+(i.ticketId||'')+'|'+(i.refillId||'')]));const prevSignature=orderMeaningfulSignature(o),prevCheckedAt=Date.parse(o.lastCheckedAt||o.lastMonitorAt||0)||0;
  try{
   const d=await provider(env,'status',{order:String(o.providerOrder)});
   o.providerStatus=String(d.status||o.providerStatus||'Pending');
@@ -888,22 +898,46 @@ async function refreshOrder(env,o,opts={}){
     if(due>already)await refundOrderCoins(env,o,due-already,'Reembolso parcial automático: parte no entregada','refund-partial:'+o.id+':'+o.providerOrder+':'+due);
    }
   }
- }catch(e){o.lastCheckedAt=new Date().toISOString();o.lastError=brandText(e.message||'No se pudo consultar KraveAI');o.monitorErrors=Number(o.monitorErrors||0)+1;if(o.monitorErrors===3)await notifyKrave(env,['admin'],'monitor_error','🚨 KraveAI no puede consultar un pedido',`Pedido ${o.providerOrder||o.id}: 3 consultas seguidas fallaron. Lo sigo reintentando automáticamente.`,'monitor-error:'+o.id+':'+new Date().toISOString().slice(0,10));}
- const meaningfulChanged=orderMeaningfulSignature(o)!==prevSignature;
+ }catch(e){o.lastCheckedAt=new Date().toISOString();o.lastError=isInternalErrorText(e.message)?null:brandText(e.message||'No se pudo consultar KraveAI');o.monitorErrors=Number(o.monitorErrors||0)+1;if(o.monitorErrors===3)await notifyKrave(env,['admin'],'monitor_error','🚨 KraveAI no puede consultar un pedido',`Pedido ${o.providerOrder||o.id}: 3 consultas seguidas fallaron. Lo sigo reintentando automáticamente.`,'monitor-error:'+o.id+':'+new Date().toISOString().slice(0,10));}
+ const meaningfulChanged=hadInternalError||orderMeaningfulSignature(o)!==prevSignature;
  if(!meaningfulChanged&&Date.now()-prevCheckedAt<10*60000)return o;
- try{return await saveOrder(env,o,{index:false});}catch(e){o.storageWarning=brandText(e.message||'KraveAI no pudo guardar esta consulta');return o;}
+ try{return await saveOrder(env,o,{index:false});}catch(e){if(!isInternalErrorText(e.message))o.storageWarning=brandText(e.message||'KraveAI no pudo guardar esta consulta');return o;}
+}
+async function storeGetMany(env,keys){
+ const wanted=[...new Set((keys||[]).filter(Boolean).map(String))];
+ if(!wanted.length||!env.KRAVE_SMM)return new Map();
+ if(typeof env.KRAVE_SMM.getMany==='function'){
+  try{return await env.KRAVE_SMM.getMany(wanted,'json');}catch{/* fallback acotado abajo */}
+ }
+ const out=new Map();
+ for(const key of wanted.slice(0,40)){
+  const value=await env.KRAVE_SMM.get(key,'json').catch(()=>null);
+  if(value!=null)out.set(key,value);
+ }
+ return out;
 }
 async function listOrders(env){
- const idx=await env.KRAVE_SMM.get('order-index','json').catch(()=>[])||[];
+ /* v249: índices en paralelo y registros en lote. Antes cada pedido/pago
+    era un subrequest y Pedidos repetía listOrders tras refrescar; eso
+    agotaba el límite del Worker y dejaba un error interno en la tarjeta. */
+ const [idxRaw,pidxRaw]=await Promise.all([
+  env.KRAVE_SMM.get('order-index','json').catch(()=>[]),
+  env.KRAVE_SMM.get('payment-index','json').catch(()=>[])
+ ]);
+ const idx=(Array.isArray(idxRaw)?idxRaw:[]).slice(0,200);
+ const pidx=(Array.isArray(pidxRaw)?pidxRaw:[]).slice(0,200);
+ const orderRows=await storeGetMany(env,idx.map(id=>'order:'+id));
  const map=new Map();
- for(const id of idx.slice(0,200)){const o=await getOrder(env,id);if(o)map.set(o.id,o);}
- const pidx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];
- for(const code of pidx.slice(0,200)){
-  const existing=map.get(code);
-  if(existing&&existing.providerOrder)continue;
-  const pay=await getPayment(env,code);if(!pay)continue;
-  if(!existing)map.set(code,await syncPaymentOrder(env,pay,null,{save:false}));
-  else if(pay.order)map.set(code,await syncPaymentOrder(env,pay,null,{save:false}));
+ for(const id of idx){
+  const o=normalizeStoredOrder(orderRows.get('order:'+id));
+  if(o)map.set(o.id||id,o);
+ }
+ const paymentCodes=pidx.filter(code=>{const existing=map.get(code);return !existing||!existing.providerOrder;});
+ const paymentRows=await storeGetMany(env,paymentCodes.map(code=>'payment:'+code));
+ for(const code of paymentCodes){
+  const pay=paymentRows.get('payment:'+code);if(!pay)continue;
+  const existing=map.get(code)||null;
+  if(!existing||pay.order)map.set(code,await syncPaymentOrder(env,pay,null,{save:false,existing}));
  }
  /* Actividad reciente primero: un reenvío no queda enterrado por su fecha original. */
  return[...map.values()].sort((a,b)=>orderActivityAt(b)-orderActivityAt(a));
@@ -1642,7 +1676,7 @@ async function monitorIncidents(env,scopeUsername=null,limit=30){
  }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||Number(b.levelRank||0)-Number(a.levelRank||0)||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
  if(!scopeUsername){try{const bal=await provider(env,'balance',{});const amount=Number(bal?.balance);if(Number.isFinite(amount)&&amount<25)await notifyKrave(env,['admin'],'balance_low',amount<10?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<10?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
  await backfillServiceMeta(env,due);
- for(let i=0;i<due.length;i+=5)await Promise.all(due.slice(i,i+5).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
+ for(let i=0;i<due.length;i+=3)await Promise.all(due.slice(i,i+3).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
  return due;
 }
 
@@ -1909,7 +1943,7 @@ async function retryPendingRefunds(env,orders){
   if(o.providerOrder||!o.username||o.username==='Admin'||!o.coinsCharged)continue;
   const remaining=Math.max(0,coinCents(o.coinsCharged)-coinCents(o.coinsRefunded||0));
   if(remaining>0&&['send_failed','refund_pending'].includes(o.status)){
-   try{await refundOrderCoins(env,o,remaining,'Reembolso automático: KraveAI no aceptó el pedido',o.retryRefundRef||('refund:'+o.id));o.status='send_failed';o.providerStatus='No se envió';if(o.retryState==='refund_pending')o.retryState='failed';await saveOrder(env,o);}catch{}
+   try{await refundOrderCoins(env,o,remaining,'Reembolso automático: KraveAI no aceptó el pedido',o.retryRefundRef||('refund:'+o.id));o.status='send_failed';o.providerStatus='No se envió';if(o.retryState==='refund_pending')o.retryState='failed';await saveOrder(env,o,{index:false});}catch{}
   }
  }
  return orders;
@@ -2901,6 +2935,7 @@ async function syncOwnServiceOrders(env,orders){
  const own=(orders||[]).filter(o=>o&&o.ownService);if(!own.length||!env.KRAVE_SMM)return orders;
  const{tasks}=await loadOwnIg(env);
  for(const o of own){
+  const before=JSON.stringify({delivered:o.delivered,remains:o.remains,status:o.status,providerStatus:o.providerStatus,coinsRefunded:o.coinsRefunded,paymentStatus:o.paymentStatus,ownTasks:o.ownTasks||null});
   const mine=tasks.filter(t=>t.orderId===o.id),done=mine.filter(t=>t.status==='done').length,failed=mine.filter(t=>t.status==='failed').length,active=mine.filter(t=>['queued','posting'].includes(t.status)).length;
   o.delivered=done;o.remains=Math.max(0,Number(o.quantity||0)-done);
   o.ownTasks={done,failed,queued:active,nextAttemptAt:mine.filter(t=>t.status==='queued'&&t.nextAttemptAt).map(t=>t.nextAttemptAt).sort()[0]||null};
@@ -2912,7 +2947,8 @@ async function syncOwnServiceOrders(env,orders){
    const due=coinCents(failed*OWN_IG_PRICE_COINS),already=coinCents(o.coinsRefunded||0);
    if(due>already){try{await refundOrderCoins(env,o,due-already,'Reembolso automático: comentario de cuenta propia no publicado','own-failed:'+o.id+':'+due);}catch{}}
   }
-  await saveOrder(env,o).catch(()=>{});
+  const after=JSON.stringify({delivered:o.delivered,remains:o.remains,status:o.status,providerStatus:o.providerStatus,coinsRefunded:o.coinsRefunded,paymentStatus:o.paymentStatus,ownTasks:o.ownTasks||null});
+  if(after!==before)await saveOrder(env,o,{index:false}).catch(()=>{});
  }
  return orders;
 }
@@ -3476,7 +3512,7 @@ async function abExecutePart(env,cfg,report,part){
   await saveOrder(env,record).catch(()=>{});
   part.status='sent';part.orderId=record.id;part.sentAt=new Date().toISOString();part.error=null;
  }catch(e){
-  record.status='send_failed';record.lastError=e.message||'No se pudo enviar';
+  record.status='send_failed';record.lastError=isInternalErrorText(e.message)?null:brandText(e.message||'No se pudo enviar');
   try{await refundOrderCoins(env,record,coinCents(part.coins),'Reembolso automático AutoBoost: no se aceptó el pedido','refund:'+record.id);}catch{record.status='refund_pending';record.paymentStatus='refund_pending';}
   await saveOrder(env,record).catch(()=>{});
   part.status='failed';part.orderId=record.id;part.error='No se aceptó el envío; coins reembolsados automáticamente.';
@@ -3804,6 +3840,23 @@ function supabaseStore(env){
     const r=await fetch(url(k),{method:'DELETE',headers});
     if(!r.ok)throw new Error('supabase delete '+r.status);
   }
+  async function sbGetMany(keys){
+    const out=new Map();
+    const wanted=[...new Set((keys||[]).filter(Boolean).map(String))];
+    for(let i=0;i<wanted.length;i+=100){
+      const chunk=wanted.slice(i,i+100);
+      const filter='in.('+chunk.map(k=>'"'+k.replace(/["\\]/g,'')+'"').join(',')+')';
+      const r=await fetch(base+'/rest/v1/krave_kv?select=key,value,expires_at&key='+encodeURIComponent(filter),{headers});
+      if(!r.ok)throw new Error('supabase get '+r.status);
+      const rows=await r.json().catch(()=>[]);
+      for(const row of Array.isArray(rows)?rows:[]){
+        if(!row?.key)continue;
+        if(row.expires_at&&Date.parse(row.expires_at)<Date.now())continue;
+        out.set(String(row.key),row.value);
+      }
+    }
+    return out;
+  }
   return {
     async get(k,type){
       let raw=null;
@@ -3815,6 +3868,24 @@ function supabaseStore(env){
       if(raw==null)return null;
       if(type==='json'){try{return JSON.parse(raw);}catch(e){return null;}}
       return raw;
+    },
+    async getMany(keys,type){
+      const rawMap=await sbGetMany(keys);
+      /* Compatibilidad con registros viejos solo en KV: fallback acotado
+         para no recrear el problema de subrequests si faltan muchos. */
+      const missing=(keys||[]).filter(k=>!rawMap.has(String(k)));
+      if(kv&&missing.length&&missing.length<=20){
+        for(const k of missing){
+          const raw=await kv.get(k).catch(()=>null);
+          if(raw!=null){rawMap.set(String(k),raw);await sbPut(k,raw).catch(()=>{});}
+        }
+      }
+      if(type!=='json')return rawMap;
+      const out=new Map();
+      for(const [k,raw] of rawMap){
+        try{out.set(k,JSON.parse(raw));}catch{}
+      }
+      return out;
     },
     async put(k,value,opts){
       const ttl=opts&&opts.expirationTtl?Number(opts.expirationTtl):0;
@@ -3843,11 +3914,11 @@ export default {
   async scheduled(event, env, ctx) { env=withStore(env);
     /* Cola automática exacta: cada minuto procesa comentarios vencidos
        y mantiene verificadas las sesiones esperando una orden. */
-    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,30).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);await processAutoBoost(env).catch(()=>null);})());
+    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,8).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);await processAutoBoost(env).catch(()=>null);})());
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v248', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v249', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
@@ -4355,7 +4426,7 @@ export default {
             try{const sent=await provider(env,'add',{service:String(pay.service),link:pay.link,quantity:String(pay.quantity),...(pay.comments?{comments:String(pay.comments)}:{})});
               if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
               pay.order=sent.order;pay.orderedAt=new Date().toISOString();
-            }catch(e){pay.lastError=e.message||'No se pudo enviar con KraveAI';await savePayment(env,pay);const failed=await syncPaymentOrder(env,pay);failed.status='send_failed';failed.lastError=pay.lastError;await saveOrder(env,failed);throw e;}
+            }catch(e){pay.lastError=isInternalErrorText(e.message)?null:brandText(e.message||'No se pudo enviar con KraveAI');await savePayment(env,pay);const failed=await syncPaymentOrder(env,pay);failed.status='send_failed';failed.lastError=pay.lastError;await saveOrder(env,failed);throw e;}
           }
           pay.status='paid';pay.paidAt=new Date().toISOString();pay.confirmedBy='Admin';pay.lastError=null;
           await savePayment(env,pay);}
@@ -4513,9 +4584,12 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         }
         if(admin&&ctx?.waitUntil)ctx.waitUntil(processOwnIgQueue(env).catch(()=>null));
         if(input.refresh!==false){
-          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>25000)).slice(0,6);
-          for(let i=0;i<active.length;i+=5)await Promise.all(active.slice(i,i+5).map(o=>refreshOrder(env,o)));
-          list=await listOrders(env);if(!admin)list=list.filter(o=>o.username===account.username);
+          /* v249: máximo 3 consultas en vivo por apertura; el monitor de
+             fondo sigue rotando el resto cada minuto. Los objetos ya están
+             en list, así que no se relee todo el historial otra vez. */
+          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>25000)).slice(0,3);
+          await Promise.all(active.map(o=>refreshOrder(env,o).catch(()=>o)));
+          list.sort((a,b)=>orderActivityAt(b)-orderActivityAt(a));
         }
         const incidents=allPublicIncidents(list,admin);return json(env,req,200,{ok:true,orders:list.slice(0,100).map(o=>publicOrder(o,admin)),incidents,openIncidents:incidents.filter(i=>i.status!=='resolved').length,checkedAt:new Date().toISOString(),admin});
       }
@@ -4588,7 +4662,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
             record=await saveOrder(env,record);await notifyOrder(env,record,'order_created','📦 Pedido en cola',`Comentarios cuentas propias · ${quantity} · @${account.username}`,'order-created:'+record.id);
             return json(env,req,200,{ok:true,order:record.id,record:publicOrder(record,admin),service:OWN_IG_SERVICE_ID,quantity,saleTotalCoins:amountCoins,...(admin?{saleTotalMXN:amountMXN}:{}),coinsCharged:record.coinsCharged||0,queued:queued.length,accounts:allocation,nextAttemptAt:record.ownTasks.nextAttemptAt,wallet:admin?null:publicWallet(await getWallet(env,account.username))});
           }catch(e){
-            record.status='send_failed';record.providerStatus='No se envió';record.lastError=e.message||'No se pudo encolar';
+            record.status='send_failed';record.providerStatus='No se envió';record.lastError=isInternalErrorText(e.message)?null:brandText(e.message||'No se pudo encolar');
             let refunded=false;
             if(debit){try{await refundOrderCoins(env,record,coinCents(record.coinsCharged),'Reembolso automático: no se pudo encolar en cuentas propias','refund:'+record.id);refunded=coinCents(record.coinsRefunded)>=coinCents(record.coinsCharged);}catch{record.status='refund_pending';record.paymentStatus='refund_pending';}}
             await saveOrder(env,record).catch(()=>{});
@@ -4657,7 +4731,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           sent=await provider(env,'add',extra);
           if(!sent.order)throw Object.assign(new Error('KraveAI no devolvió número de pedido'),{status:502});
         }catch(e){
-          record.status='send_failed';record.lastError=e.message||'No se pudo enviar con KraveAI';
+          record.status='send_failed';record.lastError=isInternalErrorText(e.message)?null:brandText(e.message||'No se pudo enviar con KraveAI');
           let refunded=false;
           if(debit){
             try{await refundOrderCoins(env,record,coinCents(record.coinsCharged),'Reembolso automático: KraveAI no aceptó el pedido','refund:'+record.id);refunded=coinCents(record.coinsRefunded)>=coinCents(record.coinsCharged);}

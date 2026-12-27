@@ -529,12 +529,12 @@ async function adminApi(action,token,body={}){
   const loadToken=loadReason&&window.kraveKravionLoadingStart?window.kraveKravionLoadingStart(loadReason):null;
   try{
     const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json','x-krave-admin':token},body:JSON.stringify({action,...body})});
-    const d=await r.json().catch(()=>({})); if(!r.ok){const e=new Error(d.error||'Error '+r.status);e.checkpointUrl=d.checkpointUrl||'';e.needSession=!!d.needSession;e.retryAfterMinutes=d.retryAfterMinutes||0;e.data=d;throw e;} return d;
+    const d=await r.json().catch(()=>({})); if(!r.ok){const e=new Error(kraveBrandText(d.error||'KraveAI no pudo completar la acción'));e.checkpointUrl=d.checkpointUrl||'';e.needSession=!!d.needSession;e.retryAfterMinutes=d.retryAfterMinutes||0;e.data=d;throw e;} return d;
   }finally{ if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken); }
 }
 const escHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtCoins=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
-const kraveBrandText=s=>{const raw=String(s??'');if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';if(/KV put\(\) limit exceeded|put\(\) limit exceeded for the day/i.test(raw))return 'KraveAI tiene una pausa breve de guardado; tus datos y saldos siguen seguros';return raw.replace(/smm\s*provider/gi,'KraveAI').replace(/\bSMM\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');};
+const KRAVE_INTERNAL_ERROR_RE=/too many subrequests|subrequests? by single worker|worker invocation|KV (?:put|get|delete)\(\)|put\(\) limit exceeded|supabase (?:get|put|delete) \d+|storage[_ -]?limit|failed to fetch|networkerror|fetch failed|internal server error|service unavailable|bad gateway|gateway timeout|error 1\d{3}\b/i;const kraveIsInternalError=s=>KRAVE_INTERNAL_ERROR_RE.test(String(s??''));const kraveBrandText=s=>{const raw=String(s??'');if(kraveIsInternalError(raw))return 'KraveAI está actualizando el seguimiento';if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';return raw.replace(/smm\s*provider/gi,'KraveAI').replace(/\bSMM\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');};const kravePublicOrderError=s=>{const raw=String(s??'').trim();return !raw||kraveIsInternalError(raw)?'':kraveBrandText(raw);};
 const fmtDateTime=v=>{if(!v)return'—';const d=new Date(v);return isNaN(d)?String(v):d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'numeric',minute:'2-digit'});};
 let decisionResolver=null;
 function kraveConfirmDecision({title,body,yes='Sí, confirmar',no='No, volver',danger=false}={}){
@@ -597,7 +597,7 @@ function accountOrderCard(o){
   <b>${escHtml(kraveBrandText(o.serviceName||'Servicio KraveAI'))}</b>
   <div class="krave-account-order-grid"><span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span><span><small>Entregado</small><b>${delivered==null?'—':delivered.toLocaleString('es-MX')}</b></span><span><small>Faltan</small><b>${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</b></span><span><small>Coins</small><b>🪙 ${fmtCoins(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*10)}</b></span></div>
   ${pct!=null?`<div class="krave-order-progress"><i style="width:${Math.max(0,Math.min(100,pct))}%"></i></div><small>${pct}% entregado</small>`:''}
-  <p>${o.link?`<a href="${escHtml(o.link)}" target="_blank" rel="noopener">🔗 Abrir enlace</a><br>`:''}${o.providerOrder?`Pedido KraveAI #${escHtml(o.providerOrder)} · `:''}Actualizado ${escHtml(fmtDateTime(o.lastCheckedAt||o.updatedAt))}${o.coinsRefunded?`<br>Regresados: 🪙 ${fmtCoins(o.coinsRefunded)} coins`:''}${o.lastError?`<br><span class="krave-order-error">⚠️ ${escHtml(kraveBrandText(o.lastError))}</span>`:''}</p>
+  <p>${o.link?`<a href="${escHtml(o.link)}" target="_blank" rel="noopener">🔗 Abrir enlace</a><br>`:''}${o.providerOrder?`Pedido KraveAI #${escHtml(o.providerOrder)} · `:''}Actualizado ${escHtml(fmtDateTime(o.lastCheckedAt||o.updatedAt))}${o.coinsRefunded?`<br>Regresados: 🪙 ${fmtCoins(o.coinsRefunded)} coins`:''}${kravePublicOrderError(o.lastError)?`<br><span class="krave-order-error">⚠️ ${escHtml(kravePublicOrderError(o.lastError))}</span>`:''}</p>
   ${o.providerOrder?`<button type="button" class="krave-mini-btn" data-account-order-refresh="${escHtml(o.id)}">↻ Consultar</button>`:''}
  </article>`;
 }
@@ -1031,7 +1031,7 @@ refreshAdminUI();refreshAccessUI();
  const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
  const pushSupported=()=>('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
  const b64ToBytes=s=>{const pad='='.repeat((4-s.length%4)%4);const raw=atob((s+pad).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
- async function pushApi(action,extra={}){const a=auth();if(!a)throw new Error('Inicia sesión primero');const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action,...extra})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'No se pudo activar');return d;}
+ async function pushApi(action,extra={}){const a=auth();if(!a)throw new Error('Inicia sesión primero');const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action,...extra})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(kraveBrandText(d.error||'No se pudo activar'));return d;}
  async function syncPushSubscription(){
   const start=auth();
   if(!pushSupported()||Notification.permission!=='granted'||!start)return null;
