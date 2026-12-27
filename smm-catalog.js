@@ -1072,39 +1072,45 @@ let ordersTimer=null,ordersCacheData=null;
 const ordersCacheKey=()=>{const t=state.admin||state.user||'';let h=0;for(const c of t)h=(h*31+c.charCodeAt(0))>>>0;return 'krave_orders_cache_'+h;};
 function paintOrders(box,d,cached=false){
   const act=o=>Math.max(Date.parse(o.retriedAt||'')||0,Date.parse(o.orderedAt||'')||0,Date.parse(o.createdAt||'')||0);
-  const list=[...(d.orders||[])].sort((a,b)=>act(b)-act(a));ordersCacheData={...d,orders:list};
+  const isDone=o=>/completed|cancel|refund/i.test(o.providerStatus||o.status||'')&&!(o.incidents||[]).some(i=>i.status!=='resolved');
+  const all=[...(d.orders||[])].sort((a,b)=>(isDone(a)-isDone(b))||act(b)-act(a));ordersCacheData={...d,orders:all};
+  const tab=window.__ordersTab||'curso';window.__ordersTab=tab;
+  const active=all.filter(o=>!isDone(o)),done=all.filter(isDone);
+  const list=tab==='completados'?done:active;
   const scrollY=window.scrollY,hadOrders=!!box.querySelector('.smm-order-card');
+  const card=o=>{const[st,cls]=orderStatus(o);const qty=Number(o.quantity||0),delivered=o.remains!=null?Math.max(0,qty-Number(o.remains)):(o.delivered==null?null:Number(o.delivered)),pct=qty&&delivered!=null?Math.min(100,Math.round(delivered/qty*100)):o.percent;const canRetry=!!state.admin&&o.status==='send_failed'&&!o.providerOrder&&!o.ownService&&o.username&&o.username!=='Admin'&&Number(o.coinsCharged||0)>0&&Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0);const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};const openInc=(o.incidents||[]).find(i=>i.status!=='resolved');
+   return `<article class="smm-order-card smm-order-compact">
+    <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
+    <b>${esc(o.serviceName?categoryLabel(o.serviceName):shortName(svc))}${o.combo?' · ✨ Premium':''}</b>
+    <div class="smm-order-summary"><span>${pct!=null?pct+'%':'—'}</span><span>Entregado ${delivered==null?'—':delivered.toLocaleString('es-MX')} / ${qty.toLocaleString('es-MX')}</span><span>Faltan ${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</span><span>🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)}</span></div>
+    ${pct!=null?`<div class="smm-progress" aria-label="Progreso ${pct}%"><i style="width:${pct}%"></i></div>`:''}
+    ${openInc?`<span class="smm-order-error">⚠️ ${esc(openInc.label)} · ${esc(openInc.stateLabel||openInc.actionLabel||'')}</span>`:''}
+    <div class="smm-order-actions">${canRetry?`<button class="btn primary smm-order-retry" data-retry-failed="${esc(o.id)}" type="button">↻ Reenviar y cobrar coins</button>`:''}${o.providerOrder?`<button class="btn primary smm-order-live" data-live="${esc(o.id)}" type="button">🔴 Ver en vivo</button><button class="btn smm-order-incident" data-incident="${esc(o.id)}" type="button">⚠️ Incidencia</button>`:''}<button class="btn smm-order-repeat" data-repeat="${esc(o.id)}" type="button">↻ Repetir</button></div>
+    <details class="smm-order-details"><summary>Ver detalle</summary><p class="smm-order-info">
+     ${state.admin?`<b>Cuenta:</b> ${esc(o.accountName||o.username||'Admin')}${o.username?' (@'+esc(o.username)+')':''}<br>`:''}
+     <b>Enlace:</b> <a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link)}</a><br>
+     <b>Servicio:</b> ${o.ownService?'📸 Cuentas propias':'#'+esc(o.service)} · <b>Cantidad:</b> ${qty.toLocaleString('es-MX')} · <b>Inicio:</b> ${o.startCount==null?'consultando…':Number(o.startCount).toLocaleString('es-MX')}<br>
+     <b>Total:</b> 🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)} coins${o.coinsRefunded?' · <b>Regresados:</b> '+coinsFmt(o.coinsRefunded)+' coins':''}<br>
+     ${o.providerOrder?`<b>Pedido KraveAI:</b> #${esc(o.providerOrder)}<br>`:`<b>Pedido KraveAI:</b> aún no enviado<br>`}
+     <b>Enviado:</b> ${esc(fmtDate(o.orderedAt||o.createdAt))} · <b>Última consulta real:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
+     ${publicOrderError(o.lastError)?`<br><span class="smm-order-error">⚠️ ${esc(publicOrderError(o.lastError))}</span>`:''}
+    </p>${(o.providerOrder||o.ownService)?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}</details>
+   </article>`;};
   box.innerHTML=`<section class="smm-easy smm-one smm-orders">
-   <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>${'Seguimiento KraveAI'} · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div><div class="smm-incident-tabs"><button type="button" class="active">📦 Pedidos</button><button type="button" id="openIncidentsTab">⚠️ Incidencias${d.openIncidents?' · '+d.openIncidents:''}</button></div>
-   ${list.length?list.map(o=>{const[st,cls]=orderStatus(o);const qty=Number(o.quantity||0),delivered=o.remains!=null?Math.max(0,qty-Number(o.remains)):(o.delivered==null?null:Number(o.delivered)),pct=qty&&delivered!=null?Math.min(100,Math.round(delivered/qty*100)):o.percent;const canRetry=!!state.admin&&o.status==='send_failed'&&!o.providerOrder&&!o.ownService&&o.username&&o.username!=='Admin'&&Number(o.coinsCharged||0)>0&&Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0);const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};
-    return `<article class="smm-order-card">
-     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}${o.combo?' · ✨ Servicio Premium Artista '+(o.comboDiscount||'precio combo rentable'):''}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
-     <b>${esc(o.serviceName?categoryLabel(o.serviceName):shortName(svc))}</b>
-     <div class="smm-order-grid">
-      <span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span>
-      <span><small>Entregado</small><b>${delivered==null?'—':delivered.toLocaleString('es-MX')}</b></span>
-      <span><small>Faltan</small><b>${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</b></span>
-      <span><small>Inicio</small><b>${o.startCount==null?'consultando…':Number(o.startCount).toLocaleString('es-MX')}</b></span>
-     </div>
-     ${pct!=null?`<div class="smm-progress" aria-label="Progreso ${pct}%"><i style="width:${pct}%"></i></div><small class="smm-progress-label">${pct}% entregado</small>`:''}
-     <p class="smm-order-info">
-      ${state.admin?`<b>Cuenta:</b> ${esc(o.accountName||o.username||'Admin')}${o.username?' (@'+esc(o.username)+')':''}<br>`:''}
-      <b>Enlace:</b> <a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link)}</a><br>
-      <b>Servicio:</b> ${o.ownService?'📸 Cuentas propias':'#'+esc(o.service)} · <b>Total:</b> 🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)} coins${o.coinsRefunded?' · <b>Regresados:</b> '+coinsFmt(o.coinsRefunded)+' coins':''}<br>
-      ${o.ownService?`<b>Pedido KraveAI:</b> #${esc(o.id)} · <b>Cuentas:</b> ${esc((o.ownAccounts||[]).map(x=>'@'+x.username+': '+x.count).join(' · ')||(o.ownUsernames||[]).map(x=>'@'+x).join(' · '))}${o.ownTasks?.nextAttemptAt?`<br><b>Siguiente comentario aprox.:</b> ${esc(fmtDate(o.ownTasks.nextAttemptAt))}`:''}<br>`:o.providerOrder?`<b>${'Pedido KraveAI'}:</b> #${esc(o.providerOrder)} · <b>${'Estado'}:</b> ${esc(state.admin?(o.providerStatus||o.status||'—'):st.replace(/^[^A-Za-zÁÉÍÓÚáéíóú]+/,''))}<br>`:`<b>${'Pedido KraveAI'}:</b> aún no enviado<br>`}
-      ${o.paymentCode?`<b>Código pago:</b> ${esc(o.paymentCode)} · ${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[o.paymentStatus]||o.paymentStatus||'')}<br>`:o.paymentStatus?`<b>Pago:</b> ${esc({coins_paid:'coins descontados',refunded:'coins regresados',partial_refund:'reembolso parcial',admin_direct:'Admin directo'}[o.paymentStatus]||o.paymentStatus)}<br>`:''}
-      <b>Enviado:</b> ${esc(fmtDate(o.orderedAt||o.createdAt))} · <b>Desde envío:</b> ${esc(fmtElapsed(o.orderedAt||o.createdAt))}<br>
-      <b>Última consulta real:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
-      ${(o.incidents||[]).some(i=>i.status!=='resolved')?`<br><span class="smm-order-error">⚠️ Incidencia automática abierta: ${esc((o.incidents||[]).find(i=>i.status!=='resolved').label)} · ${esc((o.incidents||[]).find(i=>i.status!=='resolved').actionLabel)}</span>`:''}${publicOrderError(o.lastError)?`<br><span class="smm-order-error">⚠️ ${esc(publicOrderError(o.lastError))}</span>`:''}
-     </p>
-     ${canRetry?`<button class="btn primary smm-order-retry" data-retry-failed="${esc(o.id)}" type="button">↻ Reenviar y cobrar coins</button> `:''}${o.providerOrder?`<button class="btn primary smm-order-live" data-live="${esc(o.id)}" type="button">🔴 Ver en vivo</button> <button class="btn smm-order-incident" data-incident="${esc(o.id)}" type="button">⚠️ Incidencia</button> `:''}<button class="btn smm-order-repeat" data-repeat="${esc(o.id)}" type="button">↻ Repetir pedido</button> ${(o.providerOrder||o.ownService)?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}
-    </article>`;}).join(''):'<p class="muted">Aún no hay pedidos. Cuando envíes uno aparecerá aquí con su seguimiento.</p>'}
+   <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>Resumen claro · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div>
+   <div class="smm-incident-tabs smm-orders-tabs">
+    <button type="button" data-orders-tab="curso" class="${tab==='curso'?'active':''}">▶️ En curso · ${active.length}</button>
+    <button type="button" id="openIncidentsTab">⚠️ Incidencias${d.openIncidents?' · '+d.openIncidents:''}</button>
+    <button type="button" data-orders-tab="completados" class="${tab==='completados'?'active':''}">✅ Completados · ${done.length}</button>
+   </div>
+   ${list.length?list.map(card).join(''):`<p class="muted">${tab==='completados'?'Aún no hay pedidos completados.':'✅ Nada en curso. Tus pedidos listos están en Completados.'}</p>`}
   </section>`;
   if(cached){const h=box.querySelector('.smm-orders-head small');if(h)h.textContent+=' · mostrando último dato, actualizando…';}
   if(hadOrders)window.scrollTo(0,scrollY);
   document.getElementById('ordersRefresh').onclick=()=>openOrders(true);document.getElementById('openIncidentsTab').onclick=()=>openIncidents(true);
+  box.querySelectorAll('[data-orders-tab]').forEach(b=>b.onclick=()=>{window.__ordersTab=b.dataset.ordersTab;paintOrders(box,ordersCacheData,false);});
   box.querySelectorAll('.smm-order-refresh').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando KraveAI…';try{await api('order-status',{id:b.dataset.order},30000);openOrders(false);}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar este pedido';}});
-  box.querySelectorAll('.smm-order-retry').forEach(b=>b.onclick=async()=>{const o=(ordersCacheData?.orders||[]).find(x=>String(x.id)===b.dataset.retryFailed);if(!o||!state.admin)return;const body=`Cliente: <b>${esc(o.accountName||o.username)} (@${esc(o.username)})</b><br>Servicio: <b>${esc(brandText(o.serviceName||'Pedido KraveAI'))}</b> (#${esc(o.service)})<br>Cantidad: <b>${Number(o.quantity||0).toLocaleString('es-MX')}</b><br>Se cobrarán los coins originales: <b>🪙 ${coinsFmt(o.coinsCharged)} coins</b>.<br>Si no se acepta, se regresan automáticamente.`;const ok=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'¿Reenviar este pedido?',body,yes:'Sí, reenviar y cobrar coins',no:'No, volver'}):false;if(!ok)return;b.disabled=true;b.textContent='Reenviando…';try{const d=await api('admin-retry-failed-order',{id:o.id,confirm:true},45000);showToast('✅ Pedido #'+d.order+' reenviado · 🪙 '+coinsFmt(d.coinsCharged??o.coinsCharged)+' coins cobrados a @'+o.username);if(d.record){const cur=ordersCacheData?.orders||[];const merged=[d.record,...cur.filter(x=>String(x.id)!==String(d.record.id))];ordersCacheData={...(ordersCacheData||{}),orders:merged,checkedAt:new Date().toISOString()};try{localStorage.setItem(ordersCacheKey(),JSON.stringify({orders:merged.slice(0,30),openIncidents:ordersCacheData.openIncidents||0,checkedAt:ordersCacheData.checkedAt}));}catch(e){}const box=document.getElementById('ordersResults');if(box)paintOrders(box,ordersCacheData,false);}await openOrders(true);}catch(e){showToast('❌ '+brandText(e.message));await openOrders(true);}});
+  box.querySelectorAll('.smm-order-retry').forEach(b=>b.onclick=async()=>{const o=(ordersCacheData?.orders||[]).find(x=>String(x.id)===b.dataset.retryFailed);if(!o||!state.admin)return;const body=`Cliente: <b>${esc(o.accountName||o.username)} (@${esc(o.username)})</b><br>Servicio: <b>${esc(brandText(o.serviceName||'Pedido KraveAI'))}</b> (#${esc(o.service)})<br>Cantidad: <b>${Number(o.quantity||0).toLocaleString('es-MX')}</b><br>Se cobrarán los coins originales: <b>🪙 ${coinsFmt(o.coinsCharged)} coins</b>.<br>Si no se acepta, se regresan automáticamente.`;const ok=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'¿Reenviar este pedido?',body,yes:'Sí, reenviar y cobrar coins',no:'No, volver'}):false;if(!ok)return;b.disabled=true;b.textContent='Reenviando…';try{const d=await api('admin-retry-failed-order',{id:o.id,confirm:true},45000);showToast('✅ Pedido #'+d.order+' reenviado · 🪙 '+coinsFmt(d.coinsCharged??o.coinsCharged)+' coins cobrados a @'+o.username);await openOrders(true);}catch(e){showToast('❌ '+brandText(e.message));await openOrders(true);}});
   box.querySelectorAll('.smm-order-repeat').forEach(b=>b.onclick=async()=>{const o=(ordersCacheData?.orders||[]).find(x=>String(x.id)===b.dataset.repeat);if(!o)return;kraveSaveLink(o.link);if(!state.services.length)await load();const svc=state.services.find(x=>x.id===Number(o.service));state.network=o.network||svc?.network||'instagram';state.group=o.combo?((o.network||'instagram')+'|combo'):(svc?svc.network+'|'+svc.type:state.group);state.selected=svc?.id??null;state.link=o.link||'';state.comboLink=o.link||'';state.comboLinks={...(state.comboLinks||{}),[o.network||'instagram']:o.link||''};state.quantity=Number(o.quantity)||null;state.expanded=false;const nt=document.getElementById('networkTitle');if(nt)nt.textContent='Nuevo pedido · '+(NET_ES[state.network]||state.network);showView('network');render();showToast('Pedido listo para revisar y enviar ↻');});
   box.querySelectorAll('.smm-order-live').forEach(b=>b.onclick=()=>openLiveIncident(b.dataset.live));
   box.querySelectorAll('.smm-order-incident').forEach(b=>b.onclick=()=>openLiveIncident(b.dataset.incident,{form:true}));
@@ -1171,7 +1177,7 @@ async function openIncidents(refresh=true){
     <button class="btn primary" type="submit" ${orders.length?'':'disabled'}>🔴 Enviar viendo en vivo</button>
     <small class="muted">Al enviar, verás a Kravion escribir tu reclamo en la consola KraveAI y quedará en seguimiento al instante.</small>
    </form>
-   ${list.length?list.map(incidentCard).join(''):'<p class="muted">✅ Sin incidencias. KraveAI sigue vigilando tus pedidos automáticamente.</p>'}
+   ${list.filter(i=>i.status!=='resolved').length?list.filter(i=>i.status!=='resolved').map(incidentCard).join(''):'<p class="muted">✅ Sin incidencias abiertas. KraveAI sigue vigilando tus pedidos automáticamente.</p>'}${list.some(i=>i.status==='resolved')?`<details class="smm-resolved-incidents"><summary>✅ Resueltas · ${list.filter(i=>i.status==='resolved').length}</summary>${list.filter(i=>i.status==='resolved').map(incidentCard).join('')}</details>`:''}
   </section>`;
   document.getElementById('incidentsRefresh').onclick=()=>openIncidents(true);
   document.getElementById('backOrdersTab').onclick=()=>openOrders(true);

@@ -255,3 +255,11 @@ body.krave-live-open{overflow:hidden}
 .krave-live-loadbar i{display:block;height:100%;width:40%;background:linear-gradient(90deg,#7c3aed,#34d399);animation:kraveLiveLoad 1.8s ease-in-out infinite}
 @keyframes kraveLiveLoad{0%{transform:translateX(-100%)}100%{transform:translateX(280%)}}
 .smm-admin-live{border-color:rgba(255,59,92,.55)}
+.smm-orders-tabs{grid-template-columns:1fr 1fr 1fr}
+.smm-order-compact{gap:.45rem;padding:.7rem}
+.smm-order-summary{display:flex;flex-wrap:wrap;gap:.4rem .8rem;font-weight:850;font-size:.88rem}
+.smm-order-summary span:first-child{font-size:1.05rem}
+.smm-order-actions{display:flex;flex-wrap:wrap;gap:.45rem}
+.smm-order-details summary{cursor:pointer;font-weight:850;opacity:.85;padding:.25rem 0}
+.smm-resolved-incidents{display:grid;gap:.6rem}.smm-resolved-incidents summary{cursor:pointer;font-weight:900;padding:.6rem}
+@media(max-width:480px){.smm-orders-tabs button{font-size:.74rem;padding:.55rem .25rem}.smm-order-actions .btn{flex:1}}
