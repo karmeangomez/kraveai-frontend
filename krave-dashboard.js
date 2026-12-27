@@ -675,10 +675,10 @@ async function refreshAccountsPanel(opts={}){
       <div class="krave-reserve-grid">
        <span><small>Saldo operativo</small><b>${money(r.balanceUSD)}</b></span>
        <span><small>Coins en circulación</small><b>🪙 ${fmtCoins(r.coinsInCirculation)}</b></span>
-       <span><small>Cubre combos Pequeños</small><b>${r.combosCovered==null?'—':r.combosCovered}</b></span>
-       <span><small>Costo combo Pequeño</small><b>${money(r.comboSmallCostUSD)}</b></span>
+       <span><small>Cubre Pequeño video</small><b>${r.combosCoveredVideo==null?'—':r.combosCoveredVideo}</b></span>
+       <span><small>Cubre Pequeño foto</small><b>${r.combosCoveredPhoto==null?'—':r.combosCoveredPhoto}</b></span>
       </div>
-      <small class="krave-reserve-rule">Disponible con colchón: ${money(r.availableUSD)}${r.heldUSD>0?' · apartado en combos en curso: '+money(r.heldUSD):''}. Rojo: saldo &lt; $10 o &lt; 2 combos · Amarillo: &lt; $25 o &lt; 5 combos · Verde: lo demás.</small>
+      <small class="krave-reserve-rule">Costo real hoy: Pequeño video ${money(r.comboSmallVideoCostUSD)} · Pequeño foto ${money(r.comboSmallPhotoCostUSD)} (usan servicios distintos). Disponible con colchón: video ${money(r.availableVideoUSD)} · foto ${money(r.availablePhotoUSD)}${r.heldUSD>0?' · apartado en combos en curso: '+money(r.heldUSD):''}. Rojo: saldo &lt; $10 o &lt; 2 Pequeños de la variante cara · Amarillo: &lt; $25 o &lt; 5 · Verde: lo demás.</small>
      </div>`;})():''}
    ${ordersError?`<div class="krave-admin-alert">⚠️ Pedidos: mostrando el último dato real (${orders.length}). ${escHtml(ordersError)}</div>`:''}
    ${pending.length?`<div class="krave-admin-alert">🔔 Tienes ${pending.length} pago(s) esperando tu Sí o No.</div>`:'<div class="krave-admin-ok">✅ Todo tranquilo. Nada esperando tu decisión.</div>'}

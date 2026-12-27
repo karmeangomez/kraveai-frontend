@@ -1071,7 +1071,7 @@ async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
  }catch{return null;}
 }
 const notifyOrder=(env,o,type,title,body,dedupe)=>notifyKrave(env,['admin',o?.username&&o.username!=='Admin'?o.username:null],type,title,body,dedupe);
-/* ===== v250 Guardia de reserva =====
+/* ===== v251 Guardia de reserva =====
    Nunca vender capacidad que no existe: antes de debitar coins se calcula
    el costo operativo REAL (rate USD/1,000 del catálogo × cantidad/1,000,
    × runs si dripfeed), nunca el valor facial de los coins. Se exige
@@ -1136,30 +1136,53 @@ async function reserveConsumeHold(env,holdId,service,quantity){
  if(part){part.sent=true;part.sentAt=new Date().toISOString();}
  await saveReserveHolds(env,holds.filter(h=>reserveHoldRemaining(h)>0));
 }
-async function reserveComboSmallCostUSD(env){
- const prep=await preparedCatalog(env);let best=null;
+/* Costo REAL del Pequeño IG por variante: foto y video usan servicios
+   distintos (hoy likes foto #2044 rate $2.20/1,000 vs likes video #10548
+   rate $0.2231/1,000), así que NO se mezclan en un solo número: el
+   semáforo muestra costo y cobertura de cada uno con su propio colchón. */
+async function reserveComboSmallCostsUSD(env){
+ const prep=await preparedCatalog(env);const out={video:null,foto:null,breakdown:{video:[],foto:[]}};
  for(const kind of['video','foto']){
   const plan=await abComboPlan(env,5000,kind).catch(()=>null);if(!plan?.rows?.length)continue;
-  let cost=0,ok=true;
-  for(const r of plan.rows){const svc=prep.byId.get(Number(r.service));const c=reserveCostUSD(svc,r.qty);if(!(c>0)){ok=false;break;}cost+=c;}
-  if(ok)best=best==null?cost:Math.max(best,cost);
+  let cost=0,ok=true;const parts=[];
+  for(const r of plan.rows){const svc=prep.byId.get(Number(r.service));const c=reserveCostUSD(svc,r.qty);if(!(c>0)){ok=false;break;}cost+=c;parts.push({type:r.type,service:r.service,quantity:r.qty,rateUSD:Number(svc._rate),costUSD:c});}
+  if(ok){out[kind]=Math.round(cost*1000000)/1000000;out.breakdown[kind]=parts;}
  }
- return best==null?null:Math.round(best*1000000)/1000000;
+ return out;
+}
+async function reserveComboSmallCostUSD(env){
+ const costs=await reserveComboSmallCostsUSD(env);
+ const vals=[costs.video,costs.foto].filter(v=>v!=null);
+ return vals.length?Math.max(...vals):null;
 }
 async function adminReserveStatus(env){
- const [balanceUSD,comboCostUSD,holds]=await Promise.all([
-  reserveBalanceUSD(env).catch(()=>null),reserveComboSmallCostUSD(env).catch(()=>null),reserveHolds(env)]);
+ const [balanceUSD,comboCosts,holds]=await Promise.all([
+  reserveBalanceUSD(env).catch(()=>null),reserveComboSmallCostsUSD(env).catch(()=>({video:null,foto:null,breakdown:{video:[],foto:[]}})),reserveHolds(env)]);
  const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];
  let coinsInCirculation=0,clients=0;
  for(const name of idx.slice(0,500)){const w=await getWallet(env,name).catch(()=>null);if(w){clients++;coinsInCirculation+=centsCoins(w.balanceCents);}}
  coinsInCirculation=Math.round(coinsInCirculation*100)/100;
  const heldUSD=Math.round(holds.reduce((a,h)=>a+reserveHoldRemaining(h),0)*1000000)/1000000;
- const cushionUSD=comboCostUSD!=null?reserveCushionUSD(comboCostUSD):RESERVE_CUSHION_MIN_USD;
- const availableUSD=balanceUSD==null?null:Math.round((balanceUSD-heldUSD-cushionUSD)*1000000)/1000000;
- const combosCovered=(availableUSD!=null&&comboCostUSD>0)?Math.max(0,Math.floor(availableUSD/comboCostUSD)):null;
- const level=balanceUSD==null?'rojo':(balanceUSD<10||(combosCovered!=null&&combosCovered<2))?'rojo':(balanceUSD<25||(combosCovered!=null&&combosCovered<5))?'amarillo':'verde';
- return{ok:true,balanceUSD,heldUSD,cushionUSD,availableUSD,coinsInCirculation,clients,comboSmallCostUSD:comboCostUSD,combosCovered,level,
-  rule:'Rojo: saldo < $10 o cubre < 2 combos Pequeños · Amarillo: saldo < $25 o cubre < 5 combos · Verde: lo demás. Colchón por pedido: máx($0.25, 10% del costo).',
+ const cover=costUSD=>{
+  if(balanceUSD==null||!(costUSD>0))return{cushionUSD:null,availableUSD:null,covered:null};
+  const cushionUSD=reserveCushionUSD(costUSD);
+  const availableUSD=Math.round((balanceUSD-heldUSD-cushionUSD)*1000000)/1000000;
+  return{cushionUSD,availableUSD,covered:Math.max(0,Math.floor(availableUSD/costUSD))};
+ };
+ const video=cover(comboCosts.video),foto=cover(comboCosts.foto);
+ const worstCostUSD=[comboCosts.video,comboCosts.foto].filter(v=>v!=null).length?Math.max(...[comboCosts.video,comboCosts.foto].filter(v=>v!=null)):null;
+ const worstCovered=[video.covered,foto.covered].filter(v=>v!=null).length?Math.min(...[video.covered,foto.covered].filter(v=>v!=null)):null;
+ const level=balanceUSD==null?'rojo':(balanceUSD<10||(worstCovered!=null&&worstCovered<2))?'rojo':(balanceUSD<25||(worstCovered!=null&&worstCovered<5))?'amarillo':'verde';
+ return{ok:true,balanceUSD,heldUSD,coinsInCirculation,clients,level,
+  comboSmallVideoCostUSD:comboCosts.video,comboSmallPhotoCostUSD:comboCosts.foto,
+  combosCoveredVideo:video.covered,combosCoveredPhoto:foto.covered,
+  availableVideoUSD:video.availableUSD,availablePhotoUSD:foto.availableUSD,
+  comboSmallBreakdown:comboCosts.breakdown,
+  /* Compatibilidad: campos viejos = variante más cara (foto hoy). */
+  comboSmallCostUSD:worstCostUSD,combosCovered:worstCovered,
+  cushionUSD:worstCostUSD!=null?reserveCushionUSD(worstCostUSD):RESERVE_CUSHION_MIN_USD,
+  availableUSD:balanceUSD==null?null:Math.round((balanceUSD-heldUSD-(worstCostUSD!=null?reserveCushionUSD(worstCostUSD):RESERVE_CUSHION_MIN_USD))*1000000)/1000000,
+  rule:'Costo real hoy por variante (foto y video usan servicios distintos). Rojo: saldo < $10 o cubre < 2 Pequeños de la variante cara · Amarillo: saldo < $25 o cubre < 5 · Verde: lo demás. Colchón por pedido: máx($0.25, 10% del costo).',
   checkedAt:new Date().toISOString()};
 }
 
@@ -1772,7 +1795,7 @@ async function monitorIncidents(env,scopeUsername=null,limit=30){
   if(/cancel|refund/.test(st))return ['cancel_requested','cancel_unconfirmed','ready'].includes(o.rescueState||'')&&now-last>5*60000;
   return now-last>2*60000;
  }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||Number(b.levelRank||0)-Number(a.levelRank||0)||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
- if(!scopeUsername){try{const amount=await reserveBalanceUSD(env);const comboCost=await reserveComboSmallCostUSD(env).catch(()=>null);const criticalBelow=Math.max(10,comboCost?comboCost*2:0);if(amount<25||amount<criticalBelow)await notifyKrave(env,['admin'],'balance_low',amount<criticalBelow?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos${comboCost?' · un combo Pequeño cuesta aprox. $'+comboCost.toFixed(2)+' USD, cubre '+Math.max(0,Math.floor((amount-reserveCushionUSD(comboCost))/comboCost))+' combo(s)':''}. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<criticalBelow?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
+ if(!scopeUsername){try{const amount=await reserveBalanceUSD(env);const comboCosts=await reserveComboSmallCostsUSD(env).catch(()=>({video:null,foto:null}));const worstCost=[comboCosts.video,comboCosts.foto].filter(v=>v!=null).length?Math.max(...[comboCosts.video,comboCosts.foto].filter(v=>v!=null)):null;const criticalBelow=Math.max(10,worstCost?worstCost*2:0);const coverTxt=(label,cost)=>cost?' · Pequeño '+label+' $'+cost.toFixed(2)+' USD, cubre '+Math.max(0,Math.floor((amount-reserveCushionUSD(cost))/cost))+'':'';if(amount<25||amount<criticalBelow)await notifyKrave(env,['admin'],'balance_low',amount<criticalBelow?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos${coverTxt('video',comboCosts.video)}${coverTxt('foto',comboCosts.foto)}. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<criticalBelow?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
  await backfillServiceMeta(env,due);
  for(let i=0;i<due.length;i+=3)await Promise.all(due.slice(i,i+3).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
  return due;
@@ -4039,7 +4062,7 @@ export default {
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v250', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v251', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
