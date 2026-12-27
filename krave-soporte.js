@@ -110,7 +110,7 @@ $('#kravionForm').addEventListener('submit',async e=>{
  paint([...cur,{from:'client',text},{from:'kravion',text:'Estoy revisando tu caso en vivo… 🛡️'}]);
  input.value='';
  try{const d=await api('support-send',{text});loaded=true;paint(d.messages);
-  /* v254: si pregunta por pedido/incidencia o no entiende, Kravion lo manda
+  /* v255: si pregunta por pedido/incidencia o no entiende, Kravion lo manda
      al monitoreo real de SU perfil; no se reproduce ningún guion. */
   if(/pedido|incidencia|no llega|lento|detenido|bajaron|ca[ií]da|reposici|parcial|cancel|reembolso|estado|no entiendo|qu[eé] significa/i.test(text)){
    try{

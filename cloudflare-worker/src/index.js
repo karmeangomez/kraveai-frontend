@@ -1516,8 +1516,10 @@ async function supportResolve(env,account,text,admin=false){
 const INCIDENT_LABELS={delay:'⏳ No inició',stall:'🐌 Pedido detenido',slow:'⚡ Va lento',drop:'📉 Caída detectada',refill:'🔁 Reposición',partial:'◐ Entrega parcial',cancelled:'🚫 Pedido cancelado',cancel:'🚫 Cancelación',refund:'↩️ Reembolso',rescue:'🚀 Reenvío rápido automático'};
 const MANUAL_INCIDENT_TYPES={delay:'No inició',slow:'Va lento',partial:'Entrega parcial',drop:'Caída',refill:'Reposición',cancel:'Cancelación',refund:'Reembolso'};
 function ticketNeeded(o,i){if(i.status==='resolved'||i.ticketId||i.refillId)return false;if(i.source==='manual')return true;return ['delay','stall','slow'].includes(i.type)||(['drop','partial','refill'].includes(i.type)&&(o.serviceRefill===false||i.refillRejected));}
-function incidentStateLabel(o,i){if(i.status==='resolved')return (i.type==='refund'||Number(o?.coinsRefunded||0)>0&&['partial','cancel','cancelled'].includes(i.type))?'↩️ Coins regresados':'✅ Resuelta';if(i.refillId)return '🔁 Reposición en curso';if(i.ticketId)return '🔎 En revisión';if(ticketNeeded(o,i))return '📤 Enviando';return '📥 Recibida';}
-function incidentNextStep(o,i){const st=incidentStateLabel(o,i);if(st.includes('Resuelta')||st.includes('Coins regresados'))return 'No necesitas hacer nada más.';if(st.includes('Reposición'))return 'Kravion sigue la reposición y te avisa al completarse.';if(st.includes('En revisión'))return 'Kravion espera respuesta y te la muestra aquí sanitizada.';if(st.includes('Enviando'))return 'Tu reclamo ya está en la cola interna de KraveAI; Kravion lo envía y lo sigue.';return 'Kravion lo está revisando.';}
+function orderTerminal(o){return /completed|cancel|refund/i.test(o?.providerStatus||o?.status||'');}
+function incidentClosed(o,i){if(i.status==='resolved')return true;if(!orderTerminal(o))return false;const replies=(Array.isArray(i.ticketReplies)&&i.ticketReplies.length)||i.ticketReply;return Number(o?.coinsRefunded||0)>0||!!replies||['cancelled','cancel','refund'].includes(i.type)&&!!i.ticketId;}
+function incidentStateLabel(o,i){if(incidentClosed(o,i))return (i.type==='refund'||Number(o?.coinsRefunded||0)>0&&['partial','cancel','cancelled'].includes(i.type))?'↩️ Coins regresados':'✅ Resuelta';if(i.refillId)return '🔁 Reposición en curso';if(i.ticketId)return '🔎 En revisión';if(ticketNeeded(o,i))return '📤 Enviando';return '📥 Recibida';}
+function incidentNextStep(o,i){if(incidentClosed(o,i))return 'Caso cerrado: queda archivado en Completados/Resueltas.';const st=incidentStateLabel(o,i);if(st.includes('Resuelta')||st.includes('Coins regresados'))return 'No necesitas hacer nada más.';if(st.includes('Reposición'))return 'Kravion sigue la reposición y te avisa al completarse.';if(st.includes('En revisión'))return 'Kravion espera respuesta y te la muestra aquí sanitizada.';if(st.includes('Enviando'))return 'Tu reclamo ya está en la cola interna de KraveAI; Kravion lo envía y lo sigue.';return 'Kravion lo está revisando.';}
 function incidentHistory(o,i){
  const events=[];
  if(i.createdAt)events.push({at:i.createdAt,kind:'created',label:i.source==='manual'?'📥 Reclamo recibido en KraveAI':'📥 Incidencia detectada por Kravion'});
@@ -1531,7 +1533,7 @@ function incidentHistory(o,i){
 }
 function publicIncidents(o,admin=false){
  /* v254: historial real con fechas; nunca salen IDs internos ni a Admin en UI/API pública. */
- return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,ticketPending:ticketNeeded(o,i),ticketSent:!!i.ticketId,sentAt:i.ticketSentAt||null,lastActionAt:i.lastActionAt||null,ticketStatus:i.ticketStatus?brandText(i.ticketStatus):null,ticketReply:i.ticketReply?ticketReplyText(i.ticketReply):null,ticketReplyAt:i.ticketReplyAt||null,ticketReplies:(i.ticketReplies||[]).slice(-5).map(r=>({text:ticketReplyText(r.text),at:r.at||null,status:r.status?brandText(r.status):null})),history:incidentHistory(o,i),type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia KraveAI',status:i.status||'open',stateLabel:incidentStateLabel(o,i),nextStep:incidentNextStep(o,i),source:i.source||'auto',description:i.description?brandText(i.description):null,detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,orderCode:o.providerOrder?('#'+o.providerOrder):('#'+o.id),serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,delivered:orderProgress(o).delivered,percent:orderProgress(o).percent,remains:o.remains??null,orderStatus:o.providerStatus||o.status||'',lastCheckedAt:o.lastCheckedAt||o.updatedAt||null,coinsRefunded:o.coinsRefunded||0,username:admin?(o.username||''):undefined,accountName:admin?(o.accountName||o.username||''):undefined})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
+ return (Array.isArray(o?.incidents)?o.incidents:[]).map(i=>({id:i.id,ticketPending:ticketNeeded(o,i),ticketSent:!!i.ticketId,sentAt:i.ticketSentAt||null,lastActionAt:i.lastActionAt||null,ticketStatus:i.ticketStatus?brandText(i.ticketStatus):null,ticketReply:i.ticketReply?ticketReplyText(i.ticketReply):null,ticketReplyAt:i.ticketReplyAt||null,ticketReplies:(i.ticketReplies||[]).slice(-5).map(r=>({text:ticketReplyText(r.text),at:r.at||null,status:r.status?brandText(r.status):null})),history:incidentHistory(o,i),type:i.type,label:INCIDENT_LABELS[i.type]||'⚠️ Incidencia KraveAI',status:incidentClosed(o,i)?'resolved':(i.status||'open'),closed:incidentClosed(o,i),archived:incidentClosed(o,i),stateLabel:incidentStateLabel(o,i),nextStep:incidentNextStep(o,i),source:i.source||'auto',description:i.description?brandText(i.description):null,detail:brandText(i.detail||''),actionLabel:brandText(i.actionLabel||'KraveAI lo está revisando automáticamente'),createdAt:i.createdAt||null,updatedAt:i.updatedAt||null,resolvedAt:i.resolvedAt||null,orderId:o.id,orderCode:o.providerOrder?('#'+o.providerOrder):('#'+o.id),serviceName:brandText(o.serviceName||''),network:o.network||'',typeService:o.type||'',link:o.link||'',quantity:o.quantity||0,delivered:orderProgress(o).delivered,percent:orderProgress(o).percent,remains:o.remains??null,orderStatus:o.providerStatus||o.status||'',lastCheckedAt:o.lastCheckedAt||o.updatedAt||null,coinsRefunded:o.coinsRefunded||0,username:admin?(o.username||''):undefined,accountName:admin?(o.accountName||o.username||''):undefined})).sort((a,b)=>String(b.updatedAt||b.createdAt||'').localeCompare(String(a.updatedAt||a.createdAt||'')));
 }
 
 /* ===== Chromium real en vivo (relay propio, sin costo) =====
@@ -4119,7 +4121,7 @@ export default {
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v254', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v255', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
@@ -4808,14 +4810,16 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           nextStep:incident?.nextStep||'Kravion sigue vigilando el pedido.',
           responseText:lastReply?ticketReplyText(lastReply.text):'',
           responseAt:lastReply?.at||'',
-          historyText:(incident?.history||[]).map(e=>e.at+' · '+e.label+(e.text?': '+ticketReplyText(e.text):'')).join('\n').slice(0,1800)
+          historyText:(incident?.history||[]).map(e=>e.at+' · '+e.label+(e.text?': '+ticketReplyText(e.text):'')).join(' | ').slice(0,1800)
         };
         try{
-          const relay=await liveRelayFetch(env,'POST','/api/sessions',payload);
+          let relay=await liveRelayFetch(env,'POST','/api/sessions',payload);
+          if(relay.status===429||relay.status===503){await new Promise(r=>setTimeout(r,2600));relay=await liveRelayFetch(env,'POST','/api/sessions',payload);}
+          console.log('live-browser relay status',relay.status);
           if(relay.status===201&&relay.data?.viewerUrl){
             return json(env,req,200,{ok:true,mode,created,duplicate,incident,viewerUrl:admin?(relay.data.adminViewerUrl||relay.data.viewerUrl):relay.data.viewerUrl,sessionId:relay.data.id,expiresAt:relay.data.expiresAt,checkedAt:new Date().toISOString()});
           }
-          return json(env,req,200,{ok:true,fallback:'internal-live',relayStatus:relay.status,mode,created,duplicate,incident,message:relay.status===429?'El Chromium en vivo está ocupado; sigues con el monitoreo interno real.':'El Chromium en vivo no está disponible; sigues con el monitoreo interno real.',checkedAt:new Date().toISOString()});
+          return json(env,req,200,{ok:true,fallback:'internal-live',relayStatus:relay.status,mode,created,duplicate,incident,message:relay.status===429?'El Chromium en vivo está ocupado con otra sesión; sigues con el monitoreo interno real.':'El Chromium en vivo no está disponible (relay '+relay.status+'); sigues con el monitoreo interno real.',checkedAt:new Date().toISOString()});
         }catch(e){
           return json(env,req,200,{ok:true,fallback:'internal-live',mode,created,duplicate,incident,message:'El Chromium en vivo no está disponible; sigues con el monitoreo interno real.',checkedAt:new Date().toISOString()});
         }
@@ -4848,7 +4852,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         await monitorIncidents(env,admin?null:account.username,30).catch(()=>null);
         let list=await listOrders(env);if(!admin)list=list.filter(o=>o.username===account.username);
         const incidents=allPublicIncidents(list,admin);
-        const watched=list.filter(o=>o.providerOrder&&!o.ownService);const liveSessions=admin?((await env.KRAVE_SMM.get('live-incident-sessions','json').catch(()=>[]))||[]).filter(x=>Date.now()-Date.parse(x.at||0)<90000):undefined;return json(env,req,200,{ok:true,incidents,liveSessions,open:incidents.filter(i=>i.status!=='resolved').length,orders:watched.slice(0,100).map(o=>({id:o.id,orderCode:'#'+o.providerOrder,serviceName:brandText(o.serviceName||''),network:o.network||'',quantity:o.quantity||0,delivered:orderProgress(o).delivered,percent:orderProgress(o).percent,remains:o.remains??null,status:o.providerStatus||o.status||'',username:admin?(o.username||''):undefined})),monitoring:{orders:watched.length,refillProtected:watched.filter(o=>o.serviceRefill).length,active:watched.filter(o=>/pending|processing|progress/i.test(o.providerStatus||o.status||'')).length},checkedAt:new Date().toISOString(),admin,automatic:true});
+        const watched=list.filter(o=>o.providerOrder&&!o.ownService&&!orderTerminal(o));const liveSessions=admin?((await env.KRAVE_SMM.get('live-incident-sessions','json').catch(()=>[]))||[]).filter(x=>Date.now()-Date.parse(x.at||0)<90000):undefined;return json(env,req,200,{ok:true,incidents,liveSessions,open:incidents.filter(i=>!i.closed).length,orders:watched.slice(0,100).map(o=>({id:o.id,orderCode:'#'+o.providerOrder,serviceName:brandText(o.serviceName||''),network:o.network||'',quantity:o.quantity||0,delivered:orderProgress(o).delivered,percent:orderProgress(o).percent,remains:o.remains??null,status:o.providerStatus||o.status||'',username:admin?(o.username||''):undefined})),monitoring:{orders:watched.length,refillProtected:watched.filter(o=>o.serviceRefill).length,active:watched.filter(o=>/pending|processing|progress/i.test(o.providerStatus||o.status||'')).length},checkedAt:new Date().toISOString(),admin,automatic:true});
       }
       if(action==='live-session'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
@@ -4925,7 +4929,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           await Promise.all(active.map(o=>refreshOrder(env,o).catch(()=>o)));
           list.sort((a,b)=>orderActivityAt(b)-orderActivityAt(a));
         }
-        const incidents=allPublicIncidents(list,admin);return json(env,req,200,{ok:true,orders:list.slice(0,100).map(o=>publicOrder(o,admin)),incidents,openIncidents:incidents.filter(i=>i.status!=='resolved').length,checkedAt:new Date().toISOString(),admin});
+        const incidents=allPublicIncidents(list,admin);return json(env,req,200,{ok:true,orders:list.slice(0,100).map(o=>publicOrder(o,admin)),incidents,openIncidents:incidents.filter(i=>!i.closed).length,checkedAt:new Date().toISOString(),admin});
       }
       if (action === 'set-price') {
         if (!admin) return json(env, req, 401, { error:'Admin requerido' });
