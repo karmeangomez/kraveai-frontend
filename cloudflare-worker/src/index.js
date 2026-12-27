@@ -117,9 +117,12 @@ function fmtSpeed(v){if(!v)return'';if(v>=1e6)return (v/1e6).toLocaleString('es-
    venta $300 MXN/1,000 contra costo aprox. $80.256 MXN/1,000
    (US$4.224 x $19 seguro) = 73.248% de ganancia bruta. Cada servicio
    se adapta proporcional a su costo: costo mayor = más coins. Es un
-   MÍNIMO de 73.248% en todo; Todas las redes usan los precios fijos de
-   Karmean (seguidores 3,000, likes 2,000 y vistas 100 coins/1,000),
-   que ganan más, y solo suben si un servicio caro rompería el mínimo. */
+   MÍNIMO de 73.248% en todo; el ancla de margen sigue en $300 MXN y
+   NO se sube. Todas las redes usan los precios fijos de Karmean
+   (seguidores/suscriptores/miembros 10,000, likes 2,000 y vistas 100
+   coins/1,000), que ganan más, y solo suben si un servicio caro
+   rompería el mínimo. El combo conserva su precio anterior: la parte
+   de seguidores de Spotify no se encarece por este piso normal. */
 const COINS_PER_MXN=10;
 const COIN_SCALE_VERSION=2; /* v1: 1 coin=$1 MXN · v2: $1 MXN=10 coins */
 const mxnToCoins=v=>Math.round(Number(v||0)*COINS_PER_MXN*100)/100;
@@ -206,11 +209,15 @@ function comboLinkOk(network,type,link){
 function comboChargeMXNPer1000(s){
  if(!s||!(s._effPrice>0))return 0;
  if(s.network==='instagram')return s._effPrice/2;
- return Math.ceil(Math.max(s._effPrice/2,s._minSafePrice||0)*100-1e-9)/100;
+ /* v246: seguidores normales subieron a 10,000 coins/1,000, pero el
+    combo NO cambia. Su base sigue siendo el piso anterior de $300 MXN
+    (o el mínimo seguro si el servicio es caro), igual que antes. */
+ const comboBase=s.type==='followers'?Math.min(s._effPrice,Math.max(300,s._minSafePrice||0)):s._effPrice;
+ return Math.ceil(Math.max(comboBase/2,s._minSafePrice||0)*100-1e-9)/100;
 }
 const IG_ANCHOR_RATE_USD=4.224;
 const IG_TARGET_MULTIPLIER=300/(IG_ANCHOR_RATE_USD*19); /* 3.738038... = 73.248% ganancia */
-const NETWORK_FIXED_PRICE_MXN={followers:300,likes:200,views:10}; /* 3,000 / 2,000 / 100 coins por 1,000 */
+const NETWORK_FIXED_PRICE_MXN={followers:1000,likes:200,views:10}; /* 10,000 / 2,000 / 100 coins por 1,000; ancla de margen intacta en 300 */
 const IG_LIKES_MIN_CHARGE_COINS=10000;
 function enrichStats(services){
  const groups=new Map();
@@ -251,7 +258,7 @@ function enrichStats(services){
    Precio seguro de cada servicio = costo USD x dólar seguro x
    multiplicador IG (3.738038...), redondeado HACIA ARRIBA al coin
    entero. Seguidores/suscriptores, likes y vistas/reproducciones de cada red usan además el precio
-   fijo de Karmean ($300/$200/$10 MXN por 1,000 = 3,000/2,000/100
+   fijo de Karmean ($1,000/$200/$10 MXN por 1,000 = 10,000/2,000/100
    coins); el precio final es el MAYOR entre fijo y seguro, así un
    servicio caro nunca baja del 73.248% ni se vende a pérdida.
    Likes: mínimo 5,000 por publicación, cargo proporcional. Admin puede editar,
@@ -472,8 +479,9 @@ async function snapshotCatalog(env, req, input, admin, ctx){
   services = services.slice(startInPage, startInPage + limit);
   if (hasManual) for (const svc of services) {
     const sale = p[String(svc.id)];
-    if (sale && Number(sale.price) > 0) { const fixedFloor=NETWORK_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0; svc.salePricePer1000 = Math.max(mxnToCoins(sale.price),fixedFloor); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; if(svc.network!=='instagram'&&svc.comboPricePer1000!=null)svc.comboPricePer1000=svc.salePricePer1000; }
+    if (sale && Number(sale.price) > 0) { const fixedFloor=Math.max((NETWORK_FIXED_PRICE_MXN[svc.type]||0)*COINS_PER_MXN,svc.salePricePer1000||0); svc.salePricePer1000 = Math.max(mxnToCoins(sale.price),fixedFloor); svc.currency = 'COINS'; svc.enabled = !!sale.enabled; svc.priceSource = 'manual'; if(svc.network!=='instagram'&&svc.type!=='followers'&&svc.comboPricePer1000!=null)svc.comboPricePer1000=svc.salePricePer1000; }
   }
+  for (const svc of services) { const fixedCoins=(NETWORK_FIXED_PRICE_MXN[svc.type]||0)*COINS_PER_MXN; if(fixedCoins&&svc.salePricePer1000!=null)svc.salePricePer1000=Math.max(Number(svc.salePricePer1000)||0,fixedCoins); }
   if (admin) {
     let chunk = env.KRAVE_SMM ? await env.KRAVE_SMM.get('catalog-private:' + pageIndex, 'json').catch(()=>null) : null;
     if (!chunk || chunk.version !== meta.version) {
@@ -491,7 +499,7 @@ async function snapshotCatalog(env, req, input, admin, ctx){
     }
   }
   for (const svc of services) { svc.name = brandText(svc.name); svc.category = brandText(svc.category); {if(svc.network!=='whatsapp'){const nm=NETWORK_MINIMUMS[svc.type]||500;if(svc.network==='instagram'||Number(svc.max||0)>=nm)svc.min=Math.max(Number(svc.min||1),nm);}} svc.minChargeCoins=null; svc.defaultQuantity=defaultQuantityFor(svc); svc.enabled=svc.enabled&&svc.min<=svc.max; const fixedCoins=(NETWORK_FIXED_PRICE_MXN[svc.type]||0)*COINS_PER_MXN; if(fixedCoins&&svc.salePricePer1000!=null)svc.salePricePer1000=Math.max(Number(svc.salePricePer1000)||0,fixedCoins); }
-  return json(env, req, 200, { total: body.total, totalCatalog: body.totalCatalog, ...(offset===0?{pricing:body.pricing,categories:[...new Set((body.categories||meta.categories||[]).map(brandText))].sort()}:{}), syncedAt: body.syncedAt, services:services.map(sv=>slimService(sv,admin)) });
+  return json(env, req, 200, { total: body.total, totalCatalog: body.totalCatalog, ...(offset===0?{pricing:{...(body.pricing||{}),anchor:'Instagram Seguidores 100,000 = 1,000,000 coins'},categories:[...new Set((body.categories||meta.categories||[]).map(brandText))].sort()}:{}), syncedAt: body.syncedAt, services:services.map(sv=>slimService(sv,admin)) });
 }
 
 function slimStats(x){if(!x)return null;const o={};for(const k of ['speedMax','speedLabel','startHours','startLabel','score','groupTotal','rank','convenience','badges','avgMins'])if(x[k]!=null&&!(Array.isArray(x[k])&&!x[k].length))o[k]=x[k];for(const k of ['lifetime','nonDrop','real'])if(x[k])o[k]=true;return o;}
@@ -525,7 +533,7 @@ async function updatesSeedFromSnapshot(env){
    if(!r||!r.ok)return null;
    const body=await r.json().catch(()=>null);
    if(!body||!Array.isArray(body.services))return null;
-   for(const svc of body.services){let coins=svc.enabled?svc.salePricePer1000:null;const sale=manual&&manual[String(svc.id)];if(sale&&Number(sale.price)>0){const floor=NETWORK_FIXED_PRICE_MXN[svc.type]?(svc.salePricePer1000||0):0;coins=sale.enabled?Math.max(mxnToCoins(sale.price),floor):null;}services[String(svc.id)]=updateRow(svc,coins);}
+   for(const svc of body.services){let coins=svc.enabled?Math.max(svc.salePricePer1000||0,(NETWORK_FIXED_PRICE_MXN[svc.type]||0)*COINS_PER_MXN):null;const sale=manual&&manual[String(svc.id)];if(sale&&Number(sale.price)>0){const floor=Math.max((NETWORK_FIXED_PRICE_MXN[svc.type]||0)*COINS_PER_MXN,svc.salePricePer1000||0);coins=sale.enabled?Math.max(mxnToCoins(sale.price),floor):null;}services[String(svc.id)]=updateRow(svc,coins);}
   }
   if(Object.keys(services).length<100)return null;
   return{checkedAt:null,baselineAt:meta.generatedAt||meta.version||null,total:Object.keys(services).length,services,events:[]};
@@ -539,7 +547,7 @@ async function catalogUpdates(env,force=false){
  const [raw,p,cfg]=await Promise.all([provider(env,'services'),prices(env),pricingConfig(env)]);
  if(!Array.isArray(raw)||raw.length<100)throw Object.assign(new Error('Catálogo en vivo no disponible'),{status:502});
  if(!state||!state.services)state=await updatesSeedFromSnapshot(env)||{checkedAt:null,baselineAt:new Date(now).toISOString(),total:0,services:{},events:[]};
- const prev=state.services||{},next={},fresh=[],hasPrev=Object.keys(prev).length>100;
+ const prev=state.services||{},next={},fresh=[],hasPrev=Object.keys(prev).length>100;let followersFloorChanges=0;
  const at=new Date(now).toISOString();
  for(const s of raw){
   const id=Number(s.service);if(!(id>0))continue;
@@ -550,10 +558,11 @@ async function catalogUpdates(env,force=false){
   const row=updateRow(svc,coins);next[String(id)]=row;
   const old=prev[String(id)];
   if(!old){if(hasPrev)fresh.push({at,kind:'new',id,name:row[1],network:row[2],type:row[3],oldCoins:null,newCoins:row[0]});}
-  else if(old[0]!==row[0]&&old[0]!=null&&row[0]!=null)fresh.push({at,kind:row[0]<old[0]?'price_down':'price_up',id,name:row[1],network:row[2],type:row[3],oldCoins:old[0],newCoins:row[0]});
+  else if(old[0]!==row[0]&&old[0]!=null&&row[0]!=null){/* v246: un solo aviso por el nuevo piso de seguidores, no cientos de filas. */if(row[3]==='followers'&&old[0]<10000&&row[0]>=10000)followersFloorChanges++;else fresh.push({at,kind:row[0]<old[0]?'price_down':'price_up',id,name:row[1],network:row[2],type:row[3],oldCoins:old[0],newCoins:row[0]});}
   else if(old[1]!==row[1]||old[4]!==row[4]||old[5]!==row[5]||old[6]!==row[6]||old[7]!==row[7])fresh.push({at,kind:'updated',id,name:row[1],network:row[2],type:row[3],oldCoins:old[0],newCoins:row[0]});
  }
  for(const id of Object.keys(prev))if(!next[id])fresh.push({at,kind:'removed',id:Number(id),name:prev[id][1],network:prev[id][2],type:prev[id][3],oldCoins:prev[id][0],newCoins:null});
+ if(followersFloorChanges&&!(state.events||[]).some(e=>e.id==='followers-10000-v246'))fresh.unshift({at,kind:'creator',id:'followers-10000-v246',name:'Seguidores, suscriptores y miembros',text:'Nuevo precio KraveAI: 10,000 coins por cada 1,000 en todas las redes. Likes, vistas y combos no cambian.',network:'kraveai',type:'followers',oldCoins:null,newCoins:10000});
  const seen=new Set((state.events||[]).map(e=>[e.kind,e.id,e.oldCoins,e.newCoins,e.at].join('|')));
  const events=[...fresh.filter(e=>!seen.has([e.kind,e.id,e.oldCoins,e.newCoins,e.at].join('|'))),...(state.events||[])].slice(0,300);
  state={checkedAt:at,baselineAt:state.baselineAt||at,total:Object.keys(next).length,services:next,events};
@@ -4122,7 +4131,7 @@ export default {
         const total = list.length, offset = Math.max(0, Number(input.offset || 0)), limit = Math.min(1000, Math.max(1, Number(input.limit || 100)));
         const pageKey = (!input.network && !input.type && !input.category && !input.q) ? `${admin?1:0}|${sort}|${offset}|${limit}` : null;
         if (pageKey && prep.pageCache.has(pageKey)) return jsonRaw(env, req, 200, prep.pageCache.get(pageKey));
-        const body = { total, totalCatalog:prep.services.length, ...(offset===0?{pricing:{coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(prep.cfg.anchorMXN),anchor:'Instagram Seguidores 100,000 = '+(mxnToCoins(prep.cfg.anchorMXN)*100).toLocaleString('es-MX')+' coins'},categories:prep.categories}:{}), syncedAt:new Date(prep.at).toISOString(), services:list.slice(offset, offset+limit).map(sv=>publicService(sv,prep.prices,admin)) };
+        const body = { total, totalCatalog:prep.services.length, ...(offset===0?{pricing:{coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(prep.cfg.anchorMXN),anchor:'Instagram Seguidores 100,000 = 1,000,000 coins'},categories:prep.categories}:{}), syncedAt:new Date(prep.at).toISOString(), services:list.slice(offset, offset+limit).map(sv=>publicService(sv,prep.prices,admin)) };
         const text = JSON.stringify(body);
         if (pageKey) prep.pageCache.set(pageKey, text);
         return jsonRaw(env, req, 200, text);

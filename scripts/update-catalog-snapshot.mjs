@@ -41,7 +41,7 @@ const sorted = [...services].sort((a,b)=>(b._stats?.score||0)-(a._stats?.score||
 const brandText = v => String(v ?? '').normalize('NFKC').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');
 const categories = [...new Set(services.map(s => brandText(s.category)))].sort();
 const syncedAt = new Date().toISOString();
-const pricing = { coinsPerMXN: 10, anchorCoins: cfg.anchorMXN*10, anchor: 'Instagram Seguidores 100,000 = ' + (cfg.anchorMXN*1000).toLocaleString('es-MX') + ' coins' };
+const pricing = { coinsPerMXN: 10, anchorCoins: cfg.anchorMXN*10, anchor: 'Instagram Seguidores 100,000 = 1,000,000 coins' };
 const anchor = services.find(s => s.network==='instagram' && s.type==='followers' && s._stats?.badges?.includes('recommended'))
   || services.find(s => s.network==='instagram' && s.type==='followers' && s._stats?.badges?.includes('best'));
 

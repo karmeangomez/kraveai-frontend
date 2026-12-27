@@ -55,7 +55,7 @@ document.body.insertAdjacentHTML('beforeend',`
  </div>
  <details class="krave-admin-more"><summary>⚙️ Ajustes de precios</summary>
   <div class="pricing-config"><b>Precios automáticos</b><small>Ya están puestos para ganar. Tócalos solo si quieres cambiarlos.</small>
-  <label>Ancla interna / 1,000<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
+  <label>Ancla de margen interna (no es precio seguidores)<input class="input" id="priceAnchor" type="number" min="1" step="1" value="300"></label>
   <label>Tipo interno seguro<input class="input" id="priceFx" type="number" min="10" max="40" step="0.1" value="19"></label>
   <label>Multiplicador ganancia ×<input class="input" id="priceMargin" type="number" min="3.738" max="10" step="0.001" value="3.738"></label>
   <button class="krave-secondary" id="priceCfgSave" type="button">Guardar precios</button></div>
