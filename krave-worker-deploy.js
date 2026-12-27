@@ -17,6 +17,7 @@ const brandText = s => { const raw=String(s ?? '');
  if(isInternalErrorText(raw))return 'KraveAI está actualizando el seguimiento';
  if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';
  return raw.normalize('NFKC')
+ .replace(/respuesta\s+del\s+proveedor/gi,'Respuesta de soporte KraveAI').replace(/respuesta\s+de\s+soporte(?!\s+KraveAI)/gi,'Respuesta de soporte KraveAI')
  .replace(/https?:\/\/[^\s)]+/gi,'KraveAI').replace(/\b[\w.-]*smm[\w.-]*\.(?:co|com|net|io|org)\b/gi,'KraveAI')
  .replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI')
  .replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI')
@@ -1526,7 +1527,7 @@ function incidentHistory(o,i){
  if(i.ticketSentAt)events.push({at:i.ticketSentAt,kind:'sent',label:'📤 Reclamo enviado a revisión'});
  if(i.refillId&&i.lastActionAt)events.push({at:i.lastActionAt,kind:'refill',label:'🔁 Reposición pedida'});
  const replies=(Array.isArray(i.ticketReplies)&&i.ticketReplies.length?i.ticketReplies:(i.ticketReply?[{text:i.ticketReply,at:i.ticketReplyAt}]:[]));
- for(const r of replies)if(r.at)events.push({at:r.at,kind:'reply',label:'💬 Respuesta de soporte',text:ticketReplyText(r.text)});
+ for(const r of replies)if(r.at)events.push({at:r.at,kind:'reply',label:'💬 Respuesta de soporte KraveAI',text:ticketReplyText(r.text)});
  if(i.resolvedAt)events.push({at:i.resolvedAt,kind:'resolved',label:incidentStateLabel(o,i)});
  else if(i.updatedAt&&i.updatedAt!==i.createdAt&&i.updatedAt!==i.ticketSentAt&&i.updatedAt!==i.ticketReplyAt)events.push({at:i.updatedAt,kind:'updated',label:'🔎 Última actualización de la incidencia'});
  return events.sort((a,b)=>String(a.at).localeCompare(String(b.at))).slice(-12);
@@ -4121,7 +4122,7 @@ export default {
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v255', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v256', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
@@ -4817,12 +4818,25 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           if(relay.status===429||relay.status===503){await new Promise(r=>setTimeout(r,2600));relay=await liveRelayFetch(env,'POST','/api/sessions',payload);}
           console.log('live-browser relay status',relay.status);
           if(relay.status===201&&relay.data?.viewerUrl){
+            if(relay.data.id)await env.KRAVE_SMM.put('live-browser-session:'+relay.data.id,JSON.stringify({clientId:payload.clientId,viewer:admin?'Admin':account.username,orderId:o.id,expiresAt:relay.data.expiresAt||null,createdAt:new Date().toISOString()}),{expirationTtl:900}).catch(()=>null);
             return json(env,req,200,{ok:true,mode,created,duplicate,incident,viewerUrl:admin?(relay.data.adminViewerUrl||relay.data.viewerUrl):relay.data.viewerUrl,sessionId:relay.data.id,expiresAt:relay.data.expiresAt,checkedAt:new Date().toISOString()});
           }
-          return json(env,req,200,{ok:true,fallback:'internal-live',relayStatus:relay.status,mode,created,duplicate,incident,message:relay.status===429?'El Chromium en vivo está ocupado con otra sesión; sigues con el monitoreo interno real.':'El Chromium en vivo no está disponible (relay '+relay.status+'); sigues con el monitoreo interno real.',checkedAt:new Date().toISOString()});
+          return json(env,req,200,{ok:true,fallback:'internal-live',relayStatus:relay.status,mode,created,duplicate,incident,fallbackReason:relay.status===429?'chromium_ocupado':'relay_'+relay.status,message:relay.status===429?'El Chromium en vivo está ocupado con otra sesión; sigues con el monitoreo interno real.':'El Chromium en vivo no está disponible (relay '+relay.status+'); sigues con el monitoreo interno real.',checkedAt:new Date().toISOString()});
         }catch(e){
-          return json(env,req,200,{ok:true,fallback:'internal-live',mode,created,duplicate,incident,message:'El Chromium en vivo no está disponible; sigues con el monitoreo interno real.',checkedAt:new Date().toISOString()});
+          return json(env,req,200,{ok:true,fallback:'internal-live',mode,created,duplicate,incident,fallbackReason:'relay_error',message:'El Chromium en vivo no está disponible; sigues con el monitoreo interno real.',checkedAt:new Date().toISOString()});
         }
+      }
+      if(action==='live-browser-close'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para ver en vivo'});
+        const sessionId=String(input.sessionId||'').trim();
+        if(!/^[\w-]{8,80}$/.test(sessionId))return json(env,req,400,{error:'Sesión en vivo no válida'});
+        const meta=env.KRAVE_SMM?await env.KRAVE_SMM.get('live-browser-session:'+sessionId,'json').catch(()=>null):null;
+        if(!admin&&meta&&meta.viewer!==account.username&&meta.clientId!==account.username)return json(env,req,404,{error:'Sesión en vivo no encontrada'});
+        let relayStatus=null;
+        try{const relay=await liveRelayFetch(env,'DELETE','/api/sessions/'+sessionId,null);relayStatus=relay.status;}catch{relayStatus=503;}
+        if(env.KRAVE_SMM)await env.KRAVE_SMM.delete('live-browser-session:'+sessionId).catch(()=>null);
+        return json(env,req,200,{ok:true,closed:true,relayStatus,checkedAt:new Date().toISOString()});
       }
       if(action==='live-status'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);

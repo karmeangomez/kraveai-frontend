@@ -12,7 +12,7 @@ function kraveSyncIdentityState(){
 }
 let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,comboBudget:10000,comboLink:'',comboLinks:{},comboSizes:{},comboIncludes:{},comboInclude:{likes:true,views:true,comments:true,saves:true,shares:true,followers:true},comboComments:'',comboAnalysis:null,comboSending:false,wallet:null,...kraveSyncIdentityState()};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const INTERNAL_ERROR_RE=/too many subrequests|subrequests? by single worker|worker invocation|KV (?:put|get|delete)\(\)|put\(\) limit exceeded|supabase (?:get|put|delete) \d+|storage[_ -]?limit|failed to fetch|networkerror|fetch failed|internal server error|service unavailable|bad gateway|gateway timeout|error 1\d{3}\b/i;const isInternalErrorText=s=>INTERNAL_ERROR_RE.test(String(s??''));const brandText=s=>{const raw=String(s??'');if(isInternalErrorText(raw))return 'KraveAI está actualizando el seguimiento';if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';return raw.normalize('NFKC').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');};const publicOrderError=s=>{const raw=String(s??'').trim();return !raw||isInternalErrorText(raw)?'':brandText(raw);};
+const INTERNAL_ERROR_RE=/too many subrequests|subrequests? by single worker|worker invocation|KV (?:put|get|delete)\(\)|put\(\) limit exceeded|supabase (?:get|put|delete) \d+|storage[_ -]?limit|failed to fetch|networkerror|fetch failed|internal server error|service unavailable|bad gateway|gateway timeout|error 1\d{3}\b/i;const isInternalErrorText=s=>INTERNAL_ERROR_RE.test(String(s??''));const brandText=s=>{const raw=String(s??'');if(isInternalErrorText(raw))return 'KraveAI está actualizando el seguimiento';if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';return raw.normalize('NFKC').replace(/respuesta\s+del\s+proveedor/gi,'Respuesta de soporte KraveAI').replace(/respuesta\s+de\s+soporte(?!\s+KraveAI)/gi,'Respuesta de soporte KraveAI').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');};const publicOrderError=s=>{const raw=String(s??'').trim();return !raw||isInternalErrorText(raw)?'':brandText(raw);};
 const KRAVE_USER_LOAD_ACTIONS=new Set(['add','analyze-link','analyze-photo','create-recharge','upload-recharge-receipt','approve-recharge','reject-recharge','confirm-payment','reject-payment','set-price','set-payment-config','order-status','admin-retry-failed-order']);
 async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);/* v213: Kravion cargando solo en acción larga del usuario o carga de página recién abierta (navegación armada). Polling wallet/pedidos/incidencias/recargas/actualizaciones = silencioso. */const loadReason=(KRAVE_USER_LOAD_ACTIONS.has(action)||(action==='catalog'&&body&&body.refresh))?'user':(window.kraveKravionLoadingArmed&&window.kraveKravionLoadingArmed()?'navigation':null);const loadToken=loadReason&&window.kraveKravionLoadingStart?window.kraveKravionLoadingStart(loadReason):null;try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(()=>{const id=kraveSyncIdentityState();state.admin=id.admin;state.user=id.user;return id.admin?{'x-krave-admin':id.admin}:id.user?{'x-krave-user':id.user}:{};})()},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){let msg=d.error||'Error '+r.status;msg=brandText(msg);if(/api key|invalid key|unauthorized/i.test(msg))msg='KraveAI no pudo completar la acción. Inténtalo de nuevo.';const e=new Error(msg);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken);}}
 function money(v){return v==null?'Precio a consultar':'🪙 '+Number(v).toLocaleString('es-MX',{maximumFractionDigits:2})+' coins / 1,000';}
@@ -1194,7 +1194,7 @@ async function openIncidents(refresh=true){
 }
 window.openIncidents=openIncidents;
 
-/* ===== Seguimiento en vivo real v255 =====
+/* ===== Seguimiento en vivo real v256 =====
    No reproduce un guion. Al abrir consulta el estado real y luego
    monitorea cambios. Cursor/escritura solo durante una acción real
    que está ocurriendo en ese momento (crear/enviar una incidencia).
@@ -1207,9 +1207,14 @@ async function liveCursorTo(root,sel){
  cur.style.transform=`translate(${tr.left-rr.left+Math.min(46,tr.width/2)}px,${tr.top-rr.top+Math.min(20,tr.height/2)}px)`;
  await liveSleep(520);cur.classList.add('click');await liveSleep(180);cur.classList.remove('click');
 }
+function closeChromiumSession(st){
+ if(!st?.browserSessionId||st.browserClosed)return;
+ st.browserClosed=true;
+ api('live-browser-close',{sessionId:st.browserSessionId},8000).catch(()=>null);
+}
 function closeLiveIncident(){
  const st=liveIncidentState;
- if(st){(st.timers||[]).forEach(t=>clearInterval(t));st.closed=true;}
+ if(st){(st.timers||[]).forEach(t=>clearInterval(t));st.closed=true;closeChromiumSession(st);if(st.frameListener)window.removeEventListener('message',st.frameListener);}
  const el=document.getElementById('kraveLiveIncident');if(el)el.remove();
  document.body.classList.remove('krave-live-open');liveIncidentState=null;
 }
@@ -1245,17 +1250,17 @@ function liveHistoryHtml(order,incident){
   if(order?.lastCheckedAt)events.push({at:order.lastCheckedAt,label:'🔎 Última consulta real del pedido'});
  }
  if(!events.length)return '<p class="muted">Todavía no hay eventos registrados.</p>';
- return events.map(e=>`<div class="krave-live-history-row"><i>${e.kind==='resolved'?'✓':e.kind==='reply'?'💬':'●'}</i><div><b>${esc(e.label)}</b><small>${esc(fmtDate(e.at))}</small>${e.text?`<p>${esc(brandText(e.text))}</p>`:''}</div></div>`).join('');
+ return events.map(e=>`<div class="krave-live-history-row"><i>${e.kind==='resolved'?'✓':e.kind==='reply'?'💬':'●'}</i><div><b>${esc(brandText(e.label))}</b><small>${esc(fmtDate(e.at))}</small>${e.text?`<p>${esc(brandText(e.text))}</p>`:''}</div></div>`).join('');
 }
 function liveSummaryHtml(st,final=false){
  const d=st.data||{},o=d.order||{},i=d.incident||null;
  const changes=st.changes.length?st.changes.map(c=>esc(fmtDate(c.at))+' — '+esc(c.text)).join('<br>'):'Sin cambios durante esta sesión.';
  return `<div class="krave-live-summary"><b>✦ ${final?'Resumen de cierre':'Resumen de esta sesión'}</b>
  <p><b>Qué consulté:</b> el estado real del pedido ${esc(o.orderCode||'')} ${st.checks} ${st.checks===1?'vez':'veces'} desde que abriste el en vivo (${esc(fmtDate(st.openedAt))}).</p>
- <p><b>Qué hice:</b> ${esc(st.action||'Solo monitoreé; no envié ningún reclamo nuevo.')}</p>
+ <p><b>Qué hice:</b> ${esc(brandText(st.action||'Solo monitoreé; no envié ningún reclamo nuevo.'))}</p>
  <p><b>Qué cambió:</b><br>${changes}</p>
- <p><b>Estado actual:</b> ${esc(i?i.stateLabel:liveOrderStatusLabel(o))}${o.percent!=null?' · avance '+o.percent+'%':''}${i&&i.status!=='resolved'?' · todavía no está resuelto':''}.</p>
- <p><b>Qué sigue:</b> ${esc(i?.nextStep||'Kravion sigue vigilando el pedido y te avisa si cambia.')}</p>
+ <p><b>Estado actual:</b> ${esc(brandText(i?i.stateLabel:liveOrderStatusLabel(o)))}${o.percent!=null?' · avance '+o.percent+'%':''}${i&&i.status!=='resolved'?' · todavía no está resuelto':''}.</p>
+ <p><b>Qué sigue:</b> ${esc(brandText(i?.nextStep||'Kravion sigue vigilando el pedido y te avisa si cambia.'))}</p>
  <div class="krave-live-summary-btns"><button type="button" class="btn primary" data-live-follow>Ver seguimiento</button><button type="button" class="btn" data-live-ask>Preguntar a Kravion</button><button type="button" class="btn" data-live-close2>Cerrar</button></div></div>`;
 }
 function wireLiveSummary(root){
@@ -1314,22 +1319,22 @@ async function openLiveIncident(orderId,opts={}){
   const o=d.order||{},i=d.incident||null;
   const orderLabel=`${o.orderCode||''} · ${o.serviceName?categoryLabel(o.serviceName):'KraveAI'} · ${Number(o.quantity||0).toLocaleString('es-MX')}`;
   field('order').textContent=orderLabel;
-  field('type').textContent=i?(i.label||incTypeLabel(i.type)):'Sin incidencia abierta · protección activa';
+  field('type').textContent=i?brandText(i.label||incTypeLabel(i.type)):'Sin incidencia abierta · protección activa';
   const typed=root.querySelector('.krave-live-typed');
-  if(!st.creating)typed.textContent=i?(i.description||i.detail||i.actionLabel||'Incidencia registrada en KraveAI.'):'Todavía no hay reclamo en este pedido. Kravion lo vigila y crea incidencia solo si tarda, baja o queda parcial.';
+  if(!st.creating)typed.textContent=i?brandText(i.description||i.detail||i.actionLabel||'Incidencia registrada en KraveAI.'):'Todavía no hay reclamo en este pedido. Kravion lo vigila y crea incidencia solo si tarda, baja o queda parcial.';
   const replies=i?((i.ticketReplies||[]).length?i.ticketReplies:(i.ticketReply?[{text:i.ticketReply,at:i.ticketReplyAt}]:[])):[];
   const lastReply=replies[replies.length-1]||null;
   root.querySelector('[data-live-monitor]').innerHTML=`
    <div><small>Estado del pedido</small><b>${esc(liveOrderStatusLabel(o))}</b></div>
    <div><small>Avance real</small><b>${o.percent!=null?o.percent+'%':'—'}</b><span>Entregado ${o.delivered==null?'—':Number(o.delivered).toLocaleString('es-MX')} / ${Number(o.quantity||0).toLocaleString('es-MX')} · Faltan ${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</span></div>
-   <div><small>Incidencia</small><b>${esc(i?i.stateLabel:'🛡️ Bajo vigilancia')}</b><span>${esc(i?(i.actionLabel||''): 'Sin incidencia abierta')}</span></div>
+   <div><small>Incidencia</small><b>${esc(brandText(i?i.stateLabel:'🛡️ Bajo vigilancia'))}</b><span>${esc(brandText(i?(i.actionLabel||''): 'Sin incidencia abierta'))}</span></div>
    <div><small>Última actualización real</small><b>${esc(fmtDate(o.lastCheckedAt||i?.updatedAt||d.checkedAt))}</b><span>Consulta de esta pantalla: ${esc(fmtDate(d.checkedAt))}${d.refreshed?' · recién consultado':' · dato guardado reciente'}</span></div>
    <div><small>Última respuesta</small><b>${lastReply?esc(fmtDate(lastReply.at)):'Sin respuesta todavía'}</b>${lastReply?`<span>${esc(brandText(lastReply.text))}</span>`:''}</div>
-   <div><small>Siguiente paso</small><b>${esc(i?.nextStep||'Kravion sigue vigilando y te avisa si cambia.')}</b></div>`;
-  root.querySelector('[data-live-replies]').innerHTML=i?(replies.length?replies.map(r=>`<div class="smm-ticket-reply">💬 <b>Respuesta de soporte · ${esc(fmtDate(r.at))}</b><br>${esc(brandText(r.text))}</div>`).join(''):`<div class="smm-ticket-reply">💬 <b>Sin respuesta todavía</b> · última revisión real: ${esc(fmtDate(o.lastCheckedAt||i.updatedAt||d.checkedAt))}</div>`):'';
+   <div><small>Siguiente paso</small><b>${esc(brandText(i?.nextStep||'Kravion sigue vigilando y te avisa si cambia.'))}</b></div>`;
+  root.querySelector('[data-live-replies]').innerHTML=i?(replies.length?replies.map(r=>`<div class="smm-ticket-reply">💬 <b>Respuesta de soporte KraveAI · ${esc(fmtDate(r.at))}</b><br>${esc(brandText(r.text))}</div>`).join(''):`<div class="smm-ticket-reply">💬 <b>Sin respuesta todavía</b> · última revisión real: ${esc(fmtDate(o.lastCheckedAt||i.updatedAt||d.checkedAt))}</div>`):'';
   root.querySelector('[data-live-history]').innerHTML=liveHistoryHtml(o,i);
   const send=root.querySelector('[data-live-send]');
-  send.textContent=i?i.stateLabel:'🛡️ Bajo vigilancia · sin reclamo abierto';
+  send.textContent=i?brandText(i.stateLabel):'🛡️ Bajo vigilancia · sin reclamo abierto';
   send.classList.toggle('sent',!!i);
   const title=root.querySelector('[data-live-title]');
   if(title)title.textContent=st.creating?'Kravion está enviando tu reclamo':(i?'En vivo · monitoreando tu incidencia':'En vivo · monitoreando tu pedido');
@@ -1363,7 +1368,7 @@ async function openLiveIncident(orderId,opts={}){
   finally{btn.disabled=false;btn.textContent='↻ Consultar ahora';root.classList.remove('is-refreshing');}
  };
  root.querySelector('[data-live-finish]').onclick=()=>{
-  st.finished=true;st.timers.forEach(t=>clearInterval(t));st.timers=[];
+  st.finished=true;root.classList.add('finished');st.timers.forEach(t=>clearInterval(t));st.timers=[];closeChromiumSession(st);
   status('Sesión terminada. Este es el resumen real de lo que pasó mientras mirabas.');
   if(st.data)render(st.data);else renderSummary(true);
   root.querySelector('[data-live-summary]')?.scrollIntoView({behavior:'smooth',block:'start'});
@@ -1376,20 +1381,42 @@ async function openLiveIncident(orderId,opts={}){
    if(browser?.incident?.id)st.incidentId=browser.incident.id;
    browserHandledCreate=!!(browser&&(browser.created||browser.duplicate));
    const bw=root.querySelector('[data-live-browser]');
-   if(browser?.viewerUrl&&bw){
-    bw.hidden=false;
-    bw.innerHTML='<div class="live-browser-head"><strong>🔴 Chromium real en vivo</strong><span>Solo lectura · vista segura KraveAI</span></div><iframe class="live-browser-frame" title="Chromium real KraveAI en vivo" src="'+esc(browser.viewerUrl)+'" loading="eager" referrerpolicy="no-referrer"></iframe>';
-    st.browserLive=true;const badge=root.querySelector('[data-live-badge]');if(badge)badge.textContent='🔴 Chromium real · en vivo';
-    status(opts.create&&browser.created?'Incidencia creada ahora: Kravion la escribe en el Chromium real de arriba.':'Chromium real monitoreando el estado actual; sin repetir el reclamo.');
-   }else if(browser?.fallback){
-    const reason=browser.message||'Chromium no disponible; monitoreo interno real activo.';
+   const showFallback=(reason,code)=>{
+    root.classList.remove('browser-live');st.browserLive=false;
+    const badge=root.querySelector('[data-live-badge]');if(badge)badge.textContent='🔴 En vivo · monitoreando';
     status(reason);
-    if(bw){bw.hidden=false;bw.innerHTML='<div class="live-browser-head"><strong>Vista interna de respaldo</strong><span>'+esc(reason)+(browser.relayStatus?' · código '+esc(browser.relayStatus):'')+'</span></div><button type="button" class="btn primary" data-live-retry-chromium>↻ Reintentar Chromium real</button>';
+    if(bw){bw.hidden=false;bw.innerHTML='<div class="live-browser-fallback"><div class="live-browser-head"><strong>Vista interna de respaldo</strong><span>'+esc(brandText(reason))+(code?' · código '+esc(code):'')+'</span></div><button type="button" class="btn primary" data-live-retry-chromium>↻ Reintentar Chromium real</button></div>';
      bw.querySelector('[data-live-retry-chromium]').onclick=()=>openLiveIncident(orderId,{incidentId:st.incidentId});}
+   };
+   if(browser?.viewerUrl&&bw){
+    st.browserSessionId=browser.sessionId||null;st.browserClosed=false;st.frames=0;
+    bw.hidden=false;
+    bw.innerHTML='<div class="live-browser-head"><strong>🔴 Chromium real en vivo</strong><span data-live-frame-count>Conectando navegador en la nube…</span></div><iframe class="live-browser-frame" title="Chromium real KraveAI en vivo" src="'+esc(browser.viewerUrl)+'" loading="eager" referrerpolicy="no-referrer" allow="autoplay"></iframe>';
+    root.classList.add('browser-live');
+    status('Abriendo Chromium real: Kravion entrará a Incidencias y se verá trabajando.');
+    st.frameListener=e=>{
+     if(e.origin!=='https://kraveai-live-relay.karmeang99.workers.dev'||e.data?.source!=='kraveai-live-viewer'||st.closed)return;
+     if(e.data.type==='frame'){
+      st.frames=Number(e.data.frames||st.frames+1);st.browserLive=true;
+      const fc=root.querySelector('[data-live-frame-count]');if(fc)fc.textContent='Solo lectura · frames recibidos: '+st.frames;
+      const badge=root.querySelector('[data-live-badge]');if(badge)badge.textContent='🔴 Chromium real · en vivo';
+      if(st.frames===1)status(opts.create&&browser.created?'Chromium real trabajando: Kravion escribe tu incidencia ahora.':'Chromium real trabajando: Kravion consulta tu caso ahora, sin repetir el reclamo.');
+     }else if(e.data.type==='state'){
+      const fc=root.querySelector('[data-live-frame-count]');if(fc&&st.frames)fc.textContent='Solo lectura · '+brandText(e.data.state||'en vivo')+' · frames: '+st.frames;
+     }else if(e.data.type==='error'&&!st.frames){
+      closeChromiumSession(st);showFallback('No llegaron frames del Chromium real: '+brandText(e.data.error||'error de conexión')+'. Sigo con monitoreo interno real.','sin_frames');
+     }
+    };
+    window.addEventListener('message',st.frameListener);
+    st.timers.push(setTimeout(()=>{
+     if(!st.closed&&!st.finished&&!st.frames){closeChromiumSession(st);showFallback('El Chromium real no mandó frames en 12 segundos; sigues con el monitoreo interno real.','sin_frames');}
+    },12000));
+   }else if(browser?.fallback){
+    showFallback(browser.message||'Chromium no disponible; monitoreo interno real activo.',browser.relayStatus||browser.fallbackReason);
    }
    if(browser?.created){st.creating=false;st.action='Escribí y envié tu reclamo en esta sesión en el Chromium real; quedó en seguimiento al instante.';await fetchLive(true);}
    if(browser?.duplicate){st.creating=false;st.action='Confirmé que ya estaba abierta y no dupliqué el reclamo.';await fetchLive(true);}
-  }catch(e){browser=null;status('No se pudo abrir el Chromium real: '+brandText(e.message)+'. Sigo con el monitoreo interno real.');}
+  }catch(e){browser=null;const bw=root.querySelector('[data-live-browser]');const reason='No se pudo abrir el Chromium real: '+brandText(e.message)+'. Sigo con el monitoreo interno real.';status(reason);if(bw){bw.hidden=false;bw.innerHTML='<div class="live-browser-fallback"><div class="live-browser-head"><strong>Vista interna de respaldo</strong><span>'+esc(reason)+'</span></div><button type="button" class="btn primary" data-live-retry-chromium>↻ Reintentar Chromium real</button></div>';bw.querySelector('[data-live-retry-chromium]').onclick=()=>openLiveIncident(orderId,{incidentId:st.incidentId});}}
   if(opts.create&&!browserHandledCreate){
    const {type,description}=opts.create;
    root.classList.add('is-creating');

@@ -284,3 +284,13 @@ body.krave-live-open{overflow:hidden}
 
 .krave-live-replies{display:grid;gap:.45rem}
 .krave-live-replies:empty{display:none}
+
+/* v256: Chromium real es la vista principal, no una ventanita interna */
+.live-browser-wrap{display:grid;gap:.55rem;padding:.7rem;border-radius:1.25rem;background:rgba(0,0,0,.55);border:1px solid rgba(52,211,153,.55);box-shadow:0 18px 55px rgba(0,0,0,.55)}
+.live-browser-head{display:flex;justify-content:space-between;gap:.6rem;align-items:center;flex-wrap:wrap}
+.live-browser-head strong{font-size:1rem}.live-browser-head span{color:#a7f3d0;font-size:.82rem;font-weight:850}
+.live-browser-frame{display:block;width:100%;height:min(74vh,780px);min-height:540px;border:0;border-radius:1rem;background:#07030f}
+.krave-live-incident.browser-live .krave-live-console,.krave-live-incident.browser-live .krave-live-timeline{display:none}
+.krave-live-incident.browser-live.finished .krave-live-console,.krave-live-incident.browser-live.finished .krave-live-timeline{display:grid}
+.live-browser-fallback{display:grid;gap:.6rem}
+@media(max-width:560px){.live-browser-frame{height:72vh;min-height:500px}.live-browser-wrap{padding:.45rem}}
