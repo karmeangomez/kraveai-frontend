@@ -1275,6 +1275,7 @@ async function openLiveIncident(orderId,opts={}){
   <div class="krave-live-body">
    <div class="krave-live-hero"><img src="/mascotas-animadas/kravion-celebracion.webp?v=208" alt="Kravion"><div><b data-live-title>Consultando tu pedido…</b><small class="krave-live-status">Trayendo el estado real, sin reproducir nada.</small></div><span class="krave-live-pulse"></span></div>
    <div class="krave-live-change" data-live-change hidden></div>
+   <div class="live-browser-wrap" data-live-browser hidden></div>
    <div class="krave-live-console">
     <div class="krave-live-console-head"><b>⚠️ Seguimiento real</b><span class="krave-live-chip" data-live-clock>—</span></div>
     <div class="krave-live-monitor" data-live-monitor><p class="muted">Consultando…</p></div>
@@ -1333,7 +1334,7 @@ async function openLiveIncident(orderId,opts={}){
   const title=root.querySelector('[data-live-title]');
   if(title)title.textContent=st.creating?'Kravion está enviando tu reclamo':(i?'En vivo · monitoreando tu incidencia':'En vivo · monitoreando tu pedido');
   const badge=root.querySelector('[data-live-badge]');
-  if(badge)badge.textContent=st.finished?'Resumen de cierre':'🔴 En vivo · monitoreando';
+  if(badge)badge.textContent=st.finished?'Resumen de cierre':(st.browserLive?'🔴 Chromium real · en vivo':'🔴 En vivo · monitoreando');
   if(!st.creating&&!st.finished)status(i?'Esto es el estado real actual. Si cambia mientras miras, lo verás aquí con la hora.':'Esto es el estado real actual de tu pedido. No se está enviando ningún reclamo nuevo.');
   renderSummary(st.finished);
   clock();
@@ -1369,7 +1370,22 @@ async function openLiveIncident(orderId,opts={}){
  };
  try{
   const first=await fetchLive(true);
-  if(opts.create){
+  let browser=null,browserHandledCreate=false;
+  try{
+   browser=await api('live-browser-session',{orderId,incidentId:st.incidentId||undefined,create:opts.create||undefined},30000);
+   if(browser?.incident?.id)st.incidentId=browser.incident.id;
+   browserHandledCreate=!!(browser&&(browser.created||browser.duplicate));
+   const bw=root.querySelector('[data-live-browser]');
+   if(browser?.viewerUrl&&bw){
+    bw.hidden=false;
+    bw.innerHTML='<div class="live-browser-head"><strong>🔴 Chromium real en vivo</strong><span>Solo lectura · vista segura KraveAI</span></div><iframe class="live-browser-frame" title="Chromium real KraveAI en vivo" src="'+esc(browser.viewerUrl)+'" loading="eager" referrerpolicy="no-referrer"></iframe>';
+    st.browserLive=true;const badge=root.querySelector('[data-live-badge]');if(badge)badge.textContent='🔴 Chromium real · en vivo';
+    status(opts.create&&browser.created?'Incidencia creada ahora: Kravion la escribe en el Chromium real de arriba.':'Chromium real monitoreando el estado actual; sin repetir el reclamo.');
+   }else if(browser?.fallback){status(browser.message||'Chromium ocupado; monitoreo interno real activo.');}
+   if(browser?.created){st.creating=false;st.action='Escribí y envié tu reclamo en esta sesión en el Chromium real; quedó en seguimiento al instante.';await fetchLive(true);}
+   if(browser?.duplicate){st.creating=false;st.action='Confirmé que ya estaba abierta y no dupliqué el reclamo.';await fetchLive(true);}
+  }catch(e){browser=null;}
+  if(opts.create&&!browserHandledCreate){
    const {type,description}=opts.create;
    root.classList.add('is-creating');
    root.querySelector('.krave-live-caret').hidden=false;
