@@ -110,15 +110,15 @@ $('#kravionForm').addEventListener('submit',async e=>{
  paint([...cur,{from:'client',text},{from:'kravion',text:'Estoy revisando tu caso en vivo… 🛡️'}]);
  input.value='';
  try{const d=await api('support-send',{text});loaded=true;paint(d.messages);
-  /* v253: si pregunta por pedido/incidencia o no entiende, Kravion lo manda
-     al navegador en vivo de SU perfil para ver la consulta/resolución. */
+  /* v254: si pregunta por pedido/incidencia o no entiende, Kravion lo manda
+     al monitoreo real de SU perfil; no se reproduce ningún guion. */
   if(/pedido|incidencia|no llega|lento|detenido|bajaron|ca[ií]da|reposici|parcial|cancel|reembolso|estado|no entiendo|qu[eé] significa/i.test(text)){
    try{
     const inc=await api('incidents');
     const open=(inc.incidents||[]).find(i=>i.status!=='resolved');
     const orderId=open?.orderId||(inc.orders||[])[0]?.id;
     const div=document.createElement('div');div.className='kmsg kravion';
-    div.innerHTML=orderId?'Te lo muestro en vivo desde tu perfil: vas a ver cómo consulto tu pedido, abro Incidencias y sigo el reclamo al instante. Si depende de una respuesta externa, verás el estado honesto mientras tanto.<button type="button" class="kravion-live-btn">🔴 Ver en vivo cómo lo resuelvo</button>':'Te abro Incidencias KraveAI en vivo para que veas dónde está la respuesta.<button type="button" class="kravion-live-btn">🔴 Ver Incidencias en vivo</button>';
+    div.innerHTML=orderId?'Te lo muestro en vivo desde tu perfil: verás el estado real actual, el historial y cualquier cambio o respuesta en cuanto llegue. Si no hay cambios, te lo dirá claramente.<button type="button" class="kravion-live-btn">🔴 Ver monitoreo en vivo</button>':'Te abro Incidencias KraveAI en vivo para que veas dónde está la respuesta.<button type="button" class="kravion-live-btn">🔴 Ver Incidencias en vivo</button>';
     msgs.appendChild(div);msgs.scrollTop=msgs.scrollHeight;
     div.querySelector('.kravion-live-btn').addEventListener('click',()=>{closeSupport();if(orderId&&window.openLiveIncident)window.openLiveIncident(orderId,{incidentId:open?.id});else if(window.openIncidents)window.openIncidents(true);});
    }catch{}

@@ -1151,7 +1151,7 @@ function incidentCard(i){
    ${i.description?`<b>Tu reclamo:</b> ${esc(i.description)}<br>`:i.detail?`${esc(i.detail)}<br>`:''}
    <b>Estado:</b> ${esc(i.actionLabel||'KraveAI lo está revisando')}<br>
    <b>Siguiente paso:</b> ${esc(i.nextStep||'Kravion lo sigue vigilando.')}<br>
-   ${replies.map(r=>`<span class="smm-ticket-reply">💬 <b>Respuesta KraveAI${r.at?' · '+esc(fmtDate(r.at)):''}:</b> ${esc(brandText(r.text))}</span><br>`).join('')}
+   ${replies.length?replies.map(r=>`<span class="smm-ticket-reply">💬 <b>Respuesta de soporte${r.at?' · '+esc(fmtDate(r.at)):''}:</b> ${esc(brandText(r.text))}</span><br>`).join(''):`<span class="smm-ticket-reply">💬 <b>Sin respuesta todavía</b> · última revisión real: ${esc(fmtDate(i.lastCheckedAt||i.updatedAt||i.createdAt))}</span><br>`}
    <b>Creada:</b> ${esc(fmtDate(i.createdAt))}${i.resolvedAt?' · <b>Resuelta:</b> '+esc(fmtDate(i.resolvedAt)):''}
   </p>
   <button class="btn primary" type="button" data-live-inc="${esc(i.orderId)}" data-live-inc-id="${esc(i.id)}">🔴 Ver en vivo</button>
@@ -1194,30 +1194,68 @@ async function openIncidents(refresh=true){
 }
 window.openIncidents=openIncidents;
 
-/* ===== Navegador en vivo de incidencias v253 =====
-   El cliente ve a Kravion operar la consola KraveAI en tiempo real:
-   cursor, clics y escritura letra por letra. Por detrás, el reclamo
-   entra al instante a la cola interna que procesa la guardia.
+/* ===== Seguimiento en vivo real v254 =====
+   No reproduce un guion. Al abrir consulta el estado real y luego
+   monitorea cambios. Cursor/escritura solo durante una acción real
+   que está ocurriendo en ese momento (crear/enviar una incidencia).
    Nunca se muestra proveedor, costo, saldo ni IDs internos. */
 function liveSleep(ms){return new Promise(r=>setTimeout(r,ms));}
-async function liveType(el,text,speed=26){if(!el)return;el.textContent='';for(const ch of String(text||'')){if(!document.body.contains(el))return;el.textContent+=ch;await liveSleep(speed);} }
+async function liveType(el,text,speed=24){if(!el)return;el.textContent='';for(const ch of String(text||'')){if(!document.body.contains(el))return;el.textContent+=ch;await liveSleep(speed);}}
 async function liveCursorTo(root,sel){
  const cur=root.querySelector('.krave-live-cursor'),target=typeof sel==='string'?root.querySelector(sel):sel;
  if(!cur||!target)return;const rr=root.getBoundingClientRect(),tr=target.getBoundingClientRect();
  cur.style.transform=`translate(${tr.left-rr.left+Math.min(46,tr.width/2)}px,${tr.top-rr.top+Math.min(20,tr.height/2)}px)`;
- await liveSleep(650);cur.classList.add('click');await liveSleep(220);cur.classList.remove('click');
+ await liveSleep(520);cur.classList.add('click');await liveSleep(180);cur.classList.remove('click');
 }
-function closeLiveIncident(){const el=document.getElementById('kraveLiveIncident');if(el)el.remove();document.body.classList.remove('krave-live-open');liveIncidentState=null;}
-
-function liveSummaryHtml(order,incident,action){
- const state=incident?.stateLabel||'🛡️ Bajo vigilancia';
- const resolved=incident?.status==='resolved';
- return `<div class="krave-live-summary"><b>✦ Resumen de Kravion</b>
- <p><b>Qué consulté:</b> tu pedido ${esc(order.orderCode||('#'+(order.providerOrder||order.id)))} y su incidencia en KraveAI.</p>
- <p><b>Qué encontré:</b> ${esc(incident?(incident.label+' · '+state):'sin incidencia abierta; tu pedido sigue bajo vigilancia')}${order.percent!=null?' · avance '+order.percent+'%':''}.</p>
- <p><b>Qué hice:</b> ${esc(action||'Revisé estado, respuestas y siguiente paso en vivo.')}</p>
- <p><b>Estado actual:</b> ${esc(state)}${resolved?'':' · todavía no está resuelto'}.</p>
- <p><b>Qué sigue:</b> ${esc(incident?.nextStep||'Kravion sigue vigilando y te avisa si cambia.')} Se vuelve a revisar automáticamente y te llega aviso cuando cambie el estado.</p>
+function closeLiveIncident(){
+ const st=liveIncidentState;
+ if(st){(st.timers||[]).forEach(t=>clearInterval(t));st.closed=true;}
+ const el=document.getElementById('kraveLiveIncident');if(el)el.remove();
+ document.body.classList.remove('krave-live-open');liveIncidentState=null;
+}
+function liveOrderStatusLabel(o){
+ const raw=String(o?.status||'').toLowerCase();
+ if(/completed/.test(raw))return '✅ Completado';
+ if(/partial/.test(raw))return '◐ Parcial';
+ if(/in progress|processing|progress/.test(raw))return '▶️ En proceso';
+ if(/pending/.test(raw))return '⏳ Pendiente';
+ if(/cancel/.test(raw))return '🚫 Cancelado';
+ if(/refund/.test(raw))return '↩️ Reembolsado';
+ if(/send_failed|error|fail/.test(raw))return '❌ No se envió';
+ return '📦 '+(o?.status||'Registrado');
+}
+function liveSignature(d){
+ const o=d?.order||{},i=d?.incident||null;
+ return JSON.stringify({os:o.status,del:o.delivered,rem:o.remains,pct:o.percent,ref:o.coinsRefunded,inc:i?{id:i.id,status:i.status,state:i.stateLabel,updated:i.updatedAt,sent:i.sentAt,replies:(i.ticketReplies||[]).length,lastReply:i.ticketReplyAt,history:(i.history||[]).length}:null});
+}
+function liveChangeText(prev,next){
+ const po=prev?.order||{},no=next?.order||{},pi=prev?.incident||null,ni=next?.incident||null,parts=[];
+ if(po.status!==no.status)parts.push('pedido: '+liveOrderStatusLabel(po)+' → '+liveOrderStatusLabel(no));
+ if(po.delivered!==no.delivered||po.remains!==no.remains)parts.push('entregado '+Number(po.delivered||0).toLocaleString('es-MX')+' → '+Number(no.delivered||0).toLocaleString('es-MX')+', faltan '+Number(no.remains||0).toLocaleString('es-MX'));
+ if(!pi&&ni)parts.push('incidencia creada: '+ni.stateLabel);
+ else if(pi&&ni&&pi.stateLabel!==ni.stateLabel)parts.push('incidencia: '+pi.stateLabel+' → '+ni.stateLabel);
+ if(ni&&(ni.ticketReplies||[]).length>(pi?.ticketReplies||[]).length)parts.push('llegó una respuesta nueva');
+ if(Number(no.coinsRefunded||0)>Number(po.coinsRefunded||0))parts.push('coins regresados: '+coinsFmt(no.coinsRefunded));
+ return parts.join(' · ')||'se actualizó el seguimiento';
+}
+function liveHistoryHtml(order,incident){
+ let events=Array.isArray(incident?.history)?[...incident.history]:[];
+ if(!events.length){
+  if(order?.orderedAt||order?.createdAt)events.push({at:order.orderedAt||order.createdAt,label:'📦 Pedido enviado'});
+  if(order?.lastCheckedAt)events.push({at:order.lastCheckedAt,label:'🔎 Última consulta real del pedido'});
+ }
+ if(!events.length)return '<p class="muted">Todavía no hay eventos registrados.</p>';
+ return events.map(e=>`<div class="krave-live-history-row"><i>${e.kind==='resolved'?'✓':e.kind==='reply'?'💬':'●'}</i><div><b>${esc(e.label)}</b><small>${esc(fmtDate(e.at))}</small>${e.text?`<p>${esc(brandText(e.text))}</p>`:''}</div></div>`).join('');
+}
+function liveSummaryHtml(st,final=false){
+ const d=st.data||{},o=d.order||{},i=d.incident||null;
+ const changes=st.changes.length?st.changes.map(c=>esc(fmtDate(c.at))+' — '+esc(c.text)).join('<br>'):'Sin cambios durante esta sesión.';
+ return `<div class="krave-live-summary"><b>✦ ${final?'Resumen de cierre':'Resumen de esta sesión'}</b>
+ <p><b>Qué consulté:</b> el estado real del pedido ${esc(o.orderCode||'')} ${st.checks} ${st.checks===1?'vez':'veces'} desde que abriste el en vivo (${esc(fmtDate(st.openedAt))}).</p>
+ <p><b>Qué hice:</b> ${esc(st.action||'Solo monitoreé; no envié ningún reclamo nuevo.')}</p>
+ <p><b>Qué cambió:</b><br>${changes}</p>
+ <p><b>Estado actual:</b> ${esc(i?i.stateLabel:liveOrderStatusLabel(o))}${o.percent!=null?' · avance '+o.percent+'%':''}${i&&i.status!=='resolved'?' · todavía no está resuelto':''}.</p>
+ <p><b>Qué sigue:</b> ${esc(i?.nextStep||'Kravion sigue vigilando el pedido y te avisa si cambia.')}</p>
  <div class="krave-live-summary-btns"><button type="button" class="btn primary" data-live-follow>Ver seguimiento</button><button type="button" class="btn" data-live-ask>Preguntar a Kravion</button><button type="button" class="btn" data-live-close2>Cerrar</button></div></div>`;
 }
 function wireLiveSummary(root){
@@ -1231,74 +1269,137 @@ async function openLiveIncident(orderId,opts={}){
  closeLiveIncident();
  const root=document.createElement('div');root.id='kraveLiveIncident';root.className='krave-live-incident';
  root.innerHTML=`<div class="krave-live-shell">
-  <div class="krave-live-tabbar"><span class="krave-live-tab">⚠️ Incidencias · KraveAI <i>×</i></span><span class="krave-live-badge">🔴 En vivo · Vista segura</span></div>
+  <div class="krave-live-tabbar"><span class="krave-live-tab">⚠️ Incidencias · KraveAI <i>×</i></span><span class="krave-live-badge" data-live-badge>🔴 En vivo · consultando estado real</span></div>
   <div class="krave-live-bar"><span class="krave-live-nav">‹ › ⟳</span><span class="krave-live-dot"></span><span class="krave-live-url">🔒 kraveai.netlify.app/incidencias</span><button type="button" class="krave-live-close" aria-label="Cerrar">✕</button></div>
   <div class="krave-live-loadbar"><i></i></div>
   <div class="krave-live-body">
-   <div class="krave-live-hero"><img src="/mascotas-animadas/kravion-celebracion.webp?v=208" alt="Kravion"><div><b>Kravion está trabajando</b><small class="krave-live-status">Abriendo Incidencias KraveAI…</small></div><span class="krave-live-pulse"></span></div>
+   <div class="krave-live-hero"><img src="/mascotas-animadas/kravion-celebracion.webp?v=208" alt="Kravion"><div><b data-live-title>Consultando tu pedido…</b><small class="krave-live-status">Trayendo el estado real, sin reproducir nada.</small></div><span class="krave-live-pulse"></span></div>
+   <div class="krave-live-change" data-live-change hidden></div>
    <div class="krave-live-console">
-    <div class="krave-live-console-head"><b>⚠️ Incidencias KraveAI</b><span class="krave-live-chip">Consola en vivo</span></div>
-    <label>Pedido<div class="krave-live-field" data-live-field="order">Buscando tu pedido…</div></label>
+    <div class="krave-live-console-head"><b>⚠️ Seguimiento real</b><span class="krave-live-chip" data-live-clock>—</span></div>
+    <div class="krave-live-monitor" data-live-monitor><p class="muted">Consultando…</p></div>
+    <div class="krave-live-replies" data-live-replies></div>
+    <label>Pedido<div class="krave-live-field" data-live-field="order">—</div></label>
     <label>Tipo de incidencia<div class="krave-live-field" data-live-field="type">—</div></label>
-    <label>Descripción<div class="krave-live-field krave-live-text" data-live-field="desc"><span class="krave-live-typed"></span><span class="krave-live-caret"></span></div></label>
-    <button type="button" class="krave-live-send" data-live-send>Enviar incidencia</button>
+    <label>Reclamo registrado<div class="krave-live-field krave-live-text" data-live-field="desc"><span class="krave-live-typed"></span><span class="krave-live-caret" hidden></span></div></label>
+    <button type="button" class="krave-live-send" data-live-send disabled>Consultando…</button>
+    <div class="krave-live-actions"><button type="button" class="btn" data-live-refresh>↻ Consultar ahora</button><button type="button" class="btn" data-live-finish>Terminar y ver resumen</button></div>
     <div class="krave-live-result" data-live-result></div>
    </div>
-   <div class="krave-live-timeline" data-live-timeline></div>
+   <div class="krave-live-timeline"><b>Historial real</b><div data-live-history><p class="muted">Cargando historial…</p></div></div>
+   <div data-live-summary></div>
   </div>
   <div class="krave-live-cursor" aria-hidden="true">➤</div>
  </div>`;
  document.body.appendChild(root);document.body.classList.add('krave-live-open');
+ const st={root,orderId,incidentId:opts.incidentId||null,openedAt:new Date().toISOString(),checks:0,changes:[],action:'',data:null,signature:null,timers:[],closed:false,creating:!!opts.create,finished:false};
+ liveIncidentState=st;
  root.querySelector('.krave-live-close').onclick=closeLiveIncident;
  const status=t=>{const el=root.querySelector('.krave-live-status');if(el)el.textContent=t;};
  const field=n=>root.querySelector(`[data-live-field="${n}"]`);
- const timeline=steps=>{const box=root.querySelector('[data-live-timeline]');if(box)box.innerHTML=steps.map(([label,st])=>`<div class="krave-live-step ${st}"><i>${st==='done'?'✓':st==='now'?'●':'○'}</i><span>${esc(label)}</span></div>`).join('');};
+ const clock=()=>{
+  if(st.closed||!document.body.contains(root))return;
+  const el=root.querySelector('[data-live-clock]');if(!el)return;
+  const now=new Date(),last=st.data?.checkedAt?new Date(st.data.checkedAt):null;
+  const ago=last?Math.max(0,Math.round((now-last)/1000)):null;
+  el.textContent='Hora actual '+now.toLocaleTimeString('es-MX',{hour:'numeric',minute:'2-digit',second:'2-digit'})+(ago!=null?' · última consulta hace '+ago+' s':'');
+ };
+ const renderSummary=(final=false)=>{
+  const box=root.querySelector('[data-live-summary]');
+  if(box){box.innerHTML=liveSummaryHtml(st,final);wireLiveSummary(root);}
+ };
+ const render=(d)=>{
+  st.data=d;st.incidentId=d.incident?.id||st.incidentId;
+  const o=d.order||{},i=d.incident||null;
+  const orderLabel=`${o.orderCode||''} · ${o.serviceName?categoryLabel(o.serviceName):'KraveAI'} · ${Number(o.quantity||0).toLocaleString('es-MX')}`;
+  field('order').textContent=orderLabel;
+  field('type').textContent=i?(i.label||incTypeLabel(i.type)):'Sin incidencia abierta · protección activa';
+  const typed=root.querySelector('.krave-live-typed');
+  if(!st.creating)typed.textContent=i?(i.description||i.detail||i.actionLabel||'Incidencia registrada en KraveAI.'):'Todavía no hay reclamo en este pedido. Kravion lo vigila y crea incidencia solo si tarda, baja o queda parcial.';
+  const replies=i?((i.ticketReplies||[]).length?i.ticketReplies:(i.ticketReply?[{text:i.ticketReply,at:i.ticketReplyAt}]:[])):[];
+  const lastReply=replies[replies.length-1]||null;
+  root.querySelector('[data-live-monitor]').innerHTML=`
+   <div><small>Estado del pedido</small><b>${esc(liveOrderStatusLabel(o))}</b></div>
+   <div><small>Avance real</small><b>${o.percent!=null?o.percent+'%':'—'}</b><span>Entregado ${o.delivered==null?'—':Number(o.delivered).toLocaleString('es-MX')} / ${Number(o.quantity||0).toLocaleString('es-MX')} · Faltan ${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</span></div>
+   <div><small>Incidencia</small><b>${esc(i?i.stateLabel:'🛡️ Bajo vigilancia')}</b><span>${esc(i?(i.actionLabel||''): 'Sin incidencia abierta')}</span></div>
+   <div><small>Última actualización real</small><b>${esc(fmtDate(o.lastCheckedAt||i?.updatedAt||d.checkedAt))}</b><span>Consulta de esta pantalla: ${esc(fmtDate(d.checkedAt))}${d.refreshed?' · recién consultado':' · dato guardado reciente'}</span></div>
+   <div><small>Última respuesta</small><b>${lastReply?esc(fmtDate(lastReply.at)):'Sin respuesta todavía'}</b>${lastReply?`<span>${esc(brandText(lastReply.text))}</span>`:''}</div>
+   <div><small>Siguiente paso</small><b>${esc(i?.nextStep||'Kravion sigue vigilando y te avisa si cambia.')}</b></div>`;
+  root.querySelector('[data-live-replies]').innerHTML=i?(replies.length?replies.map(r=>`<div class="smm-ticket-reply">💬 <b>Respuesta de soporte · ${esc(fmtDate(r.at))}</b><br>${esc(brandText(r.text))}</div>`).join(''):`<div class="smm-ticket-reply">💬 <b>Sin respuesta todavía</b> · última revisión real: ${esc(fmtDate(o.lastCheckedAt||i.updatedAt||d.checkedAt))}</div>`):'';
+  root.querySelector('[data-live-history]').innerHTML=liveHistoryHtml(o,i);
+  const send=root.querySelector('[data-live-send]');
+  send.textContent=i?i.stateLabel:'🛡️ Bajo vigilancia · sin reclamo abierto';
+  send.classList.toggle('sent',!!i);
+  const title=root.querySelector('[data-live-title]');
+  if(title)title.textContent=st.creating?'Kravion está enviando tu reclamo':(i?'En vivo · monitoreando tu incidencia':'En vivo · monitoreando tu pedido');
+  const badge=root.querySelector('[data-live-badge]');
+  if(badge)badge.textContent=st.finished?'Resumen de cierre':'🔴 En vivo · monitoreando';
+  if(!st.creating&&!st.finished)status(i?'Esto es el estado real actual. Si cambia mientras miras, lo verás aquí con la hora.':'Esto es el estado real actual de tu pedido. No se está enviando ningún reclamo nuevo.');
+  renderSummary(st.finished);
+  clock();
+ };
+ const fetchLive=async(force=false)=>{
+  const d=await api('live-status',{orderId,incidentId:st.incidentId,force},30000);
+  st.checks++;
+  const sig=liveSignature(d);
+  if(st.data&&st.signature&&sig!==st.signature){
+   const text=liveChangeText(st.data,d),at=new Date().toISOString();
+   st.changes.push({at,text});
+   const banner=root.querySelector('[data-live-change]');
+   if(banner){banner.hidden=false;banner.innerHTML='🔔 <b>Cambio detectado '+esc(fmtDate(at))+':</b> '+esc(text);}
+   status('Cambio real detectado: '+text);
+  }
+  st.signature=sig;
+  render(d);
+  return d;
+ };
+ root.querySelector('[data-live-refresh]').onclick=async()=>{
+  if(st.creating||st.finished)return;
+  const btn=root.querySelector('[data-live-refresh]');btn.disabled=true;btn.textContent='Consultando ahora…';
+  root.classList.add('is-refreshing');status('Consultando el estado real ahora…');
+  try{await fetchLive(true);if(!st.changes.length)status('Consulta hecha: sin cambios desde que abriste el en vivo. Sigo monitoreando.');}
+  catch(e){status('No se pudo consultar: '+brandText(e.message));}
+  finally{btn.disabled=false;btn.textContent='↻ Consultar ahora';root.classList.remove('is-refreshing');}
+ };
+ root.querySelector('[data-live-finish]').onclick=()=>{
+  st.finished=true;st.timers.forEach(t=>clearInterval(t));st.timers=[];
+  status('Sesión terminada. Este es el resumen real de lo que pasó mientras mirabas.');
+  if(st.data)render(st.data);else renderSummary(true);
+  root.querySelector('[data-live-summary]')?.scrollIntoView({behavior:'smooth',block:'start'});
+ };
  try{
-  const [incData,ordData]=await Promise.all([api('incidents',{},30000),api('orders',{refresh:false},30000).catch(()=>({orders:ordersCacheData?.orders||[]}))]);
-  const orders=ordData.orders||[],order=orders.find(o=>String(o.id)===String(orderId))||(incData.orders||[]).find(o=>String(o.id)===String(orderId));
-  if(!order)throw new Error('Pedido no encontrado en tu cuenta');
-  const orderLabel=`${order.orderCode||('#'+(order.providerOrder||order.id))} · ${order.serviceName?categoryLabel(order.serviceName):'KraveAI'} · ${Number(order.quantity||0).toLocaleString('es-MX')}`;
-  const existing=(incData.incidents||[]).filter(i=>String(i.orderId)===String(orderId));
-  const incident=opts.incidentId?existing.find(i=>i.id===opts.incidentId):existing.find(i=>i.status!=='resolved')||existing[0];
-  const pct=order.percent!=null?order.percent:(incident?.percent??null);
-  const heartbeat=()=>api('live-session',{orderId,incidentId:incident?.id||opts.incidentId||null},15000).catch(()=>null);
-  heartbeat();const hbTimer=setInterval(()=>{if(!document.body.contains(root)){clearInterval(hbTimer);return;}heartbeat();},20000);
-  const pollTimer=setInterval(async()=>{if(!document.body.contains(root)){clearInterval(pollTimer);return;}try{const fresh=await api('incidents',{},20000);const fi=(fresh.incidents||[]).find(i=>String(i.orderId)===String(orderId)&&i.status!=='resolved')||(fresh.incidents||[]).find(i=>String(i.orderId)===String(orderId));if(fi&&incident&&fi.stateLabel!==incident.stateLabel){status('Actualización en vivo: '+fi.stateLabel);const rb=root.querySelector('[data-live-result]');if(rb)rb.innerHTML=`<b>${esc(fi.stateLabel)}</b><br>Incidencia KraveAI: ${esc(fi.id)}<br>${esc(fi.actionLabel||'')}<br><small>Siguiente paso: ${esc(fi.nextStep||'')}</small>`;}}catch{}},15000);
-  timeline([['Pedido recibido','done'],['Incidencia en KraveAI',incident||opts.create?'now':'todo'],['En revisión',incident?.ticketSent?'done':'todo'],['Resuelta',incident?.status==='resolved'?'done':'todo']]);
-  status('Seleccionando tu pedido…');await liveCursorTo(root,field('order'));field('order').textContent=orderLabel;await liveSleep(350);
+  const first=await fetchLive(true);
   if(opts.create){
    const {type,description}=opts.create;
-   status('Eligiendo el tipo de reclamo…');await liveCursorTo(root,field('type'));field('type').textContent=incTypeLabel(type);await liveSleep(300);
-   status('Kravion está escribiendo tu reclamo…');await liveCursorTo(root,field('desc'));
-   const typed=root.querySelector('.krave-live-typed');
+   root.classList.add('is-creating');
+   root.querySelector('.krave-live-caret').hidden=false;
+   field('type').textContent='—';
+   status('Acción real en curso: Kravion está creando tu incidencia…');
+   await liveCursorTo(root,field('type'));field('type').textContent=incTypeLabel(type);
    const savePromise=api('incident-create',{orderId,type,description},30000);
-   await liveType(typed,description,24);
-   status('Enviando incidencia…');await liveCursorTo(root,'[data-live-send]');root.querySelector('[data-live-send]').classList.add('sent');
-   const d=await savePromise;const inc=d.incident||{};
-   timeline([['Pedido recibido','done'],['Incidencia en KraveAI','done'],['En revisión',inc.ticketSent?'done':'now'],['Resuelta','todo']]);
-   status(d.duplicate?'Ya estaba abierta: no se duplicó':'Incidencia recibida y en seguimiento');
-   root.querySelector('[data-live-result]').innerHTML=`<b>${esc(inc.stateLabel||'📥 Recibida')}</b><br>Incidencia KraveAI: ${esc(inc.id||'')}<br>${esc(d.message||'Kravion ya la está siguiendo.')}<br><small>${esc(inc.nextStep||'Te avisaremos aquí cuando haya respuesta.')}</small>`;
-   root.querySelector('[data-live-result]').insertAdjacentHTML('beforeend',liveSummaryHtml(order,inc,d.duplicate?'Confirmé que ya estaba abierta y no dupliqué el reclamo.':'Escribí y envié tu reclamo; quedó en la cola interna de seguimiento.'));wireLiveSummary(root);showToast(d.duplicate?'Ya tienes esta incidencia abierta':'✅ Incidencia recibida en KraveAI');
-  }else if(opts.form&&!incident){
-   status('Completa tu reclamo en Incidencias');
-   field('type').textContent='Elige el tipo en el formulario';
-   await liveType(root.querySelector('.krave-live-typed'),'Toca “Nueva incidencia” y Kravion lo escribe contigo en vivo.',20);
-   root.querySelector('[data-live-result]').innerHTML=`<button type="button" class="btn primary" data-live-go-form>✍️ Crear incidencia</button>`;
-   root.querySelector('[data-live-go-form]').onclick=async()=>{closeLiveIncident();await openIncidents(true);const sel=document.getElementById('incOrder');if(sel)sel.value=orderId;document.getElementById('incDesc')?.focus();};
-  }else if(incident){
-   status('Abriendo tu incidencia…');await liveCursorTo(root,field('type'));field('type').textContent=incident.label||incTypeLabel(incident.type);await liveSleep(300);
-   status('Kravion está revisando el reclamo…');await liveCursorTo(root,field('desc'));
-   await liveType(root.querySelector('.krave-live-typed'),incident.description||incident.detail||incident.actionLabel||'KraveAI está siguiendo tu pedido.',20);
-   root.querySelector('[data-live-send]').textContent=incident.stateLabel||'En seguimiento';root.querySelector('[data-live-send]').classList.add('sent');
-   const replies=(incident.ticketReplies||[]).length?incident.ticketReplies:(incident.ticketReply?[{text:incident.ticketReply,at:incident.ticketReplyAt}]:[]);
-   root.querySelector('[data-live-result]').innerHTML=`<b>${esc(incident.stateLabel||'📥 Recibida')}</b>${pct!=null?' · Avance '+pct+'%':''}<br>Incidencia KraveAI: ${esc(incident.id)}<br>${esc(incident.actionLabel||'')}<br><small>Siguiente paso: ${esc(incident.nextStep||'Kravion lo sigue vigilando.')}</small>${replies.map(r=>`<div class="smm-ticket-reply">💬 ${esc(brandText(r.text))}</div>`).join('')}`;
-   root.querySelector('[data-live-result]').insertAdjacentHTML('beforeend',liveSummaryHtml(order,incident,'Consulté el pedido, abrí la incidencia y revisé estado y respuestas.'));wireLiveSummary(root);status('Seguimiento en vivo activo');
-  }else{
-   status('Sin incidencia abierta en este pedido');
-   field('type').textContent='Protección KraveAI activa';
-   await liveType(root.querySelector('.krave-live-typed'),'Tu pedido está bajo vigilancia. Si tarda, baja o queda parcial, Kravion crea la incidencia solo.',20);
-   root.querySelector('[data-live-result]').innerHTML=`<button type="button" class="btn primary" data-live-go-form>✍️ Crear incidencia</button>`;
-   root.querySelector('[data-live-go-form]').onclick=async()=>{closeLiveIncident();await openIncidents(true);const sel=document.getElementById('incOrder');if(sel)sel.value=orderId;document.getElementById('incDesc')?.focus();};
+   status('Escribiendo tu reclamo ahora…');await liveCursorTo(root,field('desc'));
+   await liveType(root.querySelector('.krave-live-typed'),description,22);
+   status('Enviando incidencia ahora…');await liveCursorTo(root,'[data-live-send]');
+   const d=await savePromise;
+   st.creating=false;root.classList.remove('is-creating');root.querySelector('.krave-live-caret').hidden=true;
+   st.incidentId=d.incident?.id||st.incidentId;
+   st.action=d.duplicate?'Confirmé que ya estaba abierta y no dupliqué el reclamo.':'Escribí y envié tu reclamo en esta sesión; quedó en seguimiento al instante.';
+   const after=await fetchLive(true);
+   const banner=root.querySelector('[data-live-change]');
+   if(banner){banner.hidden=false;banner.innerHTML='✅ <b>'+esc(d.duplicate?'Ya estaba abierta, no se duplicó':'Incidencia recibida')+' · '+esc(fmtDate(new Date().toISOString()))+'</b> '+esc(d.message||'');}
+   status('Reclamo registrado. Ahora sí: en vivo monitoreando cambios reales.');
+   showToast(d.duplicate?'Ya tienes esta incidencia abierta':'✅ Incidencia recibida en KraveAI');
+  }else if(opts.form&&!first.incident){
+   const result=root.querySelector('[data-live-result]');
+   result.innerHTML=`<button type="button" class="btn primary" data-live-go-form>✍️ Crear incidencia</button>`;
+   result.querySelector('[data-live-go-form]').onclick=async()=>{closeLiveIncident();await openIncidents(true);const sel=document.getElementById('incOrder');if(sel)sel.value=orderId;document.getElementById('incDesc')?.focus();};
+  }
+  if(!st.finished){
+   st.timers.push(setInterval(clock,1000));
+   st.timers.push(setInterval(async()=>{
+    if(st.closed||st.finished||st.creating||!document.body.contains(root))return;
+    try{await fetchLive(false);}catch(e){status('Monitoreando · no se pudo actualizar: '+brandText(e.message));}
+   },12000));
   }
  }catch(e){
   status('No se pudo abrir el seguimiento');
