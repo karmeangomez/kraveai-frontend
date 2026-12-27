@@ -22,7 +22,7 @@ const defaultQty=s=>s?.defaultQuantity??s?.min??null;
 const COINS_PER_MXN=10;
 const MIN_RECHARGE_COINS=10000;
 const effectiveMin=s=>Math.max(Number(s?.min||1),s?.minChargeCoins&&s?.salePricePer1000?Math.ceil(Number(s.minChargeCoins)/Number(s.salePricePer1000)*1000):1);
-const orderTotal=(s,qty)=>{const v=Number(s?.salePricePer1000||0)*Number(qty||0)/1000;return s?.network==='whatsapp'?Math.ceil(v*10-1e-9)/10:Math.round(v*100)/100;};
+const orderTotal=(s,qty)=>{const v=Number(s?.salePricePer1000||0)*Number(qty||0)/1000;return Math.ceil(v*10-1e-9)/10;}; /* v252: mismo redondeo hacia arriba que el servidor */
 const OWN_IG_SERVICE_ID=-1001,OWN_IG_PRICE_COINS=500,OWN_IG_MAX_COMMENTS=200;
 const isOwnIgService=s=>!!s&&(s.ownAccounts===true||Number(s.id)===OWN_IG_SERVICE_ID);
 const ownIgService=()=>({id:OWN_IG_SERVICE_ID,name:'Instagram Custom Comments Cuentas propias',category:'Instagram Comentarios personalizados cuentas propias',network:'instagram',type:'comments',customComments:true,ownAccounts:true,min:1,max:OWN_IG_MAX_COMMENTS,defaultQuantity:2,refill:false,cancel:false,dripfeed:false,salePricePer1000:OWN_IG_PRICE_COINS*1000,currency:'COINS',coinsPerMXN:COINS_PER_MXN,enabled:true,priceSource:'own',minChargeCoins:null,stats:{speedLabel:'Ritmo humano · cola segura',startLabel:'Inicio en minutos',score:99,badges:['own'],nonDrop:true,real:true}});
@@ -474,10 +474,9 @@ async function loadOwnAccounts(){
 
 /* ===== ✨ Combos Premium por red (lógica IG adaptada) =====
    Solo redes donde un mismo link recibe varias partes reales. Cada parte
-   usa el servicio combo-fast del servidor. Instagram conserva mitad de
-   precio; fuera de IG cada parte cobra el mayor entre mitad y el piso
-   rentable del servidor, y si no cabe en el tope se muestra apagada.
-   fijo de 5,000 coins y comentarios personalizados con visión. */
+   usa el servicio combo-fast del servidor. v252: cada parte cobra el
+   mayor entre mitad y el piso rentable del servidor en todas las redes;
+   Pequeño IG fijo de 5,000 coins y comentarios con visión. */
 const COMBO_TYPES=[['likes','❤️ Me gusta'],['views','▶️ Vistas'],['comments','💬 Comentarios'],['saves','🔖 Guardados'],['shares','↗️ Compartidos'],['followers','👥 Seguidores']];
 const COMBO_DEFS_FRONT={
  instagram:{sizes:[5000,10000,25000,50000],base:'me gusta base',ratios:{likes:1,views:20,comments:.01,saves:.15,shares:.10},linkLabel:'Link de la foto o video',placeholder:'https://www.instagram.com/p/… o /reel/…',ratioText:'vistas ×20 · guardados 15% · compartidos 10% · comentarios 1% (mín. 100) de los me gusta'},
@@ -537,7 +536,7 @@ function comboPlan(){
  const base=comboSizeValue(net);
  const include=comboIncludeValue(net);
  const fixedSmall=net==='instagram'&&base===5000;
- const fixedCoins=kind==='foto'?{likes:4800,comments:100,saves:70,shares:30}:{likes:2400,views:2400,comments:100,saves:70,shares:30};
+ const fixedCoins=kind==='foto'?{likes:4700,comments:180,saves:90,shares:30}:{likes:2400,views:2300,comments:180,saves:90,shares:30};
  const rows=[],off=[];
  for(const type of Object.keys(def.ratios)){
   const label=comboTypeLabel(net,type);
@@ -547,13 +546,13 @@ function comboPlan(){
    if(net==='spotify'&&(type==='saves'||type==='followers')){off.push({type,label,reason:type==='saves'?'Solo en canción/álbum':'Solo en artista/playlist',locked:true});continue;}
   }
   const svc=comboRecommended(net,type,kind,base);
-  if(!svc){off.push({type,label,reason:net==='instagram'?'Sin opción rentable a mitad de precio':'Sin opción rentable para el combo',locked:true});continue;}
+  if(!svc){off.push({type,label,reason:'Sin opción rentable para el combo',locked:true});continue;}
   let qty=Math.round(base*def.ratios[type]);
   if(type==='comments')qty=Math.min(Math.max(qty,100),300);
   qty=Math.max(qty,NETWORK_MINIMUMS_FRONT[type]||1);
   qty=Math.max(effectiveMin(svc),Math.min(svc.max,qty));
   const full=orderTotal(svc,qty);
-  const comboCoins=fixedSmall?fixedCoins[type]:net==='instagram'?Math.round(full/2*100)/100:Math.ceil(Number(svc.comboPricePer1000||svc.salePricePer1000||0)*qty/1000*100-1e-9)/100;
+  const comboCoins=fixedSmall?fixedCoins[type]:Math.ceil(Number(svc.comboPricePer1000||svc.salePricePer1000||0)*qty/1000*10-1e-9)/10;
   rows.push({type,label,svc,qty,fullCoins:full,coins:comboCoins});
  }
  const fullTotal=Math.round(rows.reduce((a,r)=>a+r.fullCoins,0)*100)/100;
@@ -572,24 +571,24 @@ function renderCombo(box,groups){
  const sizeNames=['Pequeño','Mediano','Grande','Artista'];
  box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="${esc(title)}">
   <div class="smm-context"><span class="smm-context-logo"><svg aria-hidden="true"><use href="${NET_ICON[net]||''}"></use></svg></span>
-  <span class="smm-context-main"><b>${esc(NET_ES[net]||net)}</b><small>${esc(title)} · todo junto${isIg?' a mitad de precio':' con precio rentable'}</small></span>
+  <span class="smm-context-main"><b>${esc(NET_ES[net]||net)}</b><small>${esc(title)} · todo junto con precio rentable</small></span>
   <button type="button" class="smm-change" id="smmChange">Redes</button></div>
   <label class="smm-field"><span>Servicio</span><select class="input" id="smmGroup" aria-label="Servicio de ${esc(NET_ES[net]||net)}">
    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ '+esc(title)+' · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
   </select>${serviceHintHtml(networkGroups,net)}</label>
-  <div class="smm-combo-head"><b>✨ ${esc(title)}</b><small>Pega un solo link y KraveAI reparte proporcional con el servicio más rápido que deja buena ganancia en cada parte. ${plan.fixedSmall?'<b>Pequeño: precio fijo de 5,000 coins en foto o video.</b>':isIg?'<b>Combo a mitad de precio en coins (-50%).</b>':'<b>Precio combo rentable en coins'+(plan.discountPct?' (-'+plan.discountPct+'% en este tamaño)':'')+'.</b>'} Puedes apagar lo que no quieras. Cada parte queda como pedido en Pedidos, bajo guardia y rescate.</small></div>
+  <div class="smm-combo-head"><b>✨ ${esc(title)}</b><small>Pega un solo link y KraveAI reparte proporcional con el servicio más rápido que deja buena ganancia en cada parte. ${plan.fixedSmall?'<b>Pequeño: precio fijo de 5,000 coins en foto o video.</b>':'<b>Precio combo rentable en coins'+(plan.discountPct?' (-'+plan.discountPct+'% en este tamaño)':'')+'.</b>'} Puedes apagar lo que no quieras. Cada parte queda como pedido en Pedidos, bajo guardia y rescate.</small></div>
   <label class="smm-field"><span>🔗 ${esc(def.linkLabel)}</span><input class="input" id="comboLink" type="url" inputmode="url" placeholder="${esc(def.placeholder)}" value="${esc(plan.link)}" autocomplete="off" autocapitalize="none" spellcheck="false">${kraveRecentLinksHtml('comboLink')}
   <small class="smm-custom-hint" id="comboKind">${plan.link?(linkOk?(isIg?`Detectado: <b>${plan.kind==='video'?'▶️ Video / reel':plan.kind==='foto'?'📷 Foto':'📷▶️ Foto/video (link de Compartir)'}</b>`:'✅ Link correcto de '+esc(NET_ES[net]||net)):'⚠️ Pega un link correcto de '+esc(NET_ES[net]||net)+' como el ejemplo'):'Pega el link y el combo se adapta solo.'}</small></label>
   ${isIg?`<div class="smm-analysis" id="comboAnalysis">${state.comboAnalysis?analysisHtml(state.comboAnalysis):'<small>👀 Los comentarios se generan de la foto al pegar el link.</small>'}</div>`:''}
   <label class="smm-field"><span>Tamaño del combo</span><select class="input" id="comboBudget">
    ${def.sizes.map((sz,i)=>`<option value="${sz}" ${plan.base===sz?'selected':''}>${sizeNames[i]} · ${sz.toLocaleString('es-MX')} ${esc(def.base)}${isIg&&sz===5000?' · 5,000 coins fijos':''}</option>`).join('')}</select>
-  <small class="smm-custom-hint">Reparto proporcional natural: ${esc(def.ratioText)} (con mínimos de cada servicio). Total combo ${plan.fixedSmall?'<b>precio fijo</b>':isIg?'<b>-50%</b>':plan.discountPct?'<b>-'+plan.discountPct+'%</b>':'<b>precio rentable</b>'}: ${plan.fullTotal>plan.total?'<s>🪙 '+coinsFmt(plan.fullTotal)+' coins</s> → ':''}<b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
+  <small class="smm-custom-hint">Reparto proporcional natural: ${esc(def.ratioText)} (con mínimos de cada servicio). Total combo ${plan.fixedSmall?'<b>precio fijo</b>':plan.discountPct?'<b>-'+plan.discountPct+'%</b>':'<b>precio rentable</b>'}: ${plan.fullTotal>plan.total?'<s>🪙 '+coinsFmt(plan.fullTotal)+' coins</s> → ':''}<b>🪙 ${coinsFmt(plan.total)} coins</b></small></label>
   <div class="smm-combo-rows">${plan.rows.map(r=>`<label class="smm-combo-row"><input type="checkbox" data-combo-type="${r.type}" checked><span><b>${r.label}</b><small>⚡ El más rápido rentable · código #${r.svc.id} · ${esc(serviceTimeLabel(r.svc,r.qty))}${r.svc.stats?.speedLabel&&!/no indicada|según panel/.test(r.svc.stats.speedLabel)?' · ⚡ '+esc(r.svc.stats.speedLabel):' · ⚡ velocidad no indicada'} · mín. ${effectiveMin(r.svc).toLocaleString('es-MX')} · ♻ ${esc(guaranteeOf(r.svc))} · ${r.svc.cancel?'cancelación disponible':'sin cancelación'}</small></span><span class="smm-combo-num"><b>${r.qty.toLocaleString('es-MX')}</b><small>${r.fullCoins>r.coins?'<s>🪙 '+coinsFmt(r.fullCoins)+'</s> → ':''}🪙 ${coinsFmt(r.coins)} coins</small></span></label>`).join('')||'<p class="muted">Activa al menos un servicio.</p>'}
   ${plan.off.map(r=>`<label class="smm-combo-row is-off"><input type="checkbox" data-combo-type="${r.type}" ${r.locked?'disabled':''}><span><b>${r.label}</b><small>${esc(r.reason)}</small></span></label>`).join('')}</div>
   ${isIg&&plan.include.comments?`<label class="smm-field smm-custom-comments"><span>Comentarios del Servicio Premium Artista (puedes editarlos)</span><textarea class="input" id="comboComments" rows="6" maxlength="50000" placeholder="Se generan al pegar el link, uno por línea">${esc(state.comboComments)}</textarea><small class="smm-custom-hint" id="comboCommentsHint"></small></label>
   <button type="button" class="btn smm-generate-comments" id="comboOtherComments">✨ Otros comentarios</button>`:''}
   ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>${bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para el combo':'Saldo después: '+coinsFmt(bal-plan.total)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
-  <button type="button" class="btn primary smm-send${missing>0?' is-blocked':''}" id="comboOrder" ${state.comboSending?'disabled':''}>${missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):state.admin?'Enviar combo ahora · 🪙 '+coinsFmt(plan.total)+' coins':(plan.fixedSmall?'Pagar combo precio fijo · 🪙 ':isIg?'Pagar combo -50% · 🪙 ':'Pagar combo rentable · 🪙 ')+coinsFmt(plan.total)+' coins y enviar todo'}</button>
+  <button type="button" class="btn primary smm-send${missing>0?' is-blocked':''}" id="comboOrder" ${state.comboSending?'disabled':''}>${missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):state.admin?'Enviar combo ahora · 🪙 '+coinsFmt(plan.total)+' coins':(plan.fixedSmall?'Pagar combo precio fijo · 🪙 ':'Pagar combo rentable · 🪙 ')+coinsFmt(plan.total)+' coins y enviar todo'}</button>
   <div class="smm-pay"></div></section>`;
  const groupEl=document.getElementById('smmGroup');
  groupEl.onchange=e=>{state.group=e.target.value;state.expanded=false;const opts=groupServices(state.group);const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts[0];state.selected=best?.id??null;state.quantity=defaultQty(best);render();};
@@ -673,7 +672,7 @@ function renderCombo(box,groups){
    }
    const ok=await new Promise(resolve=>{
      showPay(`<div class="smm-payment" role="alertdialog"><b>${state.admin?'¿Enviar el combo ahora?':'¿Pagar '+coinsFmt(plan2.total)+' coins y enviar todo?'}</b>
-     <p>${plan2.fixedSmall?'Pequeño precio fijo (foto o video):':isIg?'Combo a mitad de precio (-50%):':'Combo precio rentable'+(plan2.discountPct?' (-'+plan2.discountPct+'%)':'')+':'} ${plan2.fullTotal>plan2.total?'<s>🪙 '+coinsFmt(plan2.fullTotal)+' coins</s> → ':''} <b>🪙 ${coinsFmt(plan2.total)} coins</b><br>${plan2.rows.map(r=>`${r.label} · código #${r.svc.id} · ${esc(serviceTimeLabel(r.svc,r.qty))}: <b>${r.qty.toLocaleString('es-MX')}</b> · 🪙 ${coinsFmt(r.coins)}`).join('<br>')}<br>Link: ${esc(link2)}${state.admin?'':`<br>Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-plan2.total)} coins</b>`}</p>
+     <p>${plan2.fixedSmall?'Pequeño precio fijo (foto o video):':'Combo precio rentable'+(plan2.discountPct?' (-'+plan2.discountPct+'%)':'')+':'} ${plan2.fullTotal>plan2.total?'<s>🪙 '+coinsFmt(plan2.fullTotal)+' coins</s> → ':''} <b>🪙 ${coinsFmt(plan2.total)} coins</b><br>${plan2.rows.map(r=>`${r.label} · código #${r.svc.id} · ${esc(serviceTimeLabel(r.svc,r.qty))}: <b>${r.qty.toLocaleString('es-MX')}</b> · 🪙 ${coinsFmt(r.coins)}`).join('<br>')}<br>Link: ${esc(link2)}${state.admin?'':`<br>Saldo: <b>${coinsFmt(state.wallet?.coins)} coins</b> → después: <b>${coinsFmt(Number(state.wallet?.coins||0)-plan2.total)} coins</b>`}</p>
      <div class="smm-confirm-row"><button class="btn" type="button" id="comboNo">No, cancelar</button><button class="btn primary" type="button" id="comboYes">${state.admin?'Sí, enviar todo':'Sí, pagar y enviar todo'}</button></div></div>`);
      document.getElementById('comboYes').onclick=()=>resolve(true);
      document.getElementById('comboNo').onclick=()=>resolve(false);
@@ -1079,7 +1078,7 @@ function paintOrders(box,d,cached=false){
    <div class="smm-orders-head"><div><b>${state.admin?'Pedidos · Admin':'Mis pedidos'}</b><small>${'Seguimiento KraveAI'} · actualizado ${esc(fmtDate(d.checkedAt))}</small></div><button class="btn" id="ordersRefresh" type="button">↻ Actualizar</button></div><div class="smm-incident-tabs"><button type="button" class="active">📦 Pedidos</button><button type="button" id="openIncidentsTab">⚠️ Incidencias automáticas${d.openIncidents?' · '+d.openIncidents:''}</button></div>
    ${list.length?list.map(o=>{const[st,cls]=orderStatus(o);const qty=Number(o.quantity||0),delivered=o.remains!=null?Math.max(0,qty-Number(o.remains)):(o.delivered==null?null:Number(o.delivered)),pct=qty&&delivered!=null?Math.min(100,Math.round(delivered/qty*100)):o.percent;const canRetry=!!state.admin&&o.status==='send_failed'&&!o.providerOrder&&!o.ownService&&o.username&&o.username!=='Admin'&&Number(o.coinsCharged||0)>0&&Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0);const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};
     return `<article class="smm-order-card">
-     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}${o.combo?' · ✨ Servicio Premium Artista '+(o.comboDiscount||'-50%'):''}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
+     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}${o.combo?' · ✨ Servicio Premium Artista '+(o.comboDiscount||'precio combo rentable'):''}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
      <b>${esc(o.serviceName?categoryLabel(o.serviceName):shortName(svc))}</b>
      <div class="smm-order-grid">
       <span><small>Cantidad</small><b>${Number(o.quantity||0).toLocaleString('es-MX')}</b></span>
