@@ -5,7 +5,7 @@ workers_dev = true
 
 [vars]
 SMM_PROVIDER_URL = "https://smmprovider.co/api/v2"
-ALLOWED_ORIGINS = "https://kraveai.netlify.app"
+ALLOWED_ORIGINS = "https://kraveai.netlify.app,https://kraveai.web.app,https://kraveai.firebaseapp.com"
 
 # Create a KV namespace and bind it as KRAVE_SMM, then fill its id here
 # (or bind it in the Cloudflare dashboard: Settings > Bindings > KV namespace).
@@ -24,3 +24,9 @@ binding = "AI"
 
 [triggers]
 crons = ["* * * * *"]
+
+# v257: fetch() a otro Worker de la misma cuenta vía workers.dev devuelve 404;
+# el relay Chromium se invoca por service binding.
+[[services]]
+binding = "LIVE_RELAY_SVC"
+service = "kraveai-live-relay"

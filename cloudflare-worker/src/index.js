@@ -1553,7 +1553,10 @@ async function liveRelayFetch(env,method,path,bodyObj){
  const sig=liveB64url(await crypto.subtle.sign('Ed25519',key,new TextEncoder().encode(message)));
  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),8000);
  try{
-  const res=await fetch('https://kraveai-live-relay.karmeang99.workers.dev'+path,{method,signal:ctl.signal,headers:{'content-type':'application/json','x-krave-live-ts':ts,'x-krave-live-nonce':nonce,'x-krave-live-sig':sig},body:method==='GET'?undefined:body});
+  /* v257: fetch() a otro Worker de la misma cuenta vía workers.dev devuelve 404;
+     se usa service binding LIVE_RELAY_SVC → kraveai-live-relay. */
+  const relayFetch=env.LIVE_RELAY_SVC?env.LIVE_RELAY_SVC.fetch.bind(env.LIVE_RELAY_SVC):fetch;
+  const res=await relayFetch('https://kraveai-live-relay.karmeang99.workers.dev'+path,{method,signal:ctl.signal,headers:{'content-type':'application/json','x-krave-live-ts':ts,'x-krave-live-nonce':nonce,'x-krave-live-sig':sig},body:method==='GET'?undefined:body});
   const data=await res.json().catch(()=>({}));
   return{status:res.status,data};
  }finally{clearTimeout(timer);}
@@ -4114,6 +4117,137 @@ function withStore(env){
   return new Proxy(env,{get(t,p){return p==='KRAVE_SMM'?store:t[p];}});
 }
 
+/* ===== v258: Equipo completo de IAs KraveAI =====
+   Orquestador real sobre flujos existentes. Las IAs proponen/preparan;
+   el cerebro limita datos por rol/cliente y verifica guardas antes de
+   cualquier acción de dinero. Ninguna IA acredita coins, cobra, reembolsa
+   ni envía pedidos por esta ruta: eso sigue en los flujos ya auditados
+   (margen v252 + reserva v250 + aprobación Admin). */
+const AI_TEAM_VERSION='v258';
+const AI_TEAM_ROLES=[
+ {id:'brain',name:'Cerebro central · Kravion Supremo',icon:'🧠',scope:'Orquesta, limita datos y verifica guardas',tools:['route','permissions','audit','money_guard'],can:['enrutar','auditar','bloquear acciones sin guarda'],cannot:['cobrar solo','acreditar coins','saltar margen/reserva']},
+ {id:'support',name:'Soporte Kravion 24/7',icon:'🛡️',scope:'Solo datos del cliente que escribe',tools:['support.resolve','orders.own','live.open'],can:['diagnosticar','mandar a Ver en vivo','escalar a Admin'],cannot:['ver otros clientes','regalar coins']},
+ {id:'guardian',name:'Guardián de pedidos',icon:'👁️',scope:'Refill, parciales, caídas, Speed Up y reembolsos',tools:['incidents.list','ticket.queue','refill.check','rescue.guard'],can:['detectar','encolar reclamo','seguir respuesta'],cannot:['cancelar pedidos nuevos/de hoy/en vivo','duplicar tickets']},
+ {id:'comments',name:'Comentarios por visión',icon:'💬',scope:'Foto/video verificado antes de escribir',tools:['vision.analyze','comments.generate'],can:['generar comentarios editables con visión'],cannot:['inventar sin visión','usar caption como hecho']},
+ {id:'sales',name:'Ventas y recomendación',icon:'✨',scope:'Red, coins, velocidad y margen seguro',tools:['catalog.search','catalog.recommended'],can:['recomendar en coins','filtrar por presupuesto'],cannot:['mostrar costo interno','bajar de 73.248% de margen']},
+ {id:'antifraud',name:'Antifraude',icon:'🔎',scope:'Comprobantes, recargas y abuso',tools:['receipt.hash','fraud.check'],can:['marcar riesgo','pedir override Admin'],cannot:['acreditar coins','aprobar pagos']},
+ {id:'content',name:'Contenido',icon:'📣',scope:'Textos IG/TikTok/WhatsApp honestos',tools:['content.draft'],can:['preparar textos','variantes por red'],cannot:['prometer alcance/resultados','publicar sin aprobación']},
+ {id:'analyst',name:'Analista',icon:'📊',scope:'Ventas, fallos, clientes, margen y reserva',tools:['orders.metrics','catalog.margin','reserve.status_admin'],can:['resumir datos reales','alertar riesgo'],cannot:['inventar métricas','mostrar reserva a clientes']}
+];
+const aiRole=id=>AI_TEAM_ROLES.find(r=>r.id===id)||AI_TEAM_ROLES[0];
+function aiNormText(t){return String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+function aiClassify(text){
+ const t=aiNormText(text);
+ if(/(comprobante|fraude|repetido|recarga sospechosa|abuso|pago no|no llego mi pago)/.test(t))return'antifraud';
+ if(/(comentario|comenta|foto|reel|video.*coment)/.test(t))return'comments';
+ if(/(publica|publicacion|texto para|copy|caption|whatsapp.*mensaje|contenido|post)/.test(t))return'content';
+ if(/(analiza|analisis|estadistica|cuanto vend|que vende|fallo|margen|saldo operativo|reserva|reporte)/.test(t))return'analyst';
+ if(/(refill|reposicion|parcial|caida|cayo|speed|ticket|incidencia|reembolso|atorado|lento|no inicio|no llega)/.test(t))return'guardian';
+ if(/(precio|cuesta|recomienda|servicio|seguidores|likes|vistas|guardados|compartidos|combo|presupuesto|coins)/.test(t))return'sales';
+ if(/(equipo|ias|inteligencias|quien hace|roles)/.test(t))return'brain';
+ return'support';
+}
+async function aiAuditRead(env){try{const a=await env.KRAVE_SMM.get('ai-team-audit','json');return Array.isArray(a)?a:[];}catch{return[];}}
+async function aiAudit(env,{role,intent,username,admin,summary,outcome='ok'}){
+ const entry={id:'AI-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase(),at:new Date().toISOString(),role,intent:intent||role,username:admin?'Admin':(username||null),admin:!!admin,summary:brandText(String(summary||'').slice(0,240)),outcome};
+ try{const all=await aiAuditRead(env);all.unshift(entry);await env.KRAVE_SMM.put('ai-team-audit',JSON.stringify(all.slice(0,120)));}catch{}
+ return entry;
+}
+function aiOrderMetrics(orders){
+ const byStatus={},byNetwork={},byType={};let coins=0,refunded=0,openIncidents=0,ticketPending=0,refill=0,partial=0;
+ for(const o of orders){const st=String(o.providerStatus||o.status||'sin estado');byStatus[st]=(byStatus[st]||0)+1;byNetwork[o.network||'sin red']=(byNetwork[o.network||'sin red']||0)+1;byType[o.type||'otro']=(byType[o.type||'otro']||0)+1;coins+=Number(o.coinsCharged||o.amountCoins||0);refunded+=Number(o.coinsRefunded||0);if(/partial/i.test(st))partial++;for(const i of (o.incidents||[])){if(i.status!=='resolved'){openIncidents++;if(ticketNeeded(o,i))ticketPending++;if(i.refillId)refill++;}}}
+ const top=obj=>Object.entries(obj).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,count])=>({name,count}));
+ return{orders:orders.length,coinsCharged:Math.round(coins*100)/100,coinsRefunded:Math.round(refunded*100)/100,openIncidents,ticketPending,refillInProgress:refill,partial,byStatus:top(byStatus),byNetwork:top(byNetwork),byType:top(byType)};
+}
+async function aiTeamStatus(env,account,admin){
+ const [allOrders,allRecharges,audit,services]=await Promise.all([
+  listOrders(env).catch(()=>[]),listRecharges(env,admin?null:account.username).catch(()=>[]),aiAuditRead(env),catalog(env).catch(()=>[])]);
+ const orders=admin?allOrders:allOrders.filter(o=>o.username===account.username);
+ const metrics=aiOrderMetrics(orders);
+ const priced=(services||[]).filter(x=>x._effEnabled&&x._effPrice>0);
+ const below=priced.filter(x=>x._effPrice+1e-9<(x._minSafePrice||0)).length;
+ const recommended=(services||[]).filter(x=>x._stats?.badges?.includes('recommended')).length;
+ const pendingReceipts=allRecharges.filter(r=>r.status==='receipt_uploaded').length;
+ const flagged=allRecharges.filter(r=>r.fraud?.level&&r.fraud.level!=='ok').length;
+ const reserve=admin?await adminReserveStatus(env).catch(()=>null):null;
+ const lastByRole={};for(const a of audit){if(!admin&&a.username!==account.username)continue;if(!lastByRole[a.role])lastByRole[a.role]=a;}
+ const state={
+  brain:{status:'activo',metric:audit.length?`${audit.length} decisiones auditadas`:'sin decisiones todavía',detail:'Verifica margen, reserva y permisos antes de dinero'},
+  support:{status:'activo',metric:`${metrics.openIncidents} incidencia(s) abierta(s)`,detail:admin?'Ve todos los hilos':'Solo ve tu cuenta'},
+  guardian:{status:'activo',metric:`${metrics.ticketPending} reclamo(s) en cola · ${metrics.refillInProgress} reposición(es)`,detail:'Nunca cancela pedidos nuevos/de hoy/en vivo'},
+  comments:{status:env.AI?'activo':'base sin visión',metric:env.AI?'Visión configurada':'Sin datos de visión configurada',detail:'Sin visión verificada no inventa comentarios'},
+  sales:{status:services?.length?'activo':'sin datos',metric:services?.length?`${services.length} servicios · ${recommended} recomendados`:'Catálogo sin datos',detail:'Precios solo en coins · margen mínimo 73.248%'},
+  antifraud:{status:'activo',metric:`${pendingReceipts} comprobante(s) pendiente(s) · ${flagged} con riesgo`,detail:'Marca riesgo; no acredita coins'},
+  content:{status:'lista para preparar',metric:'Borradores IG/TikTok/WhatsApp',detail:'No publica ni promete resultados sin aprobación'},
+  analyst:{status:orders.length?'activo':'sin datos',metric:orders.length?`${metrics.orders} pedidos · 🪙 ${metrics.coinsCharged} coins`:'Sin pedidos registrados',detail:admin?(reserve?`Reserva ${reserve.level}`:'Reserva sin datos'):'Solo métricas de tu cuenta'}
+ };
+ return{ok:true,version:AI_TEAM_VERSION,checkedAt:new Date().toISOString(),admin:!!admin,username:admin?'Admin':account.username,
+  guardrails:{money:'Ninguna IA cobra, acredita o reembolsa sola',margin:'73.248% mínimo',reserve:admin?'Guardia de reserva activa':'No visible para clientes',privacy:admin?'Admin ve todo':'Cliente solo ve lo suyo'},
+  roles:AI_TEAM_ROLES.map(r=>({...r,...state[r.id],lastAction:lastByRole[r.id]?{at:lastByRole[r.id].at,summary:lastByRole[r.id].summary,outcome:lastByRole[r.id].outcome}:null})),
+  metrics,catalog:{total:services?.length||0,priced:priced.length,belowMarginFloor:below,recommended},
+  antifraud:{pendingReceipts,flagged},
+  ...(admin?{reserve:reserve?{level:reserve.level,balanceUSD:reserve.balanceUSD,coinsInCirculation:reserve.coinsInCirculation,combosCoveredVideo:reserve.combosCoveredVideo,combosCoveredPhoto:reserve.combosCoveredPhoto}:null}:{}),
+  audit:(admin?audit:audit.filter(a=>a.username===account.username)).slice(0,20)};
+}
+async function aiSalesRecommend(env,text){
+ const t=aiNormText(text);
+ const network=/tiktok/.test(t)?'tiktok':/youtube/.test(t)?'youtube':/facebook/.test(t)?'facebook':/spotify/.test(t)?'spotify':/telegram/.test(t)?'telegram':/kwai/.test(t)?'kwai':/(^|\s)x(\s|$)|twitter/.test(t)?'x':'instagram';
+ const type=/seguidor|followers|suscriptor|miembro/.test(t)?'followers':/vista|views|reproduccion/.test(t)?'views':/comentario/.test(t)?'comments':/guardado/.test(t)?'saves':/compartido/.test(t)?'shares':/like|me gusta/.test(t)?'likes':null;
+ const budgetMatch=t.replace(/,/g,'').match(/(\d+(?:\.\d+)?)\s*(coins|monedas)/);const budget=budgetMatch?Number(budgetMatch[1]):null;
+ const services=await catalog(env).catch(()=>[]);
+ let rows=(services||[]).filter(s=>s.network===network&&(!type||s.type===type)&&s._effEnabled&&s._effPrice>0&&s._effPrice+1e-9>=(s._minSafePrice||0));
+ rows.sort((a,b)=>Number(b._stats?.badges?.includes('recommended')||0)-Number(a._stats?.badges?.includes('recommended')||0)||(b._stats?.convenience||0)-(a._stats?.convenience||0)||a._effPrice-b._effPrice);
+ if(budget)rows=rows.filter(s=>mxnToCoins(s._effPrice)<=budget||s._stats?.badges?.includes('recommended'));
+ const picks=rows.slice(0,5).map(s=>({id:s.id,code:'#'+s.id,name:brandText(s.name),network:s.network,type:s.type,coinsPer1000:mxnToCoins(s._effPrice),min:s.min,refill:!!s.refill,cancel:!!s.cancel,speed:s._stats?.speedLabel||'Velocidad no indicada',recommended:!!s._stats?.badges?.includes('recommended')}));
+ return{network,type,budgetCoins:budget,picks};
+}
+function aiContentDrafts(text){
+ const topic=brandText(String(text||'').replace(/^(haz|crea|prepara|escribe|publica|texto para|contenido para)\s+/i,'').trim().slice(0,120))||'tu próximo lanzamiento';
+ return[
+  {network:'Instagram',text:`✨ ${topic}\nYa está aquí. Escríbenos por WhatsApp y te ayudamos a elegir la mejor opción para tu cuenta.`},
+  {network:'TikTok',text:`${topic} 👀\n¿Quieres que te recomendemos la opción ideal? Mándanos mensaje y lo revisamos contigo.`},
+  {network:'WhatsApp',text:`Hola 👋 Sobre ${topic}: dime tu red y qué buscas —seguidores, vistas, likes o combo— y te recomiendo la opción en coins que mejor te convenga.`}
+ ];
+}
+async function aiTeamRoute(env,account,admin,input){
+ const text=String(input.text||input.message||'').trim().slice(0,1000);
+ if(!text)throw Object.assign(new Error('Escribe qué necesitas'),{status:400});
+ const roleId=AI_TEAM_ROLES.some(r=>r.id===input.role)?input.role:aiClassify(text);
+ const role=aiRole(roleId);let reply='',data={},action=null;
+ if(roleId==='brain'){
+  const st=await aiTeamStatus(env,account,admin);data={roles:st.roles.map(r=>({id:r.id,name:r.name,status:r.status,metric:r.metric})),guardrails:st.guardrails};
+  reply='Equipo KraveAI activo: '+st.roles.map(r=>`${r.icon} ${r.name} (${r.status})`).join(' · ')+'. Ninguna IA mueve dinero sola; yo verifico margen, reserva y permisos.';
+ }else if(roleId==='support'||roleId==='guardian'){
+  const aiRoleId=aiClassify(text);const resolved=await supportResolve(env,account,text,admin);const aiEntry=await aiAudit(env,{role:aiRoleId,intent:aiRoleId,username:account.username,admin,summary:'Soporte: '+text.slice(0,120),outcome:resolved.escalate?'escalated':'ok'});resolved.team={version:AI_TEAM_VERSION,role:aiRoleId,auditId:aiEntry.id};reply=resolved.reply;data={supportAction:resolved.action,agent:resolved.agent||null};
+  const orders=(await listOrders(env).catch(()=>[])).filter(o=>admin||o.username===account.username);
+  const open=orders.find(o=>(o.incidents||[]).some(i=>i.status!=='resolved'));
+  if(open){action={type:'open_live',label:'🔴 Ver en vivo cómo lo resuelvo',orderId:open.id};data.openOrderId=open.id;}
+ }else if(roleId==='comments'){
+  const link=(text.match(/https?:\/\/\S+/)||[])[0]||'';
+  if(link&&/instagram\.com/i.test(link)){
+   const analyzed=await analyzeIgLink(env,link).catch(()=>null);
+   if(analyzed?.read){const comments=naturalComments(analyzed.name||'',analyzed.context||'',10,analyzed.details||[],Date.now(),analyzed.username||'',analyzed.gender||'',[],analyzed.caption||'');data={verified:true,seen:analyzed.context||analyzed.name||'foto/video verificado',comments};reply=`Foto/video verificado. Te preparé ${comments.length} comentarios editables basados solo en lo que se vio.`;}
+   else{data={verified:false};reply='No pude verificar la foto/video con visión, así que no generé comentarios inventados. Sube la foto o escribe qué se ve y genero sobre eso.';}
+  }else{data={verified:false,needs:'link o foto'};reply='Pásame el link de Instagram o sube la foto. Sin visión verificada no invento comentarios.';}
+ }else if(roleId==='sales'){
+  data=await aiSalesRecommend(env,text);
+  reply=data.picks.length?`Te recomiendo estas opciones ${data.network}${data.type?' · '+data.type:''} en coins, ya con margen seguro verificado:\n`+data.picks.map(p=>`• ${p.code} ${p.name} · 🪙 ${p.coinsPer1000} coins/1,000 · mínimo ${p.min}${p.recommended?' · ★ recomendado':''}`).join('\n'):'Sin datos suficientes en el catálogo para esa búsqueda. Dime red, tipo y presupuesto en coins.';
+ }else if(roleId==='antifraud'){
+  const rs=await listRecharges(env,admin?null:account.username).catch(()=>[]);
+  const flagged=rs.filter(r=>r.fraud?.level&&r.fraud.level!=='ok');
+  data={pendingReceipts:rs.filter(r=>r.status==='receipt_uploaded').length,flagged:flagged.length,...(admin?{flaggedList:flagged.slice(0,10).map(r=>({code:r.code,username:r.username,level:r.fraud.level,reasons:r.fraud.reasons||[]}))}:{})};
+  reply=admin?`Antifraude: ${data.pendingReceipts} comprobante(s) pendiente(s), ${data.flagged} con riesgo. Nada se acredita solo; tu Sí/No sigue mandando.`:`Revisé tus recargas: ${data.pendingReceipts} comprobante(s) en revisión. Si ya pagaste, espera la aprobación de Admin; Kravion no acredita coins solo.`;
+ }else if(roleId==='content'){
+  data={drafts:aiContentDrafts(text)};reply='Te preparé borradores honestos para Instagram, TikTok y WhatsApp. No se publica nada sin tu aprobación.';
+ }else if(roleId==='analyst'){
+  const st=await aiTeamStatus(env,account,admin);data={metrics:st.metrics,catalog:st.catalog,...(admin?{reserve:st.reserve}:{})};
+  reply=st.metrics.orders?`Analista: ${st.metrics.orders} pedidos, 🪙 ${st.metrics.coinsCharged} coins cobrados, 🪙 ${st.metrics.coinsRefunded} regresados, ${st.metrics.openIncidents} incidencia(s) abierta(s) y ${st.metrics.partial} parcial(es). Catálogo bajo margen: ${st.catalog.belowMarginFloor}.`:'Analista: sin pedidos registrados todavía; no invento métricas.';
+ }
+ const audit=await aiAudit(env,{role:roleId,intent:roleId,username:account.username,admin,summary:`${role.name}: ${text.slice(0,120)}`,outcome:'ok'});
+ return{ok:true,version:AI_TEAM_VERSION,role:{id:role.id,name:role.name,icon:role.icon},intent:roleId,reply:brandText(reply),data,action,auditId:audit.id,guardrails:{money:'Sin cobro/acreditación automática',privacy:admin?'Admin':'Solo tu cuenta'}};
+}
+
+
 export default {
   async scheduled(event, env, ctx) { env=withStore(env);
     /* Cola automática exacta: cada minuto procesa comentarios vencidos
@@ -4122,7 +4256,7 @@ export default {
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v256', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v258', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
@@ -4601,6 +4735,13 @@ export default {
         return json(env,req,200,{ok:true,name,context,details,gender,detected:analyzed.detected,analysis:{...analyzed,name,context,details,gender},comments,unique});
       }
       if(action==='intelligence-audit'){if(!admin)return json(env,req,401,{error:'Admin requerido'});return json(env,req,200,await intelligenceAudit(env));}
+      if(action==='ai-team-status'||action==='ai-team-route'||action==='admin-ai-team'){
+        const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);
+        if(!account)return json(env,req,401,{error:'Inicia sesión para usar el equipo KraveAI'});
+        if(action==='admin-ai-team'&&!admin)return json(env,req,401,{error:'Admin requerido'});
+        if(action==='ai-team-route')return json(env,req,200,await aiTeamRoute(env,account,admin,input));
+        return json(env,req,200,await aiTeamStatus(env,account,admin));
+      }
       if(action==='pricing-config'){const cfg=await pricingConfig(env);return json(env,req,200,admin?{ok:true,...cfg,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)}:{ok:true,coinsPerMXN:COINS_PER_MXN,anchorCoins:mxnToCoins(cfg.anchorMXN)});}
       if(action==='set-pricing-config'){if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});const cfg=mergePricing({...await pricingConfig(env),anchorMXN:input.anchorMXN,fxMXN:input.fxMXN,minMargin:input.minMargin,floors:input.floors});await env.KRAVE_SMM.put('pricing-config',JSON.stringify(cfg));invalidateCatalog();return json(env,req,200,{ok:true,...cfg});}
       if(action==='payment-config'){const cfg=await paymentConfig(env);if(admin)return json(env,req,200,{...cfg,methods:methodsForUser(cfg,null)});const u=await sessionUser(env,req);if(!u)return json(env,req,200,{...bankForUser(cfg,{username:'',permissions:{pay:{bank:false,card:false,binance:false,usdt:false}}}),methods:methodsForUser(cfg,{username:'',permissions:{pay:{bank:false,card:false,binance:false,usdt:false}}})});return json(env,req,200,{...bankForUser(cfg,u),methods:methodsForUser(cfg,u),permissions:userPermissions(u)});}
@@ -4725,7 +4866,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         await saveSupportThread(env,thread);
         await notifyKrave(env,['admin'],'support_client','🛡️ Kravion atendió a @'+account.username,`${resolved.level&&resolved.level.rank>0?'◆ '+resolved.level.name+' VIP · prioridad '+resolved.level.priority+' · ':''}${brandText(text).slice(0,140)} → ${resolved.action}${resolved.escalate?' · necesita a Karmean':''}`,'support:'+account.username+':'+Date.now());
         await notifyKrave(env,[account.username],'support_reply','💬 Kravion te respondió',brandText(resolved.reply).slice(0,180),'support-reply:'+account.username+':'+Date.now());
-        return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action,agent:resolved.agent||null});
+        return json(env,req,200,{ok:true,messages:thread.messages.slice(-30),reply:brandText(resolved.reply),action:resolved.action,agent:resolved.agent||null,team:resolved.team||null});
       }
       if(action==='catalog-updates'||action==='catalog-update-post'){
         const account=admin?{username:'Admin',name:'Admin'}:await sessionUser(env,req);

@@ -613,12 +613,13 @@ async function refreshAccountsPanel(opts={}){
  try{
   const refreshOrders=opts.refreshOrders!=null?!!opts.refreshOrders:(accountsCycle%3===0);accountsCycle++;
   let ordersError='';
-  const[usersData,rechargeData,ordersData,ownIgData,reserveData]=await Promise.all([
+  const[usersData,rechargeData,ordersData,ownIgData,reserveData,aiTeamData]=await Promise.all([
    adminApi('admin-list-users',token),
    adminApi('recharges',token).catch(()=>({recharges:[]})),
    adminApi('orders',token,{refresh:refreshOrders}).then(d=>{accountsOrdersCache=Array.isArray(d.orders)?d.orders:[];try{localStorage.setItem('krave_admin_orders_cache',JSON.stringify(accountsOrdersCache.slice(0,100)));}catch(_){}return d;}).catch(e=>{ordersError=kraveBrandText(e.message||'No se pudieron actualizar los pedidos');if(!accountsOrdersCache){try{accountsOrdersCache=JSON.parse(localStorage.getItem('krave_admin_orders_cache')||'[]');}catch(_){accountsOrdersCache=[];}}return{orders:accountsOrdersCache||[]};}),
    adminApi('admin-ig-own-list',token).catch(e=>({accounts:[],tasks:[],ownIgError:e.message||'No se pudo leer el estado'})),
-   adminApi('admin-reserve',token).catch(()=>null)
+   adminApi('admin-reserve',token).catch(()=>null),
+   adminApi('admin-ai-team',token).catch(()=>null)
   ]);
   const users=usersData.users||[],recharges=rechargeData.recharges||[],orders=ordersData.orders||[],ownIgAccounts=ownIgData.accounts||[],ownIgTasks=ownIgData.tasks||[],ownIgQueue=ownIgData.queue||{},ownIgError=ownIgData.ownIgError||'';
   const ownIgReady=a=>!!(a.mode==='muse'&&a.ready);
@@ -629,7 +630,7 @@ async function refreshAccountsPanel(opts={}){
     <div class="krave-ig-mini-head" id="ownIgMiniHead"><span>📸 <b>Perfiles IG</b><small>${ownIgReadyAccounts.length} activa(s) · ${ownIgQueue.waiting||0} en cola</small></span><button type="button" id="ownIgMiniToggle" aria-label="${ownIgMiniState.min?'Expandir':'Minimizar'} ventana">${ownIgMiniState.min?'＋':'−'}</button></div>
     <div class="krave-ig-mini-body">${ownIgAccounts.length?ownIgAccounts.map(a=>{const ready=ownIgReady(a);const st=ready?'🟢 Activa · esperando orden':a.sessionStatus==='vencida'?'❌ Sesión vencida':a.mode==='muse'?'🟠 Esperando inicio de sesión':'⚠️ No activa · añádela en el navegador';return `<div class="krave-ig-mini-profile"><span class="krave-ig-mini-avatar">${escHtml((a.username||'?').slice(0,1).toUpperCase())}</span><span class="krave-ig-mini-meta"><b>@${escHtml(a.username)}</b><small>${st}</small></span><a href="https://www.instagram.com/${ready?escHtml(a.username)+'/':'accounts/login/'}" target="_blank" rel="noopener">Abrir</a></div>`;}).join(''):'<p>Sin perfiles todavía. Añade una cuenta abajo.</p>'}<small class="krave-ig-mini-note">Sesiones guardadas en el navegador de Muse · cola automática</small></div>
   </aside>`;
-  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,ownIgError,ordersError,reserveData,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
+  const signature=JSON.stringify({ownIgAccounts,ownIgTasks,ownIgError,ordersError,reserveData,aiTeamData,users,recharges:recharges.map(({receipt,...r})=>r),orders:orders.map(o=>({id:o.id,username:o.username,status:o.status,providerStatus:o.providerStatus,delivered:o.delivered,remains:o.remains,percent:o.percent,coinsCharged:o.coinsCharged,coinsRefunded:o.coinsRefunded,lastError:o.lastError,createdAt:o.createdAt}))});
   const liveLabel=$('#accountsLiveAt');
   if(opts.silent&&signature===accountsSignature&&liveLabel){liveLabel.textContent='En vivo · actualizado '+fmtDateTime(new Date().toISOString());return;}
   accountsSignature=signature;
@@ -680,6 +681,12 @@ async function refreshAccountsPanel(opts={}){
       </div>
       <small class="krave-reserve-rule">Costo real hoy: Pequeño video ${money(r.comboSmallVideoCostUSD)} · Pequeño foto ${money(r.comboSmallPhotoCostUSD)} (usan servicios distintos). Disponible con colchón: video ${money(r.availableVideoUSD)} · foto ${money(r.availablePhotoUSD)}${r.heldUSD>0?' · apartado en combos en curso: '+money(r.heldUSD):''}. Rojo: saldo &lt; $10 o &lt; 2 Pequeños de la variante cara · Amarillo: &lt; $25 o &lt; 5 · Verde: lo demás.</small>
      </div>`;})():''}
+   ${aiTeamData?`<details class="krave-accounts-section krave-admin-fold krave-ai-team" open><summary><span>🧠 Equipo de IAs KraveAI</span><small>${escHtml(aiTeamData.version||'')} · ${aiTeamData.roles?.length||0} roles · auditoría activa</small></summary>
+    <p class="krave-section-note">Las IAs proponen y preparan; el cerebro verifica margen, reserva y permisos. <b>Ninguna cobra, acredita ni reembolsa sola.</b></p>
+    <div class="krave-ai-grid">${(aiTeamData.roles||[]).map(r=>`<article class="krave-ai-card"><div><span>${escHtml(r.icon||'🤖')}</span><b>${escHtml(r.name)}</b><em>${escHtml(r.status||'sin datos')}</em></div><p>${escHtml(r.scope||'')}</p><strong>${escHtml(r.metric||'Sin datos')}</strong><small>${escHtml(r.detail||'')}</small>${r.lastAction?`<small>Última acción: ${escHtml(fmtDateTime(r.lastAction.at))} · ${escHtml(r.lastAction.summary||'')}</small>`:'<small>Sin acciones auditadas todavía</small>'}</article>`).join('')}</div>
+    <div class="krave-ai-router"><label>Probar enrutamiento del cerebro</label><div><input class="input" id="aiTeamTestText" placeholder="Ej. recomienda Instagram seguidores con 10000 coins" autocomplete="off"><button type="button" class="krave-yes-btn" id="aiTeamTestBtn">Enrutar</button></div><div id="aiTeamTestOut" class="krave-ai-out"></div></div>
+    ${(aiTeamData.audit||[]).length?`<details class="krave-decided"><summary>Últimas decisiones auditadas (${aiTeamData.audit.length})</summary>${aiTeamData.audit.slice(0,10).map(a=>`<div class="krave-decided-row"><span><b>${escHtml(a.role)}</b><small>${escHtml(fmtDateTime(a.at))} · @${escHtml(a.username||'')}</small></span><span>${escHtml(a.summary||'')}</span></div>`).join('')}</details>`:'<p class="krave-section-note">Auditoría: sin decisiones todavía.</p>'}
+   </details>`:''}
    ${ordersError?`<div class="krave-admin-alert">⚠️ Pedidos: mostrando el último dato real (${orders.length}). ${escHtml(ordersError)}</div>`:''}
    ${pending.length?`<div class="krave-admin-alert">🔔 Tienes ${pending.length} pago(s) esperando tu Sí o No.</div>`:'<div class="krave-admin-ok">✅ Todo tranquilo. Nada esperando tu decisión.</div>'}
 
@@ -818,6 +825,8 @@ async function refreshAccountsPanel(opts={}){
    b.disabled=true;try{await adminApi('admin-update-user',token,{username,password:clave,active:true});showToast('🔐 Clave guardada · @'+username+' activa');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
   });
   box.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{const ok=await kraveConfirmDecision({title:'¿Borrar esta cuenta?',body:'Se borrará <b>@'+escHtml(b.dataset.userDelete)+'</b>.',yes:'Sí, borrar',no:'No, volver',danger:true});if(!ok)return;await adminApi('admin-update-user',token,{username:b.dataset.userDelete,delete:true});accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
+  const aiBtn=$('#aiTeamTestBtn');
+  if(aiBtn)aiBtn.onclick=async()=>{const input=$('#aiTeamTestText'),out=$('#aiTeamTestOut'),text=input?.value.trim();if(!text){showToast('Escribe una prueba para el cerebro');input?.focus();return;}aiBtn.disabled=true;if(out)out.textContent='Enrutando…';try{const d=await adminApi('ai-team-route',token,{text});if(out)out.innerHTML=`<b>${escHtml(d.role?.icon||'🧠')} ${escHtml(d.role?.name||d.intent)}</b><p>${escHtml(d.reply||'').replace(/\n/g,'<br>')}</p><small>Auditoría ${escHtml(d.auditId||'')} · sin cobro automático</small>`;accountsSignature='';}catch(e){if(out)out.textContent='❌ '+e.message;}aiBtn.disabled=false;};
   const createBtn=$('#createUserBtn');
   if(createBtn)createBtn.onclick=async()=>{
    const name=$('#newUserName').value.trim(),username=$('#newUsername').value.trim().toLowerCase().replace(/^@/,''),clave=$('#newUserPassword').value;
