@@ -4117,13 +4117,13 @@ function withStore(env){
   return new Proxy(env,{get(t,p){return p==='KRAVE_SMM'?store:t[p];}});
 }
 
-/* ===== v258: Equipo completo de IAs KraveAI =====
+/* ===== v259: Equipo completo de IAs KraveAI =====
    Orquestador real sobre flujos existentes. Las IAs proponen/preparan;
    el cerebro limita datos por rol/cliente y verifica guardas antes de
    cualquier acción de dinero. Ninguna IA acredita coins, cobra, reembolsa
    ni envía pedidos por esta ruta: eso sigue en los flujos ya auditados
    (margen v252 + reserva v250 + aprobación Admin). */
-const AI_TEAM_VERSION='v258';
+const AI_TEAM_VERSION='v259';
 const AI_TEAM_ROLES=[
  {id:'brain',name:'Cerebro central · Kravion Supremo',icon:'🧠',scope:'Orquesta, limita datos y verifica guardas',tools:['route','permissions','audit','money_guard'],can:['enrutar','auditar','bloquear acciones sin guarda'],cannot:['cobrar solo','acreditar coins','saltar margen/reserva']},
  {id:'support',name:'Soporte Kravion 24/7',icon:'🛡️',scope:'Solo datos del cliente que escribe',tools:['support.resolve','orders.own','live.open'],can:['diagnosticar','mandar a Ver en vivo','escalar a Admin'],cannot:['ver otros clientes','regalar coins']},
@@ -4147,11 +4147,39 @@ function aiClassify(text){
  if(/(equipo|ias|inteligencias|quien hace|roles)/.test(t))return'brain';
  return'support';
 }
-async function aiAuditRead(env){try{const a=await env.KRAVE_SMM.get('ai-team-audit','json');return Array.isArray(a)?a:[];}catch{return[];}}
+async function aiAuditRead(env){
+ const byId=new Map();
+ try{const legacy=await env.KRAVE_SMM.get('ai-team-audit','json');if(Array.isArray(legacy))for(const a of legacy)if(a?.id)byId.set(a.id,a);}catch{}
+ try{
+  const idx=await env.KRAVE_SMM.get('ai-team-audit-index','json');
+  const ids=(Array.isArray(idx)?idx:[]).slice(0,120);
+  if(ids.length&&typeof env.KRAVE_SMM.getMany==='function'){
+   const rows=await env.KRAVE_SMM.getMany(ids.map(id=>'ai-team-audit:'+id),'json');
+   for(const a of rows.values())if(a?.id)byId.set(a.id,a);
+  }else{
+   for(const id of ids){const a=await env.KRAVE_SMM.get('ai-team-audit:'+id,'json').catch(()=>null);if(a?.id)byId.set(a.id,a);}
+  }
+ }catch{}
+ return [...byId.values()].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||''))).slice(0,120);
+}
 async function aiAudit(env,{role,intent,username,admin,summary,outcome='ok'}){
- const entry={id:'AI-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase(),at:new Date().toISOString(),role,intent:intent||role,username:admin?'Admin':(username||null),admin:!!admin,summary:brandText(String(summary||'').slice(0,240)),outcome};
- try{const all=await aiAuditRead(env);all.unshift(entry);await env.KRAVE_SMM.put('ai-team-audit',JSON.stringify(all.slice(0,120)));}catch{}
- return entry;
+ const entry={id:'AI-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,8).toUpperCase(),at:new Date().toISOString(),role,intent:intent||role,username:admin?'Admin':(username||null),admin:!!admin,summary:brandText(String(summary||'').slice(0,240)),outcome};
+ /* v259: cada decisión se guarda en su propia clave y luego en índice +
+    arreglo legado. Se verifica releyendo; si no persiste, se reporta error
+    honesto en vez de mostrar una auditoría fantasma. */
+ await env.KRAVE_SMM.put('ai-team-audit:'+entry.id,JSON.stringify(entry));
+ let indexed=false;
+ for(let attempt=0;attempt<3&&!indexed;attempt++){
+  const idx=await env.KRAVE_SMM.get('ai-team-audit-index','json').catch(()=>[]);
+  const ids=[entry.id,...(Array.isArray(idx)?idx:[]).filter(id=>id!==entry.id)].slice(0,120);
+  await env.KRAVE_SMM.put('ai-team-audit-index',JSON.stringify(ids));
+  const check=await env.KRAVE_SMM.get('ai-team-audit-index','json').catch(()=>[]);
+  indexed=Array.isArray(check)&&check.includes(entry.id);
+ }
+ const all=await aiAuditRead(env);
+ if(!all.some(a=>a.id===entry.id))throw Object.assign(new Error('La decisión se procesó pero la auditoría no quedó guardada; inténtalo de nuevo'),{status:503});
+ await env.KRAVE_SMM.put('ai-team-audit',JSON.stringify(all.slice(0,120))).catch(()=>{});
+ return {...entry,persisted:true,indexed};
 }
 function aiOrderMetrics(orders){
  const byStatus={},byNetwork={},byType={};let coins=0,refunded=0,openIncidents=0,ticketPending=0,refill=0,partial=0;
@@ -4170,9 +4198,9 @@ async function aiTeamStatus(env,account,admin){
  const pendingReceipts=allRecharges.filter(r=>r.status==='receipt_uploaded').length;
  const flagged=allRecharges.filter(r=>r.fraud?.level&&r.fraud.level!=='ok').length;
  const reserve=admin?await adminReserveStatus(env).catch(()=>null):null;
- const lastByRole={};for(const a of audit){if(!admin&&a.username!==account.username)continue;if(!lastByRole[a.role])lastByRole[a.role]=a;}
+ const visibleAudit=admin?audit:audit.filter(a=>a.username===account.username);const lastByRole={};for(const a of visibleAudit){if(!lastByRole[a.role])lastByRole[a.role]=a;}if(visibleAudit.length&&!lastByRole.brain)lastByRole.brain=visibleAudit[0];
  const state={
-  brain:{status:'activo',metric:audit.length?`${audit.length} decisiones auditadas`:'sin decisiones todavía',detail:'Verifica margen, reserva y permisos antes de dinero'},
+  brain:{status:'activo',metric:visibleAudit.length?`${visibleAudit.length} decisiones auditadas`:'sin decisiones todavía',detail:'Verifica margen, reserva y permisos antes de dinero'},
   support:{status:'activo',metric:`${metrics.openIncidents} incidencia(s) abierta(s)`,detail:admin?'Ve todos los hilos':'Solo ve tu cuenta'},
   guardian:{status:'activo',metric:`${metrics.ticketPending} reclamo(s) en cola · ${metrics.refillInProgress} reposición(es)`,detail:'Nunca cancela pedidos nuevos/de hoy/en vivo'},
   comments:{status:env.AI?'activo':'base sin visión',metric:env.AI?'Visión configurada':'Sin datos de visión configurada',detail:'Sin visión verificada no inventa comentarios'},
@@ -4187,7 +4215,21 @@ async function aiTeamStatus(env,account,admin){
   metrics,catalog:{total:services?.length||0,priced:priced.length,belowMarginFloor:below,recommended},
   antifraud:{pendingReceipts,flagged},
   ...(admin?{reserve:reserve?{level:reserve.level,balanceUSD:reserve.balanceUSD,coinsInCirculation:reserve.coinsInCirculation,combosCoveredVideo:reserve.combosCoveredVideo,combosCoveredPhoto:reserve.combosCoveredPhoto}:null}:{}),
-  audit:(admin?audit:audit.filter(a=>a.username===account.username)).slice(0,20)};
+  audit:visibleAudit.slice(0,20),auditTotal:visibleAudit.length};
+}
+function aiServiceName(s){
+ const networks={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',spotify:'Spotify',telegram:'Telegram',kwai:'Kwai',x:'X',whatsapp:'WhatsApp'};
+ const types={followers:'Seguidores',likes:'Me gusta',views:'Vistas',comments:'Comentarios',saves:'Guardados',shares:'Compartidos',live:'En vivo',subscribers:'Suscriptores',members:'Miembros',reactions:'Reacciones'};
+ const raw=String(s?.name||'');const traits=[];
+ const refillDays=raw.match(/refill\s*:?\s*(\d+)\s*(?:days?|d[ií]as?)/i);
+ if(refillDays)traits.push('reposición '+refillDays[1]+' días');else if(/no refill|without refill|sin reposici/i.test(raw))traits.push('sin reposición');else if(s?.refill||/refill/i.test(raw))traits.push('con reposición');
+ if(/instant|immediate/i.test(raw))traits.push('inicio inmediato');else if(/fast|quick|speed/i.test(raw))traits.push('rápido');
+ if(/real|organic/i.test(raw))traits.push('reales');
+ if(/high quality|hq|premium/i.test(raw))traits.push('alta calidad');
+ if(/guarantee|guaranteed/i.test(raw))traits.push('con garantía');
+ if(/non[- ]?drop|no drop/i.test(raw))traits.push('sin caída');
+ const base=(networks[s?.network]||'KraveAI')+' '+(types[s?.type]||'Servicio KraveAI');
+ return brandText(base+(traits.length?' · '+[...new Set(traits)].slice(0,3).join(' · '):''));
 }
 async function aiSalesRecommend(env,text){
  const t=aiNormText(text);
@@ -4198,7 +4240,7 @@ async function aiSalesRecommend(env,text){
  let rows=(services||[]).filter(s=>s.network===network&&(!type||s.type===type)&&s._effEnabled&&s._effPrice>0&&s._effPrice+1e-9>=(s._minSafePrice||0));
  rows.sort((a,b)=>Number(b._stats?.badges?.includes('recommended')||0)-Number(a._stats?.badges?.includes('recommended')||0)||(b._stats?.convenience||0)-(a._stats?.convenience||0)||a._effPrice-b._effPrice);
  if(budget)rows=rows.filter(s=>mxnToCoins(s._effPrice)<=budget||s._stats?.badges?.includes('recommended'));
- const picks=rows.slice(0,5).map(s=>({id:s.id,code:'#'+s.id,name:brandText(s.name),network:s.network,type:s.type,coinsPer1000:mxnToCoins(s._effPrice),min:s.min,refill:!!s.refill,cancel:!!s.cancel,speed:s._stats?.speedLabel||'Velocidad no indicada',recommended:!!s._stats?.badges?.includes('recommended')}));
+ const picks=rows.slice(0,5).map(s=>({id:s.id,code:'#'+s.id,name:aiServiceName(s),network:s.network,type:s.type,coinsPer1000:mxnToCoins(s._effPrice),min:s.min,refill:!!s.refill,cancel:!!s.cancel,speed:s._stats?.speedLabel||'Velocidad no indicada',recommended:!!s._stats?.badges?.includes('recommended')}));
  return{network,type,budgetCoins:budget,picks};
 }
 function aiContentDrafts(text){
@@ -4231,7 +4273,7 @@ async function aiTeamRoute(env,account,admin,input){
   }else{data={verified:false,needs:'link o foto'};reply='Pásame el link de Instagram o sube la foto. Sin visión verificada no invento comentarios.';}
  }else if(roleId==='sales'){
   data=await aiSalesRecommend(env,text);
-  reply=data.picks.length?`Te recomiendo estas opciones ${data.network}${data.type?' · '+data.type:''} en coins, ya con margen seguro verificado:\n`+data.picks.map(p=>`• ${p.code} ${p.name} · 🪙 ${p.coinsPer1000} coins/1,000 · mínimo ${p.min}${p.recommended?' · ★ recomendado':''}`).join('\n'):'Sin datos suficientes en el catálogo para esa búsqueda. Dime red, tipo y presupuesto en coins.';
+  reply=data.picks.length?`Te recomiendo estas opciones en coins, ya con margen seguro verificado:\n`+data.picks.map(p=>`• ${p.code} ${p.name}${p.recommended?' · ★ recomendado':''}\n  🪙 ${Number(p.coinsPer1000).toLocaleString('es-MX')} coins/1,000 · mínimo ${Number(p.min).toLocaleString('es-MX')}`).join('\n'):'Sin datos suficientes en el catálogo para esa búsqueda. Dime red, tipo y presupuesto en coins.';
  }else if(roleId==='antifraud'){
   const rs=await listRecharges(env,admin?null:account.username).catch(()=>[]);
   const flagged=rs.filter(r=>r.fraud?.level&&r.fraud.level!=='ok');
@@ -4244,7 +4286,9 @@ async function aiTeamRoute(env,account,admin,input){
   reply=st.metrics.orders?`Analista: ${st.metrics.orders} pedidos, 🪙 ${st.metrics.coinsCharged} coins cobrados, 🪙 ${st.metrics.coinsRefunded} regresados, ${st.metrics.openIncidents} incidencia(s) abierta(s) y ${st.metrics.partial} parcial(es). Catálogo bajo margen: ${st.catalog.belowMarginFloor}.`:'Analista: sin pedidos registrados todavía; no invento métricas.';
  }
  const audit=await aiAudit(env,{role:roleId,intent:roleId,username:account.username,admin,summary:`${role.name}: ${text.slice(0,120)}`,outcome:'ok'});
- return{ok:true,version:AI_TEAM_VERSION,role:{id:role.id,name:role.name,icon:role.icon},intent:roleId,reply:brandText(reply),data,action,auditId:audit.id,guardrails:{money:'Sin cobro/acreditación automática',privacy:admin?'Admin':'Solo tu cuenta'}};
+ const auditAll=await aiAuditRead(env);const visibleAudit=admin?auditAll:auditAll.filter(a=>a.username===account.username);
+ const lastActionByRole={};for(const a of visibleAudit){if(!lastActionByRole[a.role])lastActionByRole[a.role]={at:a.at,summary:a.summary,outcome:a.outcome};}if(visibleAudit.length&&!lastActionByRole.brain)lastActionByRole.brain={at:visibleAudit[0].at,summary:visibleAudit[0].summary,outcome:visibleAudit[0].outcome};
+ return{ok:true,version:AI_TEAM_VERSION,role:{id:role.id,name:role.name,icon:role.icon},intent:roleId,reply:brandText(reply),data,action,auditId:audit.id,auditEntry:audit,auditPersisted:!!audit.persisted,audit:visibleAudit.slice(0,20),auditTotal:visibleAudit.length,lastActionByRole,guardrails:{money:'Sin cobro/acreditación automática',privacy:admin?'Admin':'Solo tu cuenta'}};
 }
 
 
@@ -4256,7 +4300,7 @@ export default {
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v258', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v259', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
