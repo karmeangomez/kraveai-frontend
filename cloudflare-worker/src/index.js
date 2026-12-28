@@ -4123,7 +4123,7 @@ function withStore(env){
    cualquier acción de dinero. Ninguna IA acredita coins, cobra, reembolsa
    ni envía pedidos por esta ruta: eso sigue en los flujos ya auditados
    (margen v252 + reserva v250 + aprobación Admin). */
-const AI_TEAM_VERSION='v259';
+const AI_TEAM_VERSION='v260';
 const AI_TEAM_ROLES=[
  {id:'brain',name:'Cerebro central · Kravion Supremo',icon:'🧠',scope:'Orquesta, limita datos y verifica guardas',tools:['route','permissions','audit','money_guard'],can:['enrutar','auditar','bloquear acciones sin guarda'],cannot:['cobrar solo','acreditar coins','saltar margen/reserva']},
  {id:'support',name:'Soporte Kravion 24/7',icon:'🛡️',scope:'Solo datos del cliente que escribe',tools:['support.resolve','orders.own','live.open'],can:['diagnosticar','mandar a Ver en vivo','escalar a Admin'],cannot:['ver otros clientes','regalar coins']},
@@ -4300,7 +4300,7 @@ export default {
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v259', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v260', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');

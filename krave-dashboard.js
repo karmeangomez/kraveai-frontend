@@ -601,6 +601,20 @@ function accountOrderCard(o){
   ${o.providerOrder?`<button type="button" class="krave-mini-btn" data-account-order-refresh="${escHtml(o.id)}">↻ Consultar</button>`:''}
  </article>`;
 }
+let kraveAiTeamObserver=null;
+function kraveSyncAiTeamMascot(box){
+ const panel=box?.querySelector('.krave-ai-team');
+ if(kraveAiTeamObserver){kraveAiTeamObserver.disconnect();kraveAiTeamObserver=null;}
+ if(!panel||!sessionStorage.getItem('krave_admin')){document.body.classList.remove('krave-ai-team-visible');return;}
+ const sync=visible=>document.body.classList.toggle('krave-ai-team-visible',!!(visible&&panel.open&&sessionStorage.getItem('krave_admin')));
+ if(!('IntersectionObserver' in window)){sync(true);panel.addEventListener('toggle',()=>sync(true));return;}
+ kraveAiTeamObserver=new IntersectionObserver(entries=>sync(entries.some(e=>e.isIntersecting)),{threshold:0.01});
+ kraveAiTeamObserver.observe(panel);
+ panel.addEventListener('toggle',()=>{
+  const r=panel.getBoundingClientRect();
+  sync(r.bottom>0&&r.top<window.innerHeight);
+ });
+}
 async function refreshAccountsPanel(opts={}){
  const token=sessionStorage.getItem('krave_admin')||'',box=$('#adminAccountsPanel');
  if(!box)return;
@@ -825,6 +839,7 @@ async function refreshAccountsPanel(opts={}){
    b.disabled=true;try{await adminApi('admin-update-user',token,{username,password:clave,active:true});showToast('🔐 Clave guardada · @'+username+' activa');accountsSignature='';await refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);b.disabled=false;}
   });
   box.querySelectorAll('[data-user-delete]').forEach(b=>b.onclick=async()=>{const ok=await kraveConfirmDecision({title:'¿Borrar esta cuenta?',body:'Se borrará <b>@'+escHtml(b.dataset.userDelete)+'</b>.',yes:'Sí, borrar',no:'No, volver',danger:true});if(!ok)return;await adminApi('admin-update-user',token,{username:b.dataset.userDelete,delete:true});accountsSignature='';refreshAccountsPanel({refreshOrders:false});});
+  kraveSyncAiTeamMascot(box);
   const aiBtn=$('#aiTeamTestBtn');
   if(aiBtn)aiBtn.onclick=async()=>{const input=$('#aiTeamTestText'),out=$('#aiTeamTestOut'),text=input?.value.trim();if(!text){showToast('Escribe una prueba para el cerebro');input?.focus();return;}aiBtn.disabled=true;if(out)out.textContent='Enrutando…';try{const d=await adminApi('ai-team-route',token,{text});if(out)out.innerHTML=`<b>${escHtml(d.role?.icon||'🧠')} ${escHtml(d.role?.name||d.intent)}</b><p>${escHtml(d.reply||'').replace(/\n/g,'<br>')}</p><small>Auditoría ${escHtml(d.auditId||'')} ${d.auditPersisted?'guardada ✓':'sin confirmar'} · sin cobro automático</small>`;accountsSignature='';await refreshAccountsPanel({refreshOrders:false,silent:true});}catch(e){if(out)out.textContent='❌ '+e.message;}const nb=$('#aiTeamTestBtn');if(nb)nb.disabled=false;};
   const createBtn=$('#createUserBtn');
@@ -836,6 +851,7 @@ async function refreshAccountsPanel(opts={}){
   };
   if(opts.silent)window.scrollTo(0,scrollY);
  }catch(e){
+  kraveSyncAiTeamMascot(null);
   if(!opts.silent)box.innerHTML='<div class="svc">No se pudo cargar Cuentas. <button class="btn" type="button" onclick="window.kraveOpenAccountsPanel()">Reintentar</button><br><small>'+escHtml(e.message)+'</small></div>';
  }finally{accountsLoading=false;if(refreshBtn)refreshBtn.disabled=false;}
 }
