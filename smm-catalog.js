@@ -364,7 +364,7 @@ async function load(){
 }
 const NET_ORDER=['instagram','tiktok','youtube','facebook','x','threads','telegram','spotify','linkedin','kick','twitch','snapchat','reddit','discord','whatsapp','kwai','soundcloud','bluesky','deezer','audiomack','dribbble','vk','shopee','google','other'];
 const EXTRA_NET=[['twitch',/\btwitch\b/],['snapchat',/snapchat/],['reddit',/reddit/],['discord',/discord/],['whatsapp',/whatsapp/],['kwai',/kwai/],['soundcloud',/soundcloud/],['bluesky',/bluesky|blue ?sky/],['deezer',/deezer/],['audiomack',/audiomack/],['dribbble',/dribbble/],['vk',/\bvk(\.com)?\b/],['shopee',/shopee/],['google',/google/]];
-function remapNetwork(s){if(s.network&&s.network!=='other')return s;const h=normTxt(s.category+' '+s.name);const f=EXTRA_NET.find(([,r])=>r.test(h));if(f)s.network=f[0];return s;}
+function remapNetwork(s){const n=normTxt(s.name);if(/poll votes?|votos? (de|en) encuesta/.test(n))s.type='votes';else if(/reaction|reaccion/.test(n)&&!/follower|seguidor|subscriber|suscriptor|member|miembro/.test(n))s.type='likes';if(s.network&&s.network!=='other')return s;const h=normTxt(s.category+' '+s.name);const f=EXTRA_NET.find(([,r])=>r.test(h));if(f)s.network=f[0];return s;}
 const TYPE_ORDER=['followers','likes','views','live','comments','shares','saves','votes','other'];
 const COMBO_NETWORKS=['instagram','tiktok','youtube','facebook','spotify','x','telegram','kwai'];
 const COMBO_PART_TYPES={instagram:['likes','views','comments','saves','shares'],tiktok:['views','likes','comments','saves','shares'],youtube:['views','likes','comments'],facebook:['views','likes','shares'],spotify:['views','saves','followers'],x:['views','likes','comments','shares'],telegram:['views','likes','comments','shares'],kwai:['views','likes','comments','saves','shares']};
