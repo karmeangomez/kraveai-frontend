@@ -1,7 +1,7 @@
-/* KraveAI Service Worker v246 seguidores 10,000 coins/1,000 — actualización automática.
+/* KraveAI Service Worker v263-notif-admin — actualización automática.
    HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
    Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v262";
+const CACHE_NAME = "kraveai-v263-notif-admin";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

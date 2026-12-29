@@ -377,6 +377,9 @@ async function kraveRefreshCoinMeter(force=false){
   if(!client){kraveCoinBalance=null;return;}
   const now=Date.now();
   if(kraveCoinFetching||(!force&&now-kraveCoinLastFetch<6000))return;
+  /* Egress: en Mis coins el refresco de wallet ya actualiza este medidor;
+     el polling lite no se duplica. Al volver a la pestaña (force) sí. */
+  if(!force&&document.getElementById('walletBalanceCoins'))return;
   kraveCoinFetching=true;kraveCoinLastFetch=now;
   const expectedUsername=id.username;
   try{
@@ -577,7 +580,7 @@ function kraveOpenReceipt(receipt,code=''){
 }
 window.kraveOpenReceipt=kraveOpenReceipt;
 
-let accountsLoading=false,accountsSignature='',accountsCycle=0,accountsOrdersCache=null;
+let accountsLoading=false,accountsSignature='',accountsCycle=0,accountsOrdersCache=null;const kraveReceiptCache=new Map();
 const accountsExpanded=new Set();
 function orderStatusLabel(o){
  const raw=String(o.providerStatus||o.status||'').toLowerCase();
@@ -661,7 +664,7 @@ async function refreshAccountsPanel(opts={}){
     <h3>${escHtml(r.accountName||u?.name||r.username)} <small>@${escHtml(r.username)}</small></h3>
     <div class="krave-payment-code">${escHtml(r.code)}</div>
     <p><b>Método:</b> ${escHtml(r.methodLabel||r.method||'Pago')}<br><b>Debe haber pagado:</b> ${escHtml(dueText(r))}${r.currencyDue==='USDT'?' (= $'+Number(r.amountMXN||0).toFixed(2)+' MXN)':''}<br><b>Le corresponden:</b> <span class="krave-coins-big">🪙 ${fmtCoins(coins)} coins</span><br><b>Saldo:</b> ${fmtCoins(current)} → <b>${fmtCoins(after)} coins</b></p>
-    ${r.receipt?.dataUrl?`<button type="button" class="krave-receipt-preview" data-receipt-code="${escHtml(r.code)}" aria-label="Ver comprobante completo">${r.receipt.dataUrl.startsWith('data:application/pdf')?'<span>📄 Comprobante PDF<br><b>Toca para verlo</b></span>':`<img alt="Comprobante de pago" src="${escHtml(r.receipt.dataUrl)}"><span>🔎 Toca para ampliar</span>`}</button>`:'<p class="krave-payment-warning">Sin comprobante en la app. Confirma primero que el pago llegó a tu Binance/banco con este código.</p>'}
+    ${(r.receipt||r.hasReceipt)?`<button type="button" class="krave-receipt-preview" data-receipt-code="${escHtml(r.code)}" aria-label="Ver comprobante completo">${r.receipt?.dataUrl?(r.receipt.dataUrl.startsWith('data:application/pdf')?'<span>📄 Comprobante PDF<br><b>Toca para verlo</b></span>':`<img alt="Comprobante de pago" src="${escHtml(r.receipt.dataUrl)}"><span>🔎 Toca para ampliar</span>`):'<span>🧾 Comprobante recibido<br><b>Cargando vista…</b></span>'}</button>`:'<p class="krave-payment-warning">Sin comprobante en la app. Confirma primero que el pago llegó a tu Binance/banco con este código.</p>'}
     <div class="krave-yesno"><button type="button" class="krave-no-btn" data-recharge-no="${escHtml(r.code)}">No</button><button type="button" class="krave-yes-btn" data-recharge-yes="${escHtml(r.code)}">Sí, acreditar</button></div>
    </article>`;}).join(''):'<div class="krave-empty">No hay pagos por código esperando tu decisión.</div>';
   const userCard=(u,isAdmin=false)=>{
@@ -773,7 +776,20 @@ async function refreshAccountsPanel(opts={}){
   box.querySelectorAll('[data-own-ig-done]').forEach(b=>b.onclick=async()=>{try{await adminApi('admin-ig-own-task-complete',token,{id:b.dataset.ownIgDone,result:'done'});showToast('✅ Comentario registrado');accountsSignature='';refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);}});
   box.querySelectorAll('[data-own-ig-skip]').forEach(b=>b.onclick=async()=>{try{await adminApi('admin-ig-own-task-complete',token,{id:b.dataset.ownIgSkip,result:'skipped'});accountsSignature='';refreshAccountsPanel({refreshOrders:false});}catch(e){showToast('❌ '+e.message);}});
   const rechargeByCode=new Map(pending.map(r=>[r.code,r]));
-  box.querySelectorAll('[data-receipt-code]').forEach(b=>b.onclick=()=>{const r=rechargeByCode.get(b.dataset.receiptCode);if(r)kraveOpenReceipt(r.receipt,r.code);});
+  box.querySelectorAll('[data-receipt-code]').forEach(b=>{
+   const code=b.dataset.receiptCode;
+   const hydrate=async()=>{
+    const r=rechargeByCode.get(code);if(!r)return null;
+    if(r.receipt?.dataUrl)return r.receipt;
+    if(kraveReceiptCache.has(code)){r.receipt=kraveReceiptCache.get(code);return r.receipt;}
+    try{const d=await adminApi('admin-receipt',token,{kind:'recharge',code});if(d.receipt?.dataUrl){kraveReceiptCache.set(code,d.receipt);r.receipt=d.receipt;return d.receipt;}}catch(e){}
+    return null;
+   };
+   /* La vista previa se hidrata una vez por comprobante (caché local),
+      no en cada refresco de Cuentas. */
+   hydrate().then(receipt=>{if(receipt?.dataUrl&&document.body.contains(b))b.innerHTML=receipt.dataUrl.startsWith('data:application/pdf')?'<span>📄 Comprobante PDF<br><b>Toca para verlo</b></span>':'<img alt="Comprobante de pago" src="'+escHtml(receipt.dataUrl)+'"><span>🔎 Toca para ampliar</span>';});
+   b.onclick=async()=>{const receipt=await hydrate();const r=rechargeByCode.get(code);if(receipt)kraveOpenReceipt(receipt,code);else showToast('Comprobante no disponible');};
+  });
   box.querySelectorAll('[data-recharge-yes]').forEach(b=>b.onclick=async()=>{
    const r=rechargeByCode.get(b.dataset.rechargeYes);if(!r)return;
    const u=byUser.get(r.username),current=Number(r.accountCoins??u?.coins??0),coins=Number(r.coinsToCredit||r.coins||0),after=Number(r.balanceAfterCoins??(current+coins));
@@ -1020,10 +1036,12 @@ setTimeout(kraveVipAnnounce,600);
 refreshAdminUI();refreshAccessUI();
 })();
 
-/* ===== Notificaciones KraveAI: todo lo que llega o se hace =====
-   Campana con contador + aviso al instante dentro de la app.
-   En Android registra la sesión en el puente nativo para que el
-   servicio avise fuera de la app con sonido Enigma. */
+/* ===== Notificaciones KraveAI v263-notif-admin =====
+   Campana con contador: ahí queda TODO lo que llega o se hace.
+   Toast + Notification local SOLO en eventos importantes (ver
+   isImportantNotif); la rutina solo suma a la campana, sin
+   interrumpir. En Android registra la sesión en el puente nativo
+   para que el servicio avise fuera de la app con sonido Enigma. */
 (function(){
  const ENDPOINT='https://kraveai-smm.karmeang99.workers.dev';
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1069,14 +1087,20 @@ refreshAdminUI();refreshAccessUI();
  const pushSupported=()=>('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
  const b64ToBytes=s=>{const pad='='.repeat((4-s.length%4)%4);const raw=atob((s+pad).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,c=>c.charCodeAt(0));};
  async function pushApi(action,extra={}){const a=auth();if(!a)throw new Error('Inicia sesión primero');const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...a.h},body:JSON.stringify({action,...extra})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(kraveBrandText(d.error||'No se pudo activar'));return d;}
- async function syncPushSubscription(){
+ async function syncPushSubscription(force=false){
   const start=auth();
   if(!pushSupported()||Notification.permission!=='granted'||!start)return null;
   const reg=await navigator.serviceWorker.ready;
   let sub=await reg.pushManager.getSubscription();
-  if(!sub){const cfg=await pushApi('push-config');sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(cfg.publicKey)});}
+  if(!sub){const cfg=await pushApi('push-config');sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(cfg.publicKey)});force=true;}
   const now=auth();if(!now||now.token!==start.token||now.admin!==start.admin)return null; /* cambió la cuenta: el próximo poll liga a la nueva */
+  /* Egress: ligar el teléfono una vez por cuenta/endpoint y revalidar
+     cada hora, no en cada polling de 20 s. El botón de activar fuerza. */
+  let fp=0;for(const ch of start.token)fp=((fp<<5)-fp+ch.charCodeAt(0))|0;
+  const syncKey=sub.endpoint+'|'+(start.admin?'admin':'user')+'|'+fp;
+  try{const saved=JSON.parse(localStorage.getItem('krave_push_synced')||'null');if(!force&&saved&&saved.key===syncKey&&Date.now()-saved.at<3600000)return sub;}catch(e){}
   await pushApi('push-subscribe',{subscription:sub.toJSON(),ua:navigator.userAgent});
+  try{localStorage.setItem('krave_push_synced',JSON.stringify({key:syncKey,at:Date.now()}));}catch(e){}
   localStorage.setItem('krave_push_on','1');
   return sub;
  }
@@ -1096,7 +1120,7 @@ refreshAdminUI();refreshAccessUI();
    const msg=document.getElementById('kravePushMsg');btn.disabled=true;
    try{
     if(Notification.permission!=='granted'){const p=await Notification.requestPermission();if(p!=='granted'){paintPushCard();return;}}
-    await syncPushSubscription();
+    await syncPushSubscription(true);
     if(st.kind==='on'){const d=await pushApi('push-test');msg.textContent=d.push?.sent?`Prueba enviada a ${d.push.sent} teléfono(s). Bloquea la pantalla y revisa.`:'No llegó a ningún teléfono todavía. Revisa el permiso y reintenta.';}
     else{const d=await pushApi('push-test');msg.textContent=d.push?.sent?'Activado ✅ Te mandé una prueba: bloquea la pantalla y revisa.':'Activado, pero la prueba no salió. Toca Probar aviso ahora.';setTimeout(paintPushCard,1200);}
    }catch(e){msg.textContent='❌ '+(e.message||'No se pudo activar');}
@@ -1123,7 +1147,7 @@ refreshAdminUI();refreshAccessUI();
    try{
     const p=await Notification.requestPermission();
     if(p!=='granted'){msg.textContent='Sin permiso no pueden llegar avisos fuera de la app.';setTimeout(close,1400);return;}
-    await syncPushSubscription();
+    await syncPushSubscription(true);
     const d=await pushApi('push-test');
     msg.textContent=d.push?.sent?'Activado ✅ Prueba enviada: bloquea la pantalla y revisa.':'Activado ✅';
     localStorage.setItem('krave_push_prompt_at',String(Date.now()));
@@ -1144,15 +1168,76 @@ refreshAdminUI();refreshAccessUI();
  }
  function openNotifs(){paintPushCard();paint();sheet.classList.add('open');document.body.style.overflow='hidden';items.forEach(n=>seen.add(n.id));localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));setTimeout(paint,50);
   try{if(window.KraveAIApp&&KraveAIApp.pedirPermisoNotificaciones)KraveAIApp.pedirPermisoNotificaciones();}catch(e){}registerNative();}
- async function fetchNotifs(h){try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'notifications'})});const d=await r.json().catch(()=>({}));return r.ok&&Array.isArray(d.notifications)?d.notifications:null;}catch(e){return null;}}
- async function poll(){if(busy||document.hidden)return;const a=auth();if(!a){registerNative();if(items.length){items=[];paint();}return;}busy=true;registerNative();setTimeout(()=>{openFromPush();maybePushPrompt();},600);if(pushSupported()&&Notification.permission==='granted')syncPushSubscription().catch(()=>{});
+ let notifLatest=null,notifAuthKey='';
+ /* v263: qué interrumpe (toast + Notification local) y qué no.
+    Admin, SOLO: pedido nuevo, comprobante de recarga, soporte de
+    cliente/escalación, saldo crítico, rescate fallido e incidencia
+    escalada. Todo lo demás (avances, estados, tickets en cola,
+    rescate enviado/bloqueado, recarga creada, saldo solo bajo,
+    errores de monitoreo, etc.) es rutina: campana sin toast ni
+    Notification. Clientes igual, con sus equivalentes propios:
+    pedido nuevo, comprobante, respuesta de soporte/incidencia,
+    incidencia escalada, rescate fallido, coins, recarga rechazada,
+    actualización importante y pedido completado/parcial/cancelado;
+    su rutina (avances, incidencia genérica, etc.) solo campana. */
+ const ADMIN_IMPORTANT_NOTIFS=new Set(['order_created','recharge_receipt','support_client','support_escalation','rescue_failed','incident_escalation']);
+ const CLIENT_IMPORTANT_NOTIFS=new Set(['order_created','recharge_receipt','support_reply','rescue_failed','incident_escalation','coins','recharge_rejected','ticket_reply','service_update']);
+ function isImportantNotif(n,admin){
+  const t=String(n?.type||''),title=String(n?.title||'');
+  /* balance_low cubre "bajo" (rutina) y "crítico"/pedido en pausa
+     por reserva (importante): solo interrumpe lo segundo. */
+  if(t==='balance_low')return !!admin&&/cr[ií]tico|en pausa/i.test(title+' '+String(n?.body||''));
+  if(admin)return ADMIN_IMPORTANT_NOTIFS.has(t);
+  if(t==='order_status')return /completado|parcial|cancelado/i.test(title);
+  return CLIENT_IMPORTANT_NOTIFS.has(t);
+ }
+ const IMPORTANT_NOTIF_LABELS={order_created:'pedido nuevo',recharge_receipt:'comprobante de recarga',support_client:'soporte de cliente',support_escalation:'soporte escalado',support_reply:'respuesta de soporte',balance_low:'saldo crítico',rescue_failed:'rescate fallido',incident_escalation:'incidencia escalada',coins:'coins',recharge_rejected:'recarga rechazada',ticket_reply:'respuesta de incidencia',service_update:'actualización importante'};
+ function importantNotifLabel(n){
+  if(n?.type==='order_status'){const m=String(n.title||'').match(/completado|parcial|cancelado/i);return m?'pedido '+m[0].toLowerCase():'pedido actualizado';}
+  return IMPORTANT_NOTIF_LABELS[String(n?.type||'')]||String(n?.title||'aviso importante');
+ }
+ /* Un solo aviso por poll: si llegan varios importantes juntos se
+    agrupan en un resumen (Admin y clientes), nunca una ráfaga de
+    toasts/Notifications. Sin importantes, no interrumpe nada. */
+ function notifyImportantLocal(fresh,admin){
+  const seenIds=new Set(),important=[];
+  for(const n of fresh||[]){
+   const key=String(n?.id||(String(n?.type||'')+'|'+String(n?.title||'')+'|'+String(n?.createdAt||'')));
+   if(seenIds.has(key)||!isImportantNotif(n,admin))continue;
+   seenIds.add(key);important.push(n);
+  }
+  if(!important.length)return;
+  let title,body,tag;
+  if(important.length===1){title=String(important[0].title||'KraveAI');body=String(important[0].body||'');tag='krave-importante-'+String(important[0].type||'aviso');}
+  else{
+   const counts=new Map();
+   for(const n of important){const label=importantNotifLabel(n);counts.set(label,(counts.get(label)||0)+1);}
+   title='🔔 '+important.length+' avisos importantes en KraveAI';
+   body=[...counts].map(([label,count])=>(count>1?count+'× ':'')+label).join(' · ')+' · Revisa la campana 🔔';
+   tag='krave-avisos-importantes';
+  }
+  if(typeof showToast==='function')showToast(body?title+' · '+body:title);
+  try{if(window.Notification&&Notification.permission==='granted')new Notification(title,{body,icon:'/icons/robot-192.png',tag});}catch(e){}
+ }
+ async function fetchNotifs(h,since){try{const r=await fetch(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',...h},body:JSON.stringify({action:'notifications',...(since?{since}:{})})});const d=await r.json().catch(()=>({}));return r.ok&&Array.isArray(d.notifications)?d.notifications:null;}catch(e){return null;}}
+ async function poll(){if(busy||document.hidden)return;const a=auth();if(!a){registerNative();if(items.length){items=[];paint();}notifLatest=null;notifAuthKey='';return;}busy=true;registerNative();setTimeout(()=>{openFromPush();maybePushPrompt();},600);if(pushSupported()&&Notification.permission==='granted')syncPushSubscription().catch(()=>{});
   try{
-   const mine=await fetchNotifs(a.h);
+   const authKey=(a.admin?'admin':'user')+':'+a.token;
+   if(authKey!==notifAuthKey){notifAuthKey=authKey;items=[];notifLatest=null;first=true;}
+   /* Solo cambios: desde el último aviso visto (con 1 s de traslape y
+      dedupe por id). La campana muestra lo mismo sin bajar todo. */
+   const since=notifLatest?new Date(Date.parse(notifLatest)-1000).toISOString():'';
+   const mine=await fetchNotifs(a.h,since);
    const still=auth();
    if(!mine||!still||still.token!==a.token||still.admin!==a.admin)return;
-   if(!a.admin){const big=mine.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);}
-   const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));items=mine;
-   if(!first&&fresh.length){const n=fresh[0];if(typeof showToast==='function')showToast(n.title+' · '+n.body);try{if(window.Notification&&Notification.permission==='granted')new Notification(n.title,{body:n.body,icon:'/icons/robot-192.png'});}catch(e){}}
+   const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));
+   items=[...fresh,...items].sort((x,y)=>String(y.createdAt).localeCompare(String(x.createdAt))).slice(0,100);
+   notifLatest=items[0]?.createdAt||notifLatest;
+   if(!a.admin){const big=items.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);}
+   /* v263: la rutina ya quedó en la campana (items+paint); solo lo
+      importante interrumpe, agrupado en un resumen por poll. El
+      primer poll tras entrar/cambiar de cuenta no avisa el rezago. */
+   if(!first&&fresh.length)notifyImportantLocal(fresh,!!a.admin);
    first=false;paint();
   }catch(e){}finally{busy=false;}}
  window.kraveRefreshNotifications=poll;
