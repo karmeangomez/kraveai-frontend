@@ -73,7 +73,14 @@ const NETWORKS = [['instagram',/\binstagram\b|\big\b/],['tiktok',/\btiktok\b|\bt
 const TYPES = [['live',/live|stream|concurrent|espectadores/],['followers',/follower|seguidor|subscriber|suscriptor|member|miembro/],['likes',/like|reaction|reaccion/],['comments',/comment|comentario|reply|respuesta/],['shares',/share|compart|repost|forward/],['saves',/save|guardado|playlist/],['views',/view|vista|impression|play|stream|oyente|listener/]];
 function classify(s, h) {
   h = h ?? norm(`${s.category} ${s.name}`);
-  return { network: (NETWORKS.find(([,r]) => r.test(h)) || ['other'])[0], type: (TYPES.find(([,r]) => r.test(h)) || ['other'])[0] };
+  const name = norm(s.name||'');
+  /* El nombre manda en casos claros: votos de encuesta y reacciones
+     dentro de categorías de miembros no son Miembros/Servicio. */
+  let type;
+  if(/poll votes?|votos? (de|en) encuesta/.test(name)) type='votes';
+  else if(/reaction|reaccion/.test(name)&&!/follower|seguidor|subscriber|suscriptor|member|miembro/.test(name)) type='likes';
+  else type=(TYPES.find(([,r]) => r.test(h)) || ['other'])[0];
+  return { network: (NETWORKS.find(([,r]) => r.test(h)) || ['other'])[0], type };
 }
 /* Comentarios personalizados Instagram: el campo comments lleva UN
    comentario por línea y el número de líneas ES la cantidad. */
@@ -141,7 +148,7 @@ const COINS_PER_MXN=10;
 const COIN_SCALE_VERSION=2; /* v1: 1 coin=$1 MXN · v2: $1 MXN=10 coins */
 const mxnToCoins=v=>Math.round(Number(v||0)*COINS_PER_MXN*100)/100;
 const coinsToMXN=v=>Math.round(Number(v||0)/COINS_PER_MXN*100)/100;
-const NETWORK_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shares:1000,saves:1000,live:500,other:500};
+const NETWORK_MINIMUMS={followers:10000,likes:5000,views:10000,comments:100,shares:1000,saves:1000,live:500,votes:500,other:500};
 
 /* Combos por red (lógica IG adaptada): solo redes donde un mismo link
    recibe varias partes reales. ratios sobre la base (me gusta, salvo
@@ -788,7 +795,25 @@ function methodConfigured(cfg,m){return m==='bank'?!!(cfg.clabe||cfg.account):m=
 function rechargeDue(cfg,method,amountMXN){const crypto=method==='binance'||method==='usdt';const rate=cfg.usdtRateMXN;return{currencyDue:crypto?'USDT':'MXN',amountDue:crypto?Math.round(amountMXN/rate*10000)/10000:amountMXN,rateMXN:crypto?rate:null};}
 function payCode(){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(8);crypto.getRandomValues(b);return 'KRAVE-'+[...b].map(x=>a[x%a.length]).join('');}
 async function getPayment(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('payment:'+code,'json').catch(()=>null):null;}
-async function savePayment(env,pay){await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
+/* Egress: el comprobante (dataUrl, hasta 1.8 MB) ya no viaja dentro del
+   registro de recarga/pago que se lista en cada polling. Se guarda en su
+   propia clave y solo se descarga cuando Admin toca «Ver comprobante».
+   En el registro quedan nombre/fecha/huella, así antifraude y estados
+   funcionan igual. Registros viejos se migran solos al guardarse/leerse. */
+async function splitReceipt(env,kind,code,obj,ttlSeconds){
+ if(!obj?.receipt?.dataUrl)return obj;
+ const receipt=obj.receipt;
+ const hash=receipt.hash||await receiptHash(receipt.dataUrl).catch(()=>'');
+ await env.KRAVE_SMM.put(kind+'-receipt:'+code,JSON.stringify({name:receipt.name||'comprobante',dataUrl:receipt.dataUrl,uploadedAt:receipt.uploadedAt||null,hash:hash||null}),{expirationTtl:ttlSeconds});
+ obj.receipt={name:receipt.name||'comprobante',uploadedAt:receipt.uploadedAt||null,...(hash?{hash}:{})};
+ return obj;
+}
+async function loadReceipt(env,kind,code,inline){
+ if(inline?.dataUrl)return inline;
+ const stored=await env.KRAVE_SMM.get(kind+'-receipt:'+code,'json').catch(()=>null);
+ return stored?.dataUrl?stored:(inline||null);
+}
+async function savePayment(env,pay){await splitReceipt(env,'payment',pay.code,pay,60*60*24*90);await env.KRAVE_SMM.put('payment:'+pay.code,JSON.stringify(pay),{expirationTtl:60*60*24*90});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];if(!idx.includes(pay.code)){idx.unshift(pay.code);await env.KRAVE_SMM.put('payment-index',JSON.stringify(idx.slice(0,200)));}}
 function publicPayment(pay,admin=false){const{receipt,...rest}=pay;const out={...rest,serviceName:brandText(pay.serviceName),lastError:publicErrorText(pay.lastError),amountCoins:mxnToCoins(pay.amountMXN),coinsPerMXN:COINS_PER_MXN,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};if(!admin)delete out.amountMXN;return out;}
 
 /* Pedidos KraveAI: registro propio + seguimiento real KraveAI.
@@ -931,6 +956,19 @@ async function storeGetMany(env,keys){
  }
  return out;
 }
+/* Lote completo: con Supabase es un getMany con delta; sin getMany
+   (solo KV) se parte en grupos para no perder registros del límite 40. */
+async function storeGetManyAll(env,keys){
+ const wanted=[...new Set((keys||[]).filter(Boolean).map(String))];
+ if(!wanted.length||!env.KRAVE_SMM)return new Map();
+ if(typeof env.KRAVE_SMM.getMany==='function')return storeGetMany(env,wanted);
+ const out=new Map();
+ for(let i=0;i<wanted.length;i+=40){
+  const part=await storeGetMany(env,wanted.slice(i,i+40));
+  for(const [k,v] of part)out.set(k,v);
+ }
+ return out;
+}
 async function listOrders(env){
  /* v249: índices en paralelo y registros en lote. Antes cada pedido/pago
     era un subrequest y Pedidos repetía listOrders tras refrescar; eso
@@ -941,16 +979,17 @@ async function listOrders(env){
  ]);
  const idx=(Array.isArray(idxRaw)?idxRaw:[]).slice(0,200);
  const pidx=(Array.isArray(pidxRaw)?pidxRaw:[]).slice(0,200);
- const orderRows=await storeGetMany(env,idx.map(id=>'order:'+id));
+ const orderRows=await storeGetManyAll(env,idx.map(id=>'order:'+id));
  const map=new Map();
  for(const id of idx){
   const o=normalizeStoredOrder(orderRows.get('order:'+id));
   if(o)map.set(o.id||id,o);
  }
  const paymentCodes=pidx.filter(code=>{const existing=map.get(code);return !existing||!existing.providerOrder;});
- const paymentRows=await storeGetMany(env,paymentCodes.map(code=>'payment:'+code));
+ const paymentRows=await storeGetManyAll(env,paymentCodes.map(code=>'payment:'+code));
  for(const code of paymentCodes){
   const pay=paymentRows.get('payment:'+code);if(!pay)continue;
+  if(pay.receipt?.dataUrl)await savePayment(env,pay).catch(()=>{}); /* migración única: comprobante fuera del registro */
   const existing=map.get(code)||null;
   if(!existing||pay.order)map.set(code,await syncPaymentOrder(env,pay,null,{save:false,existing}));
  }
@@ -1174,8 +1213,10 @@ async function adminReserveStatus(env){
  const [balanceUSD,comboCosts,holds]=await Promise.all([
   reserveBalanceUSD(env).catch(()=>null),reserveComboSmallCostsUSD(env).catch(()=>({video:null,foto:null,breakdown:{video:[],foto:[]}})),reserveHolds(env)]);
  const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];
+ const names=(Array.isArray(idx)?idx:[]).slice(0,500);
+ const walletRows=await storeGetManyAll(env,names.map(n=>'wallet:'+n)).catch(()=>new Map());
  let coinsInCirculation=0,clients=0;
- for(const name of idx.slice(0,500)){const w=await getWallet(env,name).catch(()=>null);if(w){clients++;coinsInCirculation+=centsCoins(w.balanceCents);}}
+ for(const name of names){const w=await walletFromRaw(env,name,walletRows.get('wallet:'+name)||null).catch(()=>null);if(w){clients++;coinsInCirculation+=centsCoins(w.balanceCents);}}
  coinsInCirculation=Math.round(coinsInCirculation*100)/100;
  const heldUSD=Math.round(holds.reduce((a,h)=>a+reserveHoldRemaining(h),0)*1000000)/1000000;
  const cover=costUSD=>{
@@ -1386,8 +1427,10 @@ async function kravionLearn(env,run,signature){
 }
 async function kravionAgentData(env){
  const idx=await env.KRAVE_SMM.get('support-agent-index','json').catch(()=>[])||[];
+ const runIds=(Array.isArray(idx)?idx:[]).slice(0,50);
+ const runRows=await storeGetManyAll(env,runIds.map(id=>'support-agent-run:'+id));
  const runs=[];
- for(const id of idx.slice(0,50)){const r=await env.KRAVE_SMM.get('support-agent-run:'+id,'json').catch(()=>null);if(r)runs.push(r);}
+ for(const id of runIds){const r=runRows.get('support-agent-run:'+id);if(r)runs.push(r);}
  const rules=await env.KRAVE_SMM.get('support-agent-rules','json').catch(()=>({}))||{};
  return{ok:true,tools:Object.entries(KRAVION_TOOLS).map(([name,d])=>({name,risk:d.risk,label:d.label,adminOnly:!!d.adminOnly})),blocked:Object.entries(KRAVION_BLOCKED).map(([name,reason])=>({name,reason})),rules:Object.entries(rules).map(([key,r])=>({key,...r})).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||''))).slice(0,50),runs};
 }
@@ -2011,6 +2054,9 @@ async function ensureWalletLevel(env,username,wallet=null){
 }
 async function getWallet(env,username){
  const raw=env.KRAVE_SMM?await env.KRAVE_SMM.get('wallet:'+username,'json').catch(()=>null):null;
+ return walletFromRaw(env,username,raw);
+}
+async function walletFromRaw(env,username,raw){
  if(!raw||!Number.isFinite(raw.balanceCents))return{username,balanceCents:0,transactions:[],coinScaleVersion:COIN_SCALE_VERSION,updatedAt:null,lifetimeSpentCents:null,levelFloor:null};
  const w={username,balanceCents:raw.balanceCents,transactions:Array.isArray(raw.transactions)?raw.transactions:[],coinScaleVersion:raw.coinScaleVersion||1,updatedAt:raw.updatedAt||null,migratedAt:raw.migratedAt||null,lifetimeSpentCents:raw.lifetimeSpentCents==null?null:Number(raw.lifetimeSpentCents||0),levelFloor:raw.levelFloor||null};
  if(w.coinScaleVersion!==COIN_SCALE_VERSION){
@@ -2061,7 +2107,7 @@ async function walletSetBalance(env,username,targetCents,type,note){
 }
 function rechargeCode(coins){const a='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';const b=new Uint8Array(6);crypto.getRandomValues(b);return `KRAVE-${Math.round(Number(coins)||0)}-${[...b].map(x=>a[x%a.length]).join('')}`;}
 async function getRecharge(env,code){return env.KRAVE_SMM?await env.KRAVE_SMM.get('recharge:'+code,'json').catch(()=>null):null;}
-async function saveRecharge(env,r){await env.KRAVE_SMM.put('recharge:'+r.code,JSON.stringify(r),{expirationTtl:60*60*24*180});const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];if(!idx.includes(r.code)){idx.unshift(r.code);await env.KRAVE_SMM.put('recharge-index',JSON.stringify(idx.slice(0,300)));}return r;}
+async function saveRecharge(env,r){await splitReceipt(env,'recharge',r.code,r,60*60*24*180);await env.KRAVE_SMM.put('recharge:'+r.code,JSON.stringify(r),{expirationTtl:60*60*24*180});const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];if(!idx.includes(r.code)){idx.unshift(r.code);await env.KRAVE_SMM.put('recharge-index',JSON.stringify(idx.slice(0,300)));}return r;}
 function correspondingCoins(r){return r.status==='approved'&&r.coinsCredited!=null?(r.coinScaleVersion===COIN_SCALE_VERSION?Number(r.coinsCredited):mxnToCoins(r.approvedMXN||r.coinsCredited)):mxnToCoins(r.amountMXN||coinsToMXN(r.coins||0));}
 function publicRecharge(r,admin=false){
  const{receipt,...rest}=r;const out={...rest,hasReceipt:!!receipt,...(admin&&receipt?{receipt}:{})};
@@ -2072,7 +2118,18 @@ function publicRecharge(r,admin=false){
  if(!admin){delete out.amountMXN;delete out.approvedMXN;delete out.fraud;} /* cliente solo coins, sin detalle antifraude */
  return out;
 }
-async function listRecharges(env,username=null){const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];const out=[];for(const code of idx.slice(0,200)){const r=await getRecharge(env,code);if(r&&(!username||r.username===username))out.push(r);}return out;}
+async function listRecharges(env,username=null){
+ const idx=await env.KRAVE_SMM.get('recharge-index','json').catch(()=>[])||[];
+ const codes=(Array.isArray(idx)?idx:[]).slice(0,200);
+ const rows=await storeGetManyAll(env,codes.map(c=>'recharge:'+c));
+ const out=[];
+ for(const code of codes){
+  const r=rows.get('recharge:'+code);if(!r)continue;
+  if(r.receipt?.dataUrl)await saveRecharge(env,r).catch(()=>{}); /* migración única: comprobante fuera del registro */
+  if(!username||r.username===username)out.push(r);
+ }
+ return out;
+}
 function rechargeExpired(r,now=Date.now()){const exp=Date.parse(r.expiresAt||'');if(Number.isFinite(exp))return exp<=now;const created=Date.parse(r.createdAt||'');return Number.isFinite(created)&&now-created>86400000;}
 /* ===== Inteligencia antifraude de comprobantes =====
    Huella SHA-256 del archivo: el mismo comprobante reusado en otra
@@ -3971,9 +4028,11 @@ async function abCheckConfig(env,cfg,{force=false,infoOverride=null,manual=false
 async function processAutoBoost(env){
  if(!env.KRAVE_SMM)return;
  const idx=await env.KRAVE_SMM.get('autoboost-index','json').catch(()=>[])||[];
+ const names=(Array.isArray(idx)?idx:[]).slice(0,50);
+ const cfgRows=await storeGetManyAll(env,names.map(u=>'autoboost:'+u)).catch(()=>new Map());
  let first=true;
- for(const username of idx.slice(0,50)){
-  const cfg=await abLoad(env,username).catch(()=>null);
+ for(const username of names){
+  const cfg=cfgRows.get('autoboost:'+username)||null;
   if(!cfg||!cfg.active||cfg.paused)continue;
   if(!first)await igSleep(igJitter(1500,4000)); /* sin ráfagas contra Instagram */
   first=false;
@@ -4022,6 +4081,28 @@ function abValidateConfig(input,username,accountName,prev){
   createdAt:prev?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
 }
 
+/* Egress Supabase (2026-12-28, aprobado por Karmean): traer solo cambios.
+   Cada fila de krave_kv ya guarda updated_at. Antes de descargar `value`
+   se pregunta solo updated_at/expires_at (bytes mínimos); si la versión
+   no cambió se reusa la copia en memoria del isolate. La versión se
+   verifica en CADA lectura, así la frescura es la misma que leer normal.
+   updated_at lleva microsegundos aleatorios para que dos escrituras en el
+   mismo milisegundo no compartan versión. put/delete invalidan la copia
+   local. Reversible: vaciar SB_CACHEABLE_EXACT/PREFIX vuelve a leer todo.
+   Coins/pedidos/guardia/equipo IA/soporte visibles igual: solo cambia
+   cuánto viaja desde Supabase, no qué se muestra ni qué se cobra. */
+const SB_CACHE=new Map();
+const SB_CACHE_MAX_ENTRIES=900,SB_CACHE_MAX_BYTES=512*1024;
+const SB_CACHEABLE_EXACT=new Set(['notifications','catalog-updates-v1','clients-snapshot','clients-history-v1','support-agent-rules','support-agent-index','push-subscriptions','webpush-vapid','sale-prices','pricing-config','payment-config','service-avg-times','ai-team-audit','ai-team-audit-index','own-ig-accounts','own-ig-tasks','own-ig-login-cooldowns','autoboost-index','support-index','users-index','order-index','payment-index','recharge-index']);
+const SB_CACHEABLE_PREFIX=['catalog-private:','ig-profile:','autoboost:','autoboost-reports:','support-agent-run:'];
+const sbCacheable=k=>SB_CACHEABLE_EXACT.has(k)||SB_CACHEABLE_PREFIX.some(p=>String(k).startsWith(p));
+function sbCacheSet(k,version,raw){
+  if(raw==null||version==null||String(raw).length>SB_CACHE_MAX_BYTES){SB_CACHE.delete(k);return;}
+  SB_CACHE.delete(k);
+  SB_CACHE.set(k,{version:String(version),raw});
+  while(SB_CACHE.size>SB_CACHE_MAX_ENTRIES)SB_CACHE.delete(SB_CACHE.keys().next().value);
+}
+const sbVersionNow=()=>new Date().toISOString().replace(/Z$/,String(Math.floor(Math.random()*1000)).padStart(3,'0')+'Z');
 function supabaseStore(env){
   const base=String(env.SUPABASE_URL||'').replace(/\/$/,'');
   const key=String(env.SUPABASE_SERVICE_ROLE_KEY||'');
@@ -4029,37 +4110,83 @@ function supabaseStore(env){
   const kv=env.KRAVE_SMM||null;
   const headers={apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'};
   const url=k=>base+'/rest/v1/krave_kv?key=eq.'+encodeURIComponent(k);
-  async function sbGet(k){
-    const r=await fetch(url(k)+'&select=value,expires_at',{headers});
+  const inFilter=keys=>'in.('+keys.map(k=>'"'+String(k).replace(/["\\]/g,'')+'"').join(',')+')';
+  const expired=row=>row?.expires_at&&Date.parse(row.expires_at)<Date.now();
+  async function sbRows(query){
+    const r=await fetch(base+'/rest/v1/krave_kv?'+query,{headers});
     if(!r.ok)throw new Error('supabase get '+r.status);
     const rows=await r.json().catch(()=>[]);
-    const row=Array.isArray(rows)?rows[0]:null;
-    if(!row)return null;
-    if(row.expires_at&&Date.parse(row.expires_at)<Date.now()){await sbDelete(k).catch(()=>{});return null;}
+    return Array.isArray(rows)?rows:[];
+  }
+  async function sbGet(k){
+    const rows=await sbRows('key=eq.'+encodeURIComponent(k)+'&select=value,expires_at,updated_at');
+    const row=rows[0]||null;
+    if(!row){SB_CACHE.delete(k);return null;}
+    if(expired(row)){await sbDelete(k).catch(()=>{});return null;}
+    if(sbCacheable(k))sbCacheSet(k,row.updated_at,row.value);
     return row.value;
   }
+  /* Solo cambios: primero la versión (respuesta mínima); el valor completo
+     viaja únicamente si la versión cambió o no hay copia local. */
+  async function sbGetVersioned(k){
+    if(!SB_CACHE.has(k))return sbGet(k); /* isolate frío: directo al valor */
+    const rows=await sbRows('key=eq.'+encodeURIComponent(k)+'&select=updated_at,expires_at');
+    const row=rows[0]||null;
+    if(!row){SB_CACHE.delete(k);return null;}
+    if(expired(row)){await sbDelete(k).catch(()=>{});return null;}
+    const cached=SB_CACHE.get(k);
+    if(cached&&row.updated_at&&cached.version===String(row.updated_at))return cached.raw;
+    return sbGet(k);
+  }
   async function sbPut(k,value,ttl){
-    const body={key:k,value:String(value),expires_at:ttl?new Date(Date.now()+ttl*1000).toISOString():null,updated_at:new Date().toISOString()};
+    const body={key:k,value:String(value),expires_at:ttl?new Date(Date.now()+ttl*1000).toISOString():null,updated_at:sbVersionNow()};
     const r=await fetch(base+'/rest/v1/krave_kv',{method:'POST',headers:{...headers,Prefer:'resolution=merge-duplicates'},body:JSON.stringify(body)});
     if(!r.ok)throw new Error('supabase put '+r.status);
+    SB_CACHE.delete(k);
   }
   async function sbDelete(k){
     const r=await fetch(url(k),{method:'DELETE',headers});
     if(!r.ok)throw new Error('supabase delete '+r.status);
+    SB_CACHE.delete(k);
   }
+  /* Lote con delta: se piden versiones de todas las claves (mínimo) y el
+     valor solo de las que cambiaron. Pedidos/recargas/auditoría sin
+     cambios ya no descargan su JSON completo en cada polling. */
   async function sbGetMany(keys){
     const out=new Map();
     const wanted=[...new Set((keys||[]).filter(Boolean).map(String))];
     for(let i=0;i<wanted.length;i+=100){
       const chunk=wanted.slice(i,i+100);
-      const filter='in.('+chunk.map(k=>'"'+k.replace(/["\\]/g,'')+'"').join(',')+')';
-      const r=await fetch(base+'/rest/v1/krave_kv?select=key,value,expires_at&key='+encodeURIComponent(filter),{headers});
-      if(!r.ok)throw new Error('supabase get '+r.status);
-      const rows=await r.json().catch(()=>[]);
-      for(const row of Array.isArray(rows)?rows:[]){
+      if(chunk.every(k=>!SB_CACHE.has(k))){
+        /* Isolate frío: sin copias locales la sonda no ahorra nada. */
+        const rows=await sbRows('select=key,value,expires_at,updated_at&key='+encodeURIComponent(inFilter(chunk)));
+        for(const row of rows){
+          if(!row?.key||expired(row))continue;
+          const k=String(row.key);
+          out.set(k,row.value);
+          sbCacheSet(k,row.updated_at,row.value);
+        }
+        continue;
+      }
+      const probes=await sbRows('select=key,updated_at,expires_at&key='+encodeURIComponent(inFilter(chunk)));
+      const present=new Map(),need=[];
+      for(const row of probes){
         if(!row?.key)continue;
-        if(row.expires_at&&Date.parse(row.expires_at)<Date.now())continue;
-        out.set(String(row.key),row.value);
+        const k=String(row.key);present.set(k,row);
+        if(expired(row)){SB_CACHE.delete(k);continue;}
+        const cached=SB_CACHE.get(k);
+        if(cached&&row.updated_at&&cached.version===String(row.updated_at))out.set(k,cached.raw);
+        else need.push(k);
+      }
+      for(const k of chunk)if(!present.has(k))SB_CACHE.delete(k);
+      if(need.length){
+        const rows=await sbRows('select=key,value,expires_at,updated_at&key='+encodeURIComponent(inFilter(need)));
+        for(const row of rows){
+          if(!row?.key||expired(row))continue;
+          const k=String(row.key);
+          out.set(k,row.value);
+          sbCacheSet(k,row.updated_at,row.value);
+        }
       }
     }
     return out;
@@ -4067,7 +4194,7 @@ function supabaseStore(env){
   return {
     async get(k,type){
       let raw=null;
-      try{raw=await sbGet(k);}catch(e){raw=null;}
+      try{raw=sbCacheable(k)?await sbGetVersioned(k):await sbGet(k);}catch(e){raw=null;}
       if(raw==null&&kv){
         raw=await kv.get(k).catch(()=>null);
         if(raw!=null)await sbPut(k,raw).catch(()=>{});
@@ -4099,7 +4226,7 @@ function supabaseStore(env){
       try{await sbPut(k,value,ttl);}
       catch(e){
         if(kv&&Date.now()>=(globalThis.__kraveKvLimitUntil||0)){
-          try{await kv.put(k,value,opts);return;}
+          try{await kv.put(k,value,opts);SB_CACHE.delete(k);return;}
           catch(e2){if(/limit exceeded/i.test(e2.message||''))globalThis.__kraveKvLimitUntil=Date.now()+60*60000;throw Object.assign(new Error(brandText(e2.message||'KraveAI no pudo guardar por un límite temporal')),{status:503,code:'storage_limit'});}
         }
         throw Object.assign(new Error('KraveAI tiene una pausa breve de guardado; tus datos y saldos siguen seguros'),{status:503,code:'storage_limit'});
@@ -4107,12 +4234,137 @@ function supabaseStore(env){
     },
     async delete(k){
       await sbDelete(k).catch(()=>{});
+      SB_CACHE.delete(k);
       if(kv)await kv.delete(k).catch(()=>{});
     }
   };
 }
+
+/* ===== Migración Supabase -> Cloudflare D1 (2026-12-28, sin pagos) =====
+   Modo dual: D1 manda en lectura; si una llave falta en D1 se trae de
+   Supabase y se copia. Escritura en ambas (D1 primero, Supabase espejo)
+   para rollback instantáneo cambiando KRAVE_STORE_MODE a 'supabase'.
+   Modo 'd1': ya no se lee ni escribe Supabase. La copia completa la hace
+   el cron por tandas con cursor en D1, comparando updated_at para nunca
+   pisar un dato más nuevo. Coins/pedidos/margen/reserva/guardia intactos:
+   solo cambia dónde vive el mismo JSON. */
+function d1Store(env){
+  const db=env.KRAVE_DB;if(!db)return null;
+  const mode=String(env.KRAVE_STORE_MODE||'dual').toLowerCase();
+  const sb=mode==='d1'?null:supabaseStore(env);
+  const expiredAt=e=>e&&Date.parse(e)<Date.now();
+  async function d1GetRaw(k){
+    const row=await db.prepare('SELECT value,expires_at FROM krave_kv WHERE key=?').bind(k).first();
+    if(!row)return null;
+    if(expiredAt(row.expires_at)){await db.prepare('DELETE FROM krave_kv WHERE key=?').bind(k).run().catch(()=>{});return null;}
+    return row.value;
+  }
+  async function d1PutRaw(k,value,ttl,updatedAt){
+    const exp=ttl?new Date(Date.now()+ttl*1000).toISOString():null;
+    await db.prepare('INSERT INTO krave_kv(key,value,expires_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires_at=excluded.expires_at,updated_at=excluded.updated_at')
+      .bind(k,String(value),exp,updatedAt||sbVersionNow()).run();
+  }
+  async function backfill(k,raw){
+    /* updated_at viejo a propósito: la copia exacta del cron (con su
+       expires_at real) siempre puede reemplazar este relleno rápido. */
+    let exp=null;try{const o=JSON.parse(raw);if(o&&o.expiresAt)exp=o.expiresAt;}catch{}
+    await db.prepare('INSERT OR IGNORE INTO krave_kv(key,value,expires_at,updated_at) VALUES(?,?,?,?)')
+      .bind(k,String(raw),exp,'1970-01-01T00:00:00.000Z').run().catch(()=>{});
+  }
+  return {
+    async get(k,type){
+      let raw=null;
+      try{raw=await d1GetRaw(k);}catch(e){raw=null;}
+      if(raw==null&&sb){
+        raw=await sb.get(k).catch(()=>null);
+        if(raw!=null)await backfill(k,raw);
+      }
+      if(raw==null)return null;
+      if(type==='json'){try{return JSON.parse(raw);}catch(e){return null;}}
+      return raw;
+    },
+    async getMany(keys,type){
+      const wanted=[...new Set((keys||[]).filter(Boolean).map(String))];
+      const out=new Map();
+      for(let i=0;i<wanted.length;i+=90){
+        const chunk=wanted.slice(i,i+90);
+        const ph=chunk.map(()=>'?').join(',');
+        try{
+          const rs=await db.prepare(`SELECT key,value,expires_at FROM krave_kv WHERE key IN (${ph})`).bind(...chunk).all();
+          for(const row of (rs.results||[])){if(!expiredAt(row.expires_at))out.set(String(row.key),row.value);}
+        }catch(e){}
+      }
+      const missing=wanted.filter(k=>!out.has(k));
+      if(sb&&missing.length){
+        const rawMap=await sb.getMany(missing).catch(()=>new Map());
+        for(const [k,raw] of rawMap){out.set(k,raw);await backfill(k,raw);}
+      }
+      if(type!=='json')return out;
+      const parsed=new Map();
+      for(const [k,raw] of out){try{parsed.set(k,JSON.parse(raw));}catch{}}
+      return parsed;
+    },
+    async put(k,value,opts){
+      const ttl=opts&&opts.expirationTtl?Number(opts.expirationTtl):0;
+      await d1PutRaw(k,value,ttl);
+      if(sb)await sb.put(k,value,opts).catch(()=>{});
+    },
+    async delete(k){
+      await db.prepare('DELETE FROM krave_kv WHERE key=?').bind(k).run().catch(()=>{});
+      if(sb)await sb.delete(k).catch(()=>{});
+    }
+  };
+}
+async function d1MigrationBatch(env){
+  const db=env.KRAVE_DB;if(!db)return null;
+  const mode=String(env.KRAVE_STORE_MODE||'dual').toLowerCase();
+  if(mode==='supabase')return null;
+  const base=String(env.SUPABASE_URL||'').replace(/\/$/,'');
+  const key=String(env.SUPABASE_SERVICE_ROLE_KEY||'');
+  if(!base||!key)return null;
+  const headers={apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'};
+  const metaRow=await db.prepare("SELECT value FROM krave_kv WHERE key='__d1_migration'").first().catch(()=>null);
+  let meta={cursor:'',copied:0,done:false};
+  try{if(metaRow?.value)meta={...meta,...JSON.parse(metaRow.value)};}catch{}
+  if(meta.done)return meta;
+  const q='select=key,value,expires_at,updated_at&order=key.asc&limit=40'+(meta.cursor?'&key=gt.'+encodeURIComponent(meta.cursor):'');
+  const r=await fetch(base+'/rest/v1/krave_kv?'+q,{headers});
+  if(!r.ok)throw new Error('migration supabase '+r.status);
+  const rows=await r.json().catch(()=>[]);
+  for(const row of rows){
+    if(!row?.key)continue;
+    await db.prepare(`INSERT INTO krave_kv(key,value,expires_at,updated_at) VALUES(?,?,?,?)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value,expires_at=excluded.expires_at,updated_at=excluded.updated_at
+      WHERE krave_kv.updated_at < excluded.updated_at`)
+      .bind(String(row.key),String(row.value),row.expires_at||null,String(row.updated_at||'1970-01-01T00:00:00.000Z')).run();
+    meta.cursor=String(row.key);meta.copied=(meta.copied||0)+1;
+  }
+  if(rows.length<40){
+    /* Verificación final número por número: conteos y sumas de coins
+       en D1 vs Supabase para wallet/user/order, sin exponer nombres. */
+    const prefixes=['wallet:','user:','order:'];
+    const verify={};
+    for(const pre of prefixes){
+      const d1rows=(await db.prepare('SELECT key,value FROM krave_kv WHERE key LIKE ?').bind(pre+'%').all()).results||[];
+      const sr=await fetch(base+'/rest/v1/krave_kv?select=key,value&key=like.'+encodeURIComponent(pre+'*')+'&limit=1000',{headers});
+      const srows=sr.ok?await sr.json().catch(()=>[]):[];
+      const sum=rs=>rs.reduce((a,x)=>{try{const o=JSON.parse(x.value);return a+(Number(o.balanceCents)||0);}catch{return a;}},0);
+      const dmap=new Map(d1rows.map(x=>[x.key,x.value]));
+      let exact=0;for(const x of srows)if(dmap.get(x.key)===x.value)exact++;
+      verify[pre]={d1:d1rows.length,supabase:srows.length,exact,balanceCentsD1:sum(d1rows),balanceCentsSupabase:sum(srows)};
+    }
+    const total=await db.prepare("SELECT COUNT(*) AS n FROM krave_kv WHERE key NOT LIKE '\\_\\_%' ESCAPE '\\'").first().catch(()=>null);
+    meta.done=true;meta.finishedAt=new Date().toISOString();meta.d1Rows=total?.n??null;meta.verify=verify;
+  }
+  meta.updatedAt=new Date().toISOString();
+  await db.prepare("INSERT INTO krave_kv(key,value,expires_at,updated_at) VALUES('__d1_migration',?,NULL,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at")
+    .bind(JSON.stringify(meta),meta.updatedAt).run();
+  return meta;
+}
+
 function withStore(env){
-  const store=supabaseStore(env);
+  const mode=String(env.KRAVE_STORE_MODE||'dual').toLowerCase();
+  const store=(env.KRAVE_DB&&mode!=='supabase')?d1Store(env):supabaseStore(env);
   if(!store)return env;
   return new Proxy(env,{get(t,p){return p==='KRAVE_SMM'?store:t[p];}});
 }
@@ -4296,11 +4548,11 @@ export default {
   async scheduled(event, env, ctx) { env=withStore(env);
     /* Cola automática exacta: cada minuto procesa comentarios vencidos
        y mantiene verificadas las sesiones esperando una orden. */
-    ctx.waitUntil((async()=>{await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,8).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);await processAutoBoost(env).catch(()=>null);})());
+    ctx.waitUntil((async()=>{await d1MigrationBatch(env).catch(()=>null);await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,8).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);await processAutoBoost(env).catch(()=>null);})());
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v260', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv', supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v260', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:env.KRAVE_DB?('d1-'+String(env.KRAVE_STORE_MODE||'dual').toLowerCase()):((env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv'), supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
@@ -4309,7 +4561,7 @@ export default {
       if (action === 'auth') { if (!admin) return json(env, req, 401, { error:'Contraseña Admin incorrecta' }); return json(env, req, 200, { ok:true, admin:true }); }
       if(action==='admin-create-user'||action==='admin-list-users'||action==='admin-update-user'){
         if(!admin)return json(env,req,401,{error:'Admin requerido'});if(!env.KRAVE_SMM)return json(env,req,503,{error:'KraveAI no configurado'});
-        if(action==='admin-list-users'){const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];const users=[];for(const name of idx){const u=await getUser(env,name);if(u){if(!u.permissions){applyUserPermissions(u);await saveUser(env,u);}const ew=await ensureWalletLevel(env,name);users.push({...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level});}}return json(env,req,200,{users});}
+        if(action==='admin-list-users'){const idx=await env.KRAVE_SMM.get('users-index','json').catch(()=>[])||[];const names=Array.isArray(idx)?idx:[];const rows=await storeGetManyAll(env,[...names.map(n=>'user:'+n),...names.map(n=>'wallet:'+n)]);const users=[];for(const name of names){const u=rows.get('user:'+name)||null;if(u){if(!u.permissions){applyUserPermissions(u);await saveUser(env,u);}const ew=await ensureWalletLevel(env,name,await walletFromRaw(env,name,rows.get('wallet:'+name)||null));users.push({...publicUser(u),coins:centsCoins(ew.wallet.balanceCents),level:ew.level});}}return json(env,req,200,{users});}
         const username=normUsername(input.username);if(!/^[a-z0-9._-]{3,32}$/.test(username)||username==='admin')return json(env,req,400,{error:'Usuario inválido: 3 a 32 letras, números, punto, guión o _'});
         let u=await getUser(env,username);
         if(action==='admin-create-user'){
@@ -4686,7 +4938,7 @@ export default {
           const visible=admin?rs.filter(r=>r.status!=='cancelled').slice(0,100):visibleClientRecharges(rs,fullBank,account);
           const bank=admin?fullBank:bankForUser(fullBank,account);
           const balances=new Map();
-          if(admin)for(const name of [...new Set(visible.map(r=>r.username).filter(Boolean))])balances.set(name,centsCoins((await getWallet(env,name)).balanceCents));
+          if(admin){const names=[...new Set(visible.map(r=>r.username).filter(Boolean))];const walletRows=await storeGetManyAll(env,names.map(n=>'wallet:'+n));for(const name of names)balances.set(name,centsCoins((await walletFromRaw(env,name,walletRows.get('wallet:'+name)||null)).balanceCents));}
           const pending=rs.filter(r=>['pending','receipt_uploaded'].includes(r.status));
           return json(env,req,200,{ok:true,recharges:visible.map(r=>{const out=publicRecharge(r,admin);if(admin){out.accountCoins=balances.get(r.username)??0;out.balanceAfterCoins=out.accountCoins+out.coinsToCredit;}return out;}),bank,pendingReceipts:admin?rs.filter(r=>r.status==='receipt_uploaded').length:0,pendingRecharges:admin?pending.length:0,pendingCoins:admin?pending.reduce((a,r)=>a+correspondingCoins(r),0):0});
         }
@@ -4807,7 +5059,7 @@ export default {
         const data=String(input.dataUrl||'');if(!/^data:(image\/(png|jpeg|webp)|application\/pdf);base64,/.test(data)||data.length>1800000)return json(env,req,400,{error:'Comprobante inválido o mayor a 1.3 MB'});
         pay.receipt={name:String(input.name||'comprobante').slice(0,120),dataUrl:data,uploadedAt:new Date().toISOString()};pay.status='receipt_uploaded';await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay,admin),order:publicOrder(order,admin)});}
       if(action==='payment-status'){const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});const cfg=await paymentConfig(env);const u=admin?null:await sessionUser(env,req);return json(env,req,200,{payment:publicPayment(pay,admin),bank:admin?cfg:(u?bankForUser(cfg,u):bankForUser(cfg,{username:'',permissions:{pay:{bank:false,card:false,binance:false,usdt:false}}}))});}
-      if(action==='payments'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];const list=[];for(const code of idx.slice(0,100)){const pay=await getPayment(env,code);if(pay)list.push(admin&&input.includeReceipt?{...pay,amountCoins:mxnToCoins(pay.amountMXN)}:publicPayment(pay,true));}return json(env,req,200,{payments:list});}
+      if(action==='payments'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const idx=await env.KRAVE_SMM.get('payment-index','json').catch(()=>[])||[];const codes=(Array.isArray(idx)?idx:[]).slice(0,100);const rows=await storeGetManyAll(env,codes.map(c=>'payment:'+c));const list=[];for(const code of codes){const pay=rows.get('payment:'+code);if(!pay)continue;if(pay.receipt?.dataUrl)await savePayment(env,pay).catch(()=>{});list.push(input.includeReceipt?{...pay,amountCoins:mxnToCoins(pay.amountMXN)}:publicPayment(pay,true));}return json(env,req,200,{payments:list});}
       if(action==='confirm-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});
         if(pay.status!=='paid'&&input.createOrder!==false&&!pay.order){const prep=await preparedCatalog(env);const svc=prep.byId.get(pay.service);if(!svc)return json(env,req,409,{error:'Servicio ya no existe: no se ordenó'});const minTotal=svc._minSafePrice*pay.quantity/1000;if(pay.amountMXN<minTotal)return json(env,req,409,{error:'El costo subió y el pago ya no deja ganancia mínima: no se ordenó, revisar con Admin',minTotalMXN:+minTotal.toFixed(2)});}
         if(pay.status!=='paid'){
@@ -4826,7 +5078,16 @@ export default {
         return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:order?publicOrder(order,true):null});}
       if(action==='reject-payment'){if(!admin)return json(env,req,401,{error:'Admin requerido'});const pay=await getPayment(env,String(input.code||'').toUpperCase());if(!pay)return json(env,req,404,{error:'Código no encontrado'});if(pay.status==='paid')return json(env,req,409,{error:'Pago ya confirmado'});pay.status='rejected';pay.rejectedAt=new Date().toISOString();await savePayment(env,pay);const order=await syncPaymentOrder(env,pay);return json(env,req,200,{ok:true,payment:publicPayment(pay,true),order:publicOrder(order,admin)});}
 
-      if(action==='orders-audit-refill'||action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'||action==='avg-times'){
+      if(action==='admin-receipt'){
+        if(!admin)return json(env,req,401,{error:'Admin requerido'});
+        const kind=input.kind==='payment'?'payment':'recharge',code=String(input.code||'').toUpperCase();
+        const rec=kind==='payment'?await getPayment(env,code):await getRecharge(env,code);
+        if(!rec)return json(env,req,404,{error:'Comprobante no encontrado'});
+        const receipt=await loadReceipt(env,kind,code,rec.receipt);
+        if(!receipt?.dataUrl)return json(env,req,404,{error:'Comprobante no disponible'});
+        return json(env,req,200,{ok:true,code,receipt});
+      }
+      if(action==='orders-audit-refill'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'||action==='avg-times'){
         if(!admin&&!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
         if(action==='orders-audit-refill'){return json(env,req,200,await auditAllRefills(env,Array.isArray(input.providerOrders)&&input.providerOrders.length?new Set(input.providerOrders.map(String)):null));}
@@ -4883,7 +5144,9 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           if(action==='support-admin-agent')return json(env,req,200,await kravionAgentData(env));
           if(action==='support-admin-list'){
             const idx=await env.KRAVE_SMM.get('support-index','json').catch(()=>[])||[];
-            const threads=[];for(const u of idx.slice(0,50)){const t=await supportThread(env,u);if(t.messages.length){const ew=await ensureWalletLevel(env,u).catch(()=>({level:null}));threads.push({username:u,level:ew.level,updatedAt:t.updatedAt,last:t.messages[t.messages.length-1],messages:t.messages.slice(-20)});}}threads.sort((a,b)=>Number(b.level?.rank||0)-Number(a.level?.rank||0)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+            const names=(Array.isArray(idx)?idx:[]).slice(0,50);
+            const rows=await storeGetManyAll(env,[...names.map(u=>'support:'+u),...names.map(u=>'wallet:'+u)]);
+            const threads=[];for(const u of names){const raw=rows.get('support:'+u);const t=raw&&Array.isArray(raw.messages)?raw:{username:u,messages:[],updatedAt:null,open:true};if(t.messages.length){const ew=await ensureWalletLevel(env,u,await walletFromRaw(env,u,rows.get('wallet:'+u)||null)).catch(()=>({level:null}));threads.push({username:u,level:ew.level,updatedAt:t.updatedAt,last:t.messages[t.messages.length-1],messages:t.messages.slice(-20)});}}threads.sort((a,b)=>Number(b.level?.rank||0)-Number(a.level?.rank||0)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
             threads.sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
             return json(env,req,200,{ok:true,threads});
           }
@@ -4927,6 +5190,10 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         if(action==='push-subscribe'){
           const sub=validPushSub(input.subscription);if(!sub)return json(env,req,400,{error:'Suscripción de notificaciones inválida'});
           let all=await pushSubs(env);
+          /* Egress: el polling re-sincronizaba cada 20 s y reescribía todo
+             el blob. Si este teléfono ya está ligado a esta cuenta, no se
+             toca nada. */
+          if(all.some(x=>x.audience===audience&&x.endpoint===sub.endpoint))return json(env,req,200,{ok:true,subscribed:true,audience,devices:all.filter(x=>x.audience===audience).length,unchanged:true});
           all=all.filter(x=>x.endpoint!==sub.endpoint);
           const mine=all.filter(x=>x.audience===audience);
           if(mine.length>=10)all=all.filter(x=>x.audience!==audience||mine.slice(-9).some(y=>y.endpoint===x.endpoint));
@@ -5349,8 +5616,10 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         if(action==='autoboost-get'){
           if(admin){
             const idx=await env.KRAVE_SMM.get('autoboost-index','json').catch(()=>[])||[];
+            const names=(Array.isArray(idx)?idx:[]).slice(0,50);
+            const rows=await storeGetManyAll(env,[...names.map(u=>'autoboost:'+u),...names.map(u=>'autoboost-reports:'+u)]);
             const all=[];
-            for(const u of idx.slice(0,50)){const c=await abLoad(env,u);if(c)all.push(abPublicCfg(c,await abReports(env,u),null));}
+            for(const u of names){const c=rows.get('autoboost:'+u);if(c)all.push(abPublicCfg(c,rows.get('autoboost-reports:'+u)||[],null));}
             return json(env,req,200,{ok:true,admin:true,configs:all});
           }
           const cfg=await abLoad(env,account.username);

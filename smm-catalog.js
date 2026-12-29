@@ -241,7 +241,7 @@ const NET_ICON={instagram:'#ig',tiktok:'#tiktok',youtube:'#yt',facebook:'#fb',x:
 const NET_DOMAINS={instagram:['instagram.com'],tiktok:['tiktok.com'],youtube:['youtube.com','youtu.be','music.youtube.com'],facebook:['facebook.com','fb.watch'],x:['x.com','twitter.com'],threads:['threads.net','threads.com'],telegram:['t.me','telegram.me','telegram.org'],spotify:['open.spotify.com','spotify.com','spotify.link'],linkedin:['linkedin.com'],kick:['kick.com'],twitch:['twitch.tv'],snapchat:['snapchat.com'],reddit:['reddit.com','redd.it'],discord:['discord.gg','discord.com'],whatsapp:['whatsapp.com','wa.me'],kwai:['kwai.com','kw.ai'],soundcloud:['soundcloud.com'],bluesky:['bsky.app'],deezer:['deezer.com'],audiomack:['audiomack.com'],dribbble:['dribbble.com'],vk:['vk.com'],shopee:['shopee.'],google:['google.','maps.app.goo.gl','goo.gl']};
 function linkHint(s){const n=NET_ES[s.network]||'la red elegida';if(s.type==='followers')return `Link del perfil/canal de ${n} o @usuario`;if(s.network==='spotify')return 'Link de la canción, álbum, artista o playlist de Spotify';if(s.network==='youtube')return 'Link del video, Short o canal de YouTube';if(s.network==='telegram')return 'Link del canal, grupo o publicación de Telegram';if(['tiktok','instagram','facebook','x','threads'].includes(s.network))return `Link de la publicación/video de ${n}`;return `Link correcto de ${n}`;}
 function validNetworkLink(s,raw){const link=String(raw||'').trim();if(/^@[A-Za-z0-9._-]{2,50}$/.test(link)&&s.type==='followers')return true;let u;try{u=new URL(/^https?:\/\//i.test(link)?link:'https://'+link);}catch{return false;}const ds=NET_DOMAINS[s.network];if(!ds)return true;const h=u.hostname.toLowerCase();return ds.some(d=>d.endsWith('.')?h.includes('.'+d)||h.startsWith(d):h===d||h.endsWith('.'+d));}
-const TYPE_ES={followers:'Seguidores',likes:'Me gusta',views:'Vistas',comments:'Comentarios',shares:'Compartidos',saves:'Guardados',live:'En vivo',other:'Servicio'};
+const TYPE_ES={followers:'Seguidores',likes:'Me gusta',views:'Vistas',comments:'Comentarios',shares:'Compartidos',saves:'Guardados',live:'En vivo',votes:'Votos en encuesta',other:'Otros servicios'};
 const REGION_ES=[[/\bindia(n)?\b|🇮🇳/,'India'],[/turkish|türkiye|turkey|🇹🇷/,'Turquía'],[/brazil|brasil|🇧🇷/,'Brasil'],[/\busa\b|united states|🇺🇸/,'EE. UU.'],[/\buk\b|united kingdom|🇬🇧/,'Reino Unido'],[/arab|🇦🇪/,'Árabe'],[/russian|russia|🇷🇺/,'Rusia'],[/ukrain|🇺🇦/,'Ucrania'],[/european|europe|🇪🇺/,'Europa'],[/french|france|🇫🇷/,'Francia'],[/german|germany|🇩🇪/,'Alemania'],[/indonesian|indonesia|🇮🇩/,'Indonesia'],[/italian|italy|🇮🇹/,'Italia'],[/chinese|china|🇨🇳/,'China'],[/egyptian|egypt|🇪🇬/,'Egipto'],[/azeri|azerbaijan|🇦🇿/,'Azerbaiyán'],[/mexic|🇲🇽/,'México'],[/spanish|spain|🇪🇸/,'España'],[/global|worldwide|🌎|🌍/,'Global']];
 const normTxt=s=>String(s||'').normalize('NFKC').toLowerCase();
 function regionOf(s){const h=normTxt(s.category+' '+s.name);const r=REGION_ES.find(([re])=>re.test(h));return r?r[1]:'';}
@@ -264,7 +264,9 @@ function stabilityOf(s){const h=normTxt(s.category+' '+s.name);
  if(/low drop|less drop|caída baja/.test(h))return 'Caída baja';
  const m=h.match(/drop(?: rate)?\s*%?\s*(\d+)\s*[-–]\s*(\d+)/);if(m)return `Caída ${m[1]}–${m[2]}%`;
  return '';}
-function shortName(s){if(isOwnIgService(s))return 'Comentarios Instagram · Cuentas propias';let tipo=TYPE_ES[s.type]||'Servicio';const hn=normTxt(s.name);if(s.network==='telegram'&&s.type==='followers')tipo='Miembros';if(s.network==='youtube'&&s.type==='followers')tipo='Suscriptores';if(s.network==='spotify'&&/plays?|reproduccion/.test(hn))tipo='Reproducciones';if(s.network==='spotify'&&s.type==='views')tipo='Reproducciones';const parts=[`${tipo} ${NET_ES[s.network]||''}`.trim()];
+function shortName(s){if(isOwnIgService(s))return 'Comentarios Instagram · Cuentas propias';let tipo=typeLabel(s.network,s.type);const hn=normTxt(s.name);if(s.network==='telegram'&&s.type==='followers')tipo='Miembros';if(s.network==='youtube'&&s.type==='followers')tipo='Suscriptores';if(s.network==='spotify'&&/plays?|reproduccion/.test(hn))tipo='Reproducciones';if(s.network==='spotify'&&s.type==='views')tipo='Reproducciones';const parts=[`${tipo} ${NET_ES[s.network]||''}`.trim()];
+ const emoji=(String(s.name||'').match(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u)||[])[0];if(emoji&&s.type==='likes')parts.push(emoji);
+ const opt=String(s.name||'').match(/option\s*:?\s*([A-E])\b/i);if(opt&&s.type==='votes')parts.push('Opción '+opt[1].toUpperCase());
  const r=regionOf(s);if(r)parts.push(r);
  const q=qualityOf(s);if(q.length)parts.push(q[0]);
  if(/live|stream|concurrent|espectadores/.test(normTxt(s.name))&&s.type!=='live')parts.push('En vivo');
@@ -363,10 +365,13 @@ async function load(){
 const NET_ORDER=['instagram','tiktok','youtube','facebook','x','threads','telegram','spotify','linkedin','kick','twitch','snapchat','reddit','discord','whatsapp','kwai','soundcloud','bluesky','deezer','audiomack','dribbble','vk','shopee','google','other'];
 const EXTRA_NET=[['twitch',/\btwitch\b/],['snapchat',/snapchat/],['reddit',/reddit/],['discord',/discord/],['whatsapp',/whatsapp/],['kwai',/kwai/],['soundcloud',/soundcloud/],['bluesky',/bluesky|blue ?sky/],['deezer',/deezer/],['audiomack',/audiomack/],['dribbble',/dribbble/],['vk',/\bvk(\.com)?\b/],['shopee',/shopee/],['google',/google/]];
 function remapNetwork(s){if(s.network&&s.network!=='other')return s;const h=normTxt(s.category+' '+s.name);const f=EXTRA_NET.find(([,r])=>r.test(h));if(f)s.network=f[0];return s;}
-const TYPE_ORDER=['followers','likes','views','live','comments','shares','saves','other'];
+const TYPE_ORDER=['followers','likes','views','live','comments','shares','saves','votes','other'];
 const COMBO_NETWORKS=['instagram','tiktok','youtube','facebook','spotify','x','telegram','kwai'];
 const COMBO_PART_TYPES={instagram:['likes','views','comments','saves','shares'],tiktok:['views','likes','comments','saves','shares'],youtube:['views','likes','comments'],facebook:['views','likes','shares'],spotify:['views','saves','followers'],x:['views','likes','comments','shares'],telegram:['views','likes','comments','shares'],kwai:['views','likes','comments','saves','shares']};
 function typeLabel(network,type){
+ if(network==='whatsapp'&&type==='followers')return 'Miembros del canal';
+ if(network==='whatsapp'&&type==='likes')return 'Reacciones';
+ if((network==='telegram'||network==='facebook')&&type==='likes')return 'Reacciones';
  if(network==='telegram'&&type==='followers')return 'Miembros';
  if(network==='youtube'&&type==='followers')return 'Suscriptores';
  if(network==='spotify'&&type==='views')return 'Reproducciones';
@@ -380,6 +385,14 @@ function serviceHintHtml(networkGroups,network){
  const more=networkGroups.filter(g=>g.type!=='combo').length>3?' y más':'';
  if(networkGroups.some(g=>g.type==='combo'))return `<small class="smm-service-hint">👆 Aquí eliges el servicio: empieza el ✨ Combo Premium con precio rentable. Toca el menú para cambiar a ${esc(labels.join(', '))}${more}.</small>`;
  return `<small class="smm-service-hint">👆 Aquí eliges el servicio de ${esc(NET_ES[network]||network)}: recomendado barato y muy rápido preseleccionado. Toca el menú para cambiar a ${esc(labels.join(', '))}${more}.</small>`;
+}
+function typeChipsHtml(networkGroups){
+ const chips=networkGroups.filter(g=>g.type!=='combo');
+ if(chips.length<2)return '';
+ return `<div class="smm-type-chips" role="tablist" aria-label="Tipos de servicio">${chips.map(g=>`<button type="button" role="tab" aria-selected="${g.key===state.group}" class="smm-type-chip ${g.key===state.group?'active':''}" data-group="${esc(g.key)}">${esc(typeLabel(g.network,g.type))} <small>${g.count.toLocaleString('es-MX')}</small></button>`).join('')}</div>`;
+}
+function bindTypeChips(box){
+ box.querySelectorAll('[data-group]').forEach(b=>b.onclick=()=>{state.group=b.dataset.group;state.q='';state.expanded=true;const opts=groupServices(state.group);const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts.find(x=>x.stats?.badges?.includes('best'))||opts[0];state.selected=best?.id??null;state.quantity=defaultQty(best);render();});
 }
 function serviceGroups(){
  const map=new Map();
@@ -420,15 +433,14 @@ function categoryOptions(){const net=(state.network||'').toLowerCase();const syn
  let cats=state.categories||[];if(syn)cats=cats.filter(c=>syn.some(k=>c.toLowerCase().includes(k)));if(state.category&&!cats.includes(state.category))cats=[state.category,...cats];
  return `<option value="">Todas las categorías</option>`+cats.map(c=>`<option value="${esc(c)}" ${c===state.category?'selected':''} title="${esc(categoryLabel(c))}">${esc(categoryLabel(c))}</option>`).join('');}
 function optionTitle(s){
- if(isOwnIgService(s))return '📸 Cuentas propias · comentarios reales';
- const b=s.stats?.badges||[];
- if(b.includes('recommended'))return isCustomIgComments(s)?'★ Recomendado · personalizado, barato y muy rápido':'★ Recomendado · barato y muy rápido';
- if(b.includes('best'))return '★ Mejor opción';
- if(b.includes('cheapest'))return '🪙 Más barato';
- if(b.includes('fastest'))return '⚡ Más rápido';
- if(b.includes('value'))return '⚖ Barato y veloz';
- const extra=shortName(s).split(' · ').slice(1).join(' · ');
- return extra||'Estándar';
+ if(isOwnIgService(s))return 'Comentarios · 📸 Cuentas propias · comentarios reales';
+ const b=s.stats?.badges||[],desc=shortName(s);
+ if(b.includes('recommended'))return '★ Recomendado · '+desc;
+ if(b.includes('best'))return '★ Mejor opción · '+desc;
+ if(b.includes('cheapest'))return '🪙 Más barato · '+desc;
+ if(b.includes('fastest'))return '⚡ Más rápido · '+desc;
+ if(b.includes('value'))return '⚖ Barato y veloz · '+desc;
+ return desc;
 }
 /* Toda opción elegible dice código, tiempo, precio, mínimo, velocidad,
    inicio, reposición y cancelación. Sin dato real se dice "no indicado",
@@ -440,7 +452,7 @@ function optionMetaLines(s){
  const speed=x.speedLabel&&!/no indicada|según panel/.test(x.speedLabel)?x.speedLabel:'velocidad no indicada';
  const start=x.startLabel&&!/según panel/.test(x.startLabel)?x.startLabel:'inicio no indicado';
  return [
-  'código #'+s.id+' · '+serviceTimeLabel(s,qty)+' · '+(s.salePricePer1000==null?'precio a consultar':'🪙 '+coinsFmt(s.salePricePer1000)+' coins / 1,000')+' · mín. '+effectiveMin(s).toLocaleString('es-MX'),
+  typeLabel(s.network,s.type)+' · código #'+s.id+' · llegada '+serviceTimeLabel(s,qty).replace(/^◷ /,'')+' · '+(s.salePricePer1000==null?'precio a consultar':'🪙 '+coinsFmt(s.salePricePer1000)+' coins / 1,000')+' · mín. '+effectiveMin(s).toLocaleString('es-MX'),
   '⚡ '+speed+' · '+start+' · ♻ '+guaranteeOf(s)+' · '+(s.cancel?'cancelación disponible':'sin cancelación')
  ];
 }
@@ -575,7 +587,7 @@ function renderCombo(box,groups){
   <button type="button" class="smm-change" id="smmChange">Redes</button></div>
   <label class="smm-field"><span>Servicio</span><select class="input" id="smmGroup" aria-label="Servicio de ${esc(NET_ES[net]||net)}">
    ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ '+esc(title)+' · todo junto':esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
-  </select>${serviceHintHtml(networkGroups,net)}</label>
+  </select>${serviceHintHtml(networkGroups,net)}</label>${typeChipsHtml(networkGroups)}
   <div class="smm-combo-head"><b>✨ ${esc(title)}</b><small>Pega un solo link y KraveAI reparte proporcional con el servicio más rápido que deja buena ganancia en cada parte. ${plan.fixedSmall?'<b>Pequeño: precio fijo de 5,000 coins en foto o video.</b>':'<b>Precio combo rentable en coins'+(plan.discountPct?' (-'+plan.discountPct+'% en este tamaño)':'')+'.</b>'} Puedes apagar lo que no quieras. Cada parte queda como pedido en Pedidos, bajo guardia y rescate.</small></div>
   <label class="smm-field"><span>🔗 ${esc(def.linkLabel)}</span><input class="input" id="comboLink" type="url" inputmode="url" placeholder="${esc(def.placeholder)}" value="${esc(plan.link)}" autocomplete="off" autocapitalize="none" spellcheck="false">${kraveRecentLinksHtml('comboLink')}
   <small class="smm-custom-hint" id="comboKind">${plan.link?(linkOk?(isIg?`Detectado: <b>${plan.kind==='video'?'▶️ Video / reel':plan.kind==='foto'?'📷 Foto':'📷▶️ Foto/video (link de Compartir)'}</b>`:'✅ Link correcto de '+esc(NET_ES[net]||net)):'⚠️ Pega un link correcto de '+esc(NET_ES[net]||net)+' como el ejemplo'):'Pega el link y el combo se adapta solo.'}</small></label>
@@ -590,7 +602,7 @@ function renderCombo(box,groups){
   ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>${bal==null?'Verificando saldo…':missing>0?'Te faltan '+coinsFmt(missing)+' coins para el combo':'Saldo después: '+coinsFmt(bal-plan.total)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
   <button type="button" class="btn primary smm-send${missing>0?' is-blocked':''}" id="comboOrder" ${state.comboSending?'disabled':''}>${missing>0?'Coins insuficientes · faltan '+coinsFmt(missing):state.admin?'Enviar combo ahora · 🪙 '+coinsFmt(plan.total)+' coins':(plan.fixedSmall?'Pagar combo precio fijo · 🪙 ':'Pagar combo rentable · 🪙 ')+coinsFmt(plan.total)+' coins y enviar todo'}</button>
   <div class="smm-pay"></div></section>`;
- const groupEl=document.getElementById('smmGroup');
+ const groupEl=document.getElementById('smmGroup');bindTypeChips(box);
  groupEl.onchange=e=>{state.group=e.target.value;state.expanded=false;const opts=groupServices(state.group);const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts[0];state.selected=best?.id??null;state.quantity=defaultQty(best);render();};
  document.getElementById('smmChange').onclick=()=>{if(typeof showView==='function')showView('home');};
  const wb=document.getElementById('smmWalletBtn');if(wb)wb.onclick=()=>openWallet();
@@ -730,7 +742,7 @@ function render(){
    <select class="input" id="smmGroup" aria-label="Servicio de ${esc(NET_ES[group.network]||group.network)}">
     ${networkGroups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?(g.network==='instagram'?'✨ Servicio Premium Artista · todo junto':'✨ Combo Premium · todo junto'):esc(typeLabel(g.network,g.type))+' · '+g.count.toLocaleString('es-MX')+' opciones'}</option>`).join('')}
    </select>${serviceHintHtml(networkGroups,group.network)}
-  </label>`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>
+  </label>${typeChipsHtml(networkGroups)}`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>
   <label class="smm-field"><span>Servicio</span>
    <select class="input" id="smmGroup" aria-label="Servicio">
     ${groups.map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?(g.network==='instagram'?'✨ Servicio Premium Artista · todo junto':'✨ Combo Premium · todo junto'):esc(g.label)}</option>`).join('')||'<option value="">Sin resultados</option>'}
@@ -796,7 +808,7 @@ function render(){
    const nq=document.getElementById('smmQ');if(nq){nq.focus();nq.setSelectionRange(nq.value.length,nq.value.length);}
  },300);};
 
- const groupEl=document.getElementById('smmGroup');
+ const groupEl=document.getElementById('smmGroup');bindTypeChips(box);
  if(groupEl)groupEl.onchange=e=>{
    state.group=e.target.value;state.q='';state.expanded=false;
    const opts=groupServices(state.group);
@@ -1131,9 +1143,10 @@ async function openOrders(refresh=true){
  }
  clearInterval(ordersTimer);
  const hasActive=(ordersCacheData?.orders||[]).some(o=>!/completed|cancel|refund/i.test(o.providerStatus||o.status||''));
- if(hasActive)ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden)openOrders(true);else clearInterval(ordersTimer);},30000);
+ if(hasActive)ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden)openOrders(true);/* oculto o en otra vista: pausa, no se mata el polling */},30000);
 }
-window.kravePrefetchOrders=async()=>{Object.assign(state,kraveSyncIdentityState());if(!state.admin&&!state.user)return;try{const d=await api('orders',{refresh:false},20000);localStorage.setItem(ordersCacheKey(),JSON.stringify({orders:(d.orders||[]).slice(0,30),openIncidents:d.openIncidents||0,checkedAt:d.checkedAt}));}catch(e){}};
+let kravePrefetchAt=0;
+window.kravePrefetchOrders=async()=>{Object.assign(state,kraveSyncIdentityState());if(!state.admin&&!state.user)return;if(Date.now()-kravePrefetchAt<30000)return;kravePrefetchAt=Date.now();try{const d=await api('orders',{refresh:false},20000);localStorage.setItem(ordersCacheKey(),JSON.stringify({orders:(d.orders||[]).slice(0,30),openIncidents:d.openIncidents||0,checkedAt:d.checkedAt}));}catch(e){}};
 document.addEventListener('pointerover',e=>{if(e.target.closest?.('[data-go="orders"]'))window.kravePrefetchOrders();},{passive:true});
 document.addEventListener('touchstart',e=>{if(e.target.closest?.('[data-go="orders"]'))window.kravePrefetchOrders();},{passive:true});
 window.openOrders=openOrders;
@@ -1190,7 +1203,7 @@ async function openIncidents(refresh=true){
   document.getElementById('incidentsRetry').onclick=()=>openIncidents(true);
  }
  clearInterval(ordersTimer);clearInterval(incidentsTimer);
- incidentsTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&document.getElementById('incidentsRefresh')&&!document.getElementById('kraveLiveIncident'))openIncidents(true);else if(!document.getElementById('incidentsRefresh'))clearInterval(incidentsTimer);},60000);
+ incidentsTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden&&document.getElementById('incidentsRefresh')&&!document.getElementById('kraveLiveIncident'))openIncidents(true);else if(!document.getElementById('incidentsRefresh'))clearInterval(incidentsTimer);},60000);
 }
 window.openIncidents=openIncidents;
 
@@ -1445,7 +1458,7 @@ async function openLiveIncident(orderId,opts={}){
   if(!st.finished){
    st.timers.push(setInterval(clock,1000));
    st.timers.push(setInterval(async()=>{
-    if(st.closed||st.finished||st.creating||!document.body.contains(root))return;
+    if(st.closed||st.finished||st.creating||document.hidden||!document.body.contains(root))return;
     try{await fetchLive(false);}catch(e){status('Monitoreando · no se pudo actualizar: '+brandText(e.message));}
    },12000));
   }
@@ -1581,19 +1594,28 @@ async function openPayments(){
  cfg=bankCfg(cfg||{});
  box.innerHTML=`<section class="smm-easy smm-one"><button class="btn" id="payBack">← Volver</button><div><b>💳 Métodos de recarga</b><div class="muted">Banco/tarjeta, Binance Pay y USDT. El cliente verá estos datos y un código único como concepto/nota.</div></div>${rd.pendingReceipts?`<div class="smm-payment"><b>🔔 ${rd.pendingReceipts} comprobante(s) esperando tu aprobación</b><p>Revisa el comprobante y toca “Aprobar y acreditar coins”.</p></div>`:''}
  <div class="smm-payform"><label>Banco<input class="input" id="payBank" value="${esc(cfg.bank||'')}"></label><label>Titular<input class="input" id="payHolder" value="${esc(cfg.holder||'')}"></label><label>CLABE 18 dígitos<input class="input" id="payClabe" inputmode="numeric" value="${esc(cfg.clabe||'')}"></label><label>Cuenta (opcional)<input class="input" id="payAccount" value="${esc(cfg.account||'')}"></label><label>💳 Enlace pago con tarjeta (https://…)<input class="input" id="payCardLink" value="${esc(cfg.cardLink||'')}"></label><label>🟡 Binance Pay ID<input class="input" id="payBinance" value="${esc(cfg.binancePayId||'')}"></label><label>💵 Wallet USDT<input class="input" id="payUsdt" value="${esc(cfg.usdtAddress||'')}"></label><label>Red USDT (ej. TRC20)<input class="input" id="payUsdtNet" value="${esc(cfg.usdtNetwork||'')}"></label><label>Tipo de cambio USDT (MXN por 1 USDT)<input class="input" id="payUsdtRate" type="number" step="0.01" min="1" value="${esc(cfg.usdtRateMXN||19)}"></label><button class="btn primary" id="paySave">Guardar métodos</button></div>
- <h3>🪙 Recargas de coins</h3>${rd.recharges?.filter(r=>r.status!=='cancelled').length?[...rd.recharges].filter(r=>r.status!=='cancelled').sort((a,b)=>(b.status==='receipt_uploaded')-(a.status==='receipt_uploaded')).map(r=>`<div class="smm-payrow"><b>${esc(r.code)} · ${coinsFmt(r.coins)} coins</b><p><b>Método:</b> ${esc(r.methodLabel||methodLabel(r.method||'bank'))} · <b>Debe pagar:</b> ${r.amountDue!=null?esc(Number(r.amountDue).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:4}))+' '+esc(r.currencyDue||'MXN'):mxnFmt(r.amountMXN)}${r.currencyDue==='USDT'?' (= '+mxnFmt(r.amountMXN)+')':''}<br><b>Cuenta:</b> ${esc(r.accountName||r.username)} (@${esc(r.username)})<br>Estado: <b>${esc({pending:'esperando depósito',receipt_uploaded:'comprobante recibido',approved:'aprobada',rejected:'rechazada',cancelled:'cancelada'}[r.status]||r.status)}</b>${r.approvedMXN?' · Acreditado $'+Number(r.approvedMXN).toFixed(2):''}</p>${r.fraud&&r.fraud.level!=='ok'?`<p style="color:#fda4af"><b>⚠️ Antifraude (${esc(r.fraud.level)}):</b> ${esc((r.fraud.reasons||[]).join('; '))}${r.fraud.duplicates?.length?' · Duplicado de: '+esc(r.fraud.duplicates.map(d=>d.code+' @'+d.username+' ('+d.status+')').join(', ')):''}</p>`:''}${r.receipt?.dataUrl?`<button type="button" class="btn receipt-view" data-receipt-kind="recharge" data-code="${esc(r.code)}">Ver comprobante</button>`:''} ${['pending','receipt_uploaded'].includes(r.status)?`<button class="btn primary recharge-approve" data-code="${esc(r.code)}" data-amount="${r.amountMXN}">Aprobar y acreditar coins</button> <button class="btn recharge-reject" data-code="${esc(r.code)}">Rechazar</button>`:''}</div>`).join(''):'<p class="muted">Aún no hay recargas.</p>'}
- <h3>Pagos recibidos</h3>${d.payments.length?d.payments.map(p=>`<div class="smm-payrow"><b>${esc(p.code)} · $${Number(p.amountMXN).toFixed(2)} MXN</b><p>${p.username?`<b>Cuenta:</b> ${esc(p.accountName||p.username)} (@${esc(p.username)})<br>`:''}${esc(categoryLabel(p.serviceName))} · ${p.quantity.toLocaleString()} · ${esc(p.link)}<br>Estado: <b>${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[p.status]||p.status)}</b>${p.order?` · Pedido #${p.order}`:''}</p>${p.receipt?.dataUrl?`<button type="button" class="btn receipt-view" data-receipt-kind="payment" data-code="${esc(p.code)}">Ver comprobante</button>`:''} ${p.status!=='paid'?`<button class="btn primary pay-confirm" data-code="${p.code}">Confirmar pago y crear pedido</button> <button class="btn pay-reject" data-code="${p.code}">Rechazar</button>`:''}</div>`).join(''):'<p class="muted">Aún no hay pagos.</p>'}</section>`;
+ <h3>🪙 Recargas de coins</h3>${rd.recharges?.filter(r=>r.status!=='cancelled').length?[...rd.recharges].filter(r=>r.status!=='cancelled').sort((a,b)=>(b.status==='receipt_uploaded')-(a.status==='receipt_uploaded')).map(r=>`<div class="smm-payrow"><b>${esc(r.code)} · ${coinsFmt(r.coins)} coins</b><p><b>Método:</b> ${esc(r.methodLabel||methodLabel(r.method||'bank'))} · <b>Debe pagar:</b> ${r.amountDue!=null?esc(Number(r.amountDue).toLocaleString('es-MX',{minimumFractionDigits:2,maximumFractionDigits:4}))+' '+esc(r.currencyDue||'MXN'):mxnFmt(r.amountMXN)}${r.currencyDue==='USDT'?' (= '+mxnFmt(r.amountMXN)+')':''}<br><b>Cuenta:</b> ${esc(r.accountName||r.username)} (@${esc(r.username)})<br>Estado: <b>${esc({pending:'esperando depósito',receipt_uploaded:'comprobante recibido',approved:'aprobada',rejected:'rechazada',cancelled:'cancelada'}[r.status]||r.status)}</b>${r.approvedMXN?' · Acreditado $'+Number(r.approvedMXN).toFixed(2):''}</p>${r.fraud&&r.fraud.level!=='ok'?`<p style="color:#fda4af"><b>⚠️ Antifraude (${esc(r.fraud.level)}):</b> ${esc((r.fraud.reasons||[]).join('; '))}${r.fraud.duplicates?.length?' · Duplicado de: '+esc(r.fraud.duplicates.map(d=>d.code+' @'+d.username+' ('+d.status+')').join(', ')):''}</p>`:''}${(r.receipt||r.hasReceipt)?`<button type="button" class="btn receipt-view" data-receipt-kind="recharge" data-code="${esc(r.code)}">Ver comprobante</button>`:''} ${['pending','receipt_uploaded'].includes(r.status)?`<button class="btn primary recharge-approve" data-code="${esc(r.code)}" data-amount="${r.amountMXN}">Aprobar y acreditar coins</button> <button class="btn recharge-reject" data-code="${esc(r.code)}">Rechazar</button>`:''}</div>`).join(''):'<p class="muted">Aún no hay recargas.</p>'}
+ <h3>Pagos recibidos</h3>${d.payments.length?d.payments.map(p=>`<div class="smm-payrow"><b>${esc(p.code)} · $${Number(p.amountMXN).toFixed(2)} MXN</b><p>${p.username?`<b>Cuenta:</b> ${esc(p.accountName||p.username)} (@${esc(p.username)})<br>`:''}${esc(categoryLabel(p.serviceName))} · ${p.quantity.toLocaleString()} · ${esc(p.link)}<br>Estado: <b>${esc({pending:'esperando pago',receipt_uploaded:'comprobante recibido',paid:'pagado',rejected:'rechazado'}[p.status]||p.status)}</b>${p.order?` · Pedido #${p.order}`:''}</p>${(p.receipt||p.hasReceipt)?`<button type="button" class="btn receipt-view" data-receipt-kind="payment" data-code="${esc(p.code)}">Ver comprobante</button>`:''} ${p.status!=='paid'?`<button class="btn primary pay-confirm" data-code="${p.code}">Confirmar pago y crear pedido</button> <button class="btn pay-reject" data-code="${p.code}">Rechazar</button>`:''}</div>`).join(''):'<p class="muted">Aún no hay pagos.</p>'}</section>`;
  document.getElementById('payBack').onclick=()=>showView('home');
  document.getElementById('paySave').onclick=async e=>{e.target.disabled=true;try{const saved=bankCfg(await api('set-payment-config',{bank:payBank.value,holder:payHolder.value,clabe:payClabe.value,account:payAccount.value,cardLink:payCardLink.value,card:payCardLink.value,binancePayId:payBinance.value.trim(),binanceId:payBinance.value.trim(),usdtAddress:payUsdt.value,usdtNetwork:payUsdtNet.value,usdtRateMXN:Number(payUsdtRate.value),usdtRate:Number(payUsdtRate.value)}));payBank.value=saved.bank||'';payHolder.value=saved.holder||'';payClabe.value=saved.clabe||'';payAccount.value=saved.account||'';payCardLink.value=saved.cardLink||'';payBinance.value=saved.binancePayId||'';payUsdt.value=saved.usdtAddress||'';payUsdtNet.value=saved.usdtNetwork||'';payUsdtRate.value=saved.usdtRateMXN||19;showToast('💳 Métodos guardados');openPayments();}catch(err){showToast('❌ '+err.message);e.target.disabled=false;}};
  box.querySelectorAll('.pay-confirm').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api('confirm-payment',{code:b.dataset.code,createOrder:true});showToast('✅ Pago registrado · Pedido #'+r.payment.order);openPayments();}catch(e){showToast('❌ '+e.message);b.disabled=false;}});
  box.querySelectorAll('.pay-reject').forEach(b=>b.onclick=async()=>{await api('reject-payment',{code:b.dataset.code});openPayments();});
  const rechargeByCode=new Map((rd.recharges||[]).map(r=>[r.code,r]));
- box.querySelectorAll('.receipt-view').forEach(b=>b.onclick=()=>{const item=b.dataset.receiptKind==='payment'?(d.payments||[]).find(x=>x.code===b.dataset.code):(rd.recharges||[]).find(x=>x.code===b.dataset.code);if(item&&window.kraveOpenReceipt)window.kraveOpenReceipt(item.receipt,item.code);else showToast('Comprobante no disponible');});
+ box.querySelectorAll('.receipt-view').forEach(b=>b.onclick=async()=>{
+  const kind=b.dataset.receiptKind,code=b.dataset.code;
+  const item=kind==='payment'?(d.payments||[]).find(x=>x.code===code):(rd.recharges||[]).find(x=>x.code===code);
+  if(!item||!window.kraveOpenReceipt){showToast('Comprobante no disponible');return;}
+  if(!item.receipt?.dataUrl){ /* se descarga solo al tocar verlo, una vez */
+   try{const got=await api('admin-receipt',{kind,code},20000);if(got.receipt?.dataUrl)item.receipt=got.receipt;}catch(e){}
+  }
+  if(item.receipt?.dataUrl)window.kraveOpenReceipt(item.receipt,item.code);else showToast('Comprobante no disponible');
+ });
   box.querySelectorAll('.recharge-approve').forEach(b=>b.onclick=async()=>{const r=rechargeByCode.get(b.dataset.code)||{};const coins=Number(r.coinsToCredit||r.coins||0),current=Number(r.accountCoins||0),after=Number(r.balanceAfterCoins??(current+coins));const body=`Cliente: <b>${esc(r.accountName||r.username||'')} (@${esc(r.username||'')})</b><br>Código: <b>${esc(r.code||b.dataset.code)}</b><br>Le corresponden <b>🪙 ${coinsFmt(coins)} coins</b>.<br>Saldo: <b>${coinsFmt(current)} → ${coinsFmt(after)} coins</b>`;const ok=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'¿Sí llegó este pago?',body,yes:'Sí, acreditar coins',no:'No, volver'}):confirm('¿Sí llegó este pago y acreditas '+coinsFmt(coins)+' coins?');if(!ok)return;b.disabled=true;try{let d;try{d=await api('approve-recharge',{code:b.dataset.code,confirm:true});}catch(e){if(!e.data?.needsFraudOverride)throw e;const ok2=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'⚠️ Comprobante repetido',body:esc(e.message)+'<br><br>¿Seguro que llegó OTRO pago y acreditas igual?',yes:'Sí, acreditar igual',no:'No, volver',danger:true}):confirm(e.message+' ¿Acreditar igual?');if(!ok2){b.disabled=false;return;}d=await api('approve-recharge',{code:b.dataset.code,confirm:true,fraudOverride:true});}showToast('✅ 🪙 '+coinsFmt(coins)+' coins acreditados · Saldo '+coinsFmt(d.wallet.coins));openPayments();}catch(e){showToast('❌ '+e.message);b.disabled=false;}});
  box.querySelectorAll('.recharge-reject').forEach(b=>b.onclick=async()=>{const r=rechargeByCode.get(b.dataset.code)||{};const ok=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'¿No llegó este pago?',body:`Se rechazará <b>${esc(r.code||b.dataset.code)}</b> y no se acreditarán 🪙 ${coinsFmt(r.coinsToCredit||r.coins)} coins.`,yes:'Sí, rechazar',no:'No, volver',danger:true}):confirm('¿Rechazar esta recarga?');if(!ok)return;await api('reject-recharge',{code:b.dataset.code,confirm:true});openPayments();});
 }
 window.openPayments=openPayments;
 async function checkAdminRechargeAlerts(){
+ if(document.hidden)return; /* pausado oculto; reanuda al volver */
  Object.assign(state,kraveSyncIdentityState());
  const bell=document.querySelector('.krave-bell');
  if(!state.admin){if(bell)bell.title='';return;}
@@ -1607,7 +1629,7 @@ async function checkAdminRechargeAlerts(){
   sessionStorage.setItem('krave_recharge_seen',JSON.stringify(pending.map(r=>r.code)));
  }catch(e){}
 }
-setInterval(checkAdminRechargeAlerts,30000);setTimeout(checkAdminRechargeAlerts,2000);
+setInterval(checkAdminRechargeAlerts,30000);setTimeout(checkAdminRechargeAlerts,2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkAdminRechargeAlerts();});
 setInterval(()=>{
  const box=document.getElementById('smmResults');
  if(document.hidden||!state.admin||!box||!document.getElementById('paySave')||box.dataset.payDirty)return;

@@ -294,3 +294,8 @@ body.krave-live-open{overflow:hidden}
 .krave-live-incident.browser-live.finished .krave-live-console,.krave-live-incident.browser-live.finished .krave-live-timeline{display:grid}
 .live-browser-fallback{display:grid;gap:.6rem}
 @media(max-width:560px){.live-browser-frame{height:72vh;min-height:500px}.live-browser-wrap{padding:.45rem}}
+.smm-type-chips{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:none}
+.smm-type-chips::-webkit-scrollbar{display:none}
+.smm-type-chip{flex:0 0 auto;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;border-radius:999px;padding:8px 13px;font:inherit;font-weight:650;cursor:pointer}
+.smm-type-chip small{opacity:.72;font-weight:500}
+.smm-type-chip.active{background:#7c3aed;border-color:#a78bfa;color:#fff}
