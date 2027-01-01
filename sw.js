@@ -1,10 +1,10 @@
-/* KraveAI Service Worker v267-freefire — actualización automática.
+/* KraveAI Service Worker v268-colaff — actualización automática.
    HTML: red primero (nunca versión vieja si hay internet).
    JS/CSS con ?v= (versionados en cada publicación): caché primero,
    apertura repetida al instante sin re-descargar ~700 KB; al publicar
    cambia el ?v= y el navegador trae el archivo nuevo.
    Catálogo: stale-while-revalidate. Imágenes: caché. */
-const CACHE_NAME = "kraveai-v267-freefire";
+const CACHE_NAME = "kraveai-v268-colaff";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

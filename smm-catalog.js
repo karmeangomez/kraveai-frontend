@@ -763,12 +763,12 @@ function renderFreeFire(box){
   <div class="ff-hero">
     <span class="ff-hero-logo"><svg aria-hidden="true"><use href="#freefire"></use></svg></span>
     <div><b>Likes Free Fire<span class="ff-new">NUEVO</span></b>
-    <p>Solo tu <b>UID</b>, sin contraseña. Llegan <b>220 por día</b>, no todo de golpe.</p></div>
+    <p>Solo tu <b>UID</b>, sin contraseña. Llegan <b>220 por día</b> y la <b>cola inteligente</b> programa sola la siguiente tanda. Si pides otro paquete al mismo UID, espera su turno y empieza solo.</p></div>
   </div>
   ${activating===true?`<div class="ff-status is-activating">⏳ Servicio nuevo activándose: todavía no se cobra nada. En cuanto esté activo podrás pedir aquí mismo.</div>`
     :activating===false?`<div class="ff-status is-active">✅ Activo: elige paquete, escribe tu UID y confirma. Llegan 220 por día.</div>`
     :`<div class="ff-status is-activating">⏳ Verificando activación…</div>`}
-  ${state.admin&&info?.admin?`<div class="ff-admin"><b>Admin · costo real para probar</b><br>${esc(info.admin.note)}${info.admin.providerBalance!=null?`<br>Saldo operativo: ${esc(info.admin.providerBalance)} ${esc(info.admin.providerCurrency||'')}`:''}</div>`:''}
+  ${state.admin&&info?.admin?`<div class="ff-admin"><b>Admin · costo real para probar</b><br>${esc(info.admin.note)}${info.admin.providerBalance!=null?`<br>Saldo operativo: ${esc(info.admin.providerBalance)} ${esc(info.admin.providerCurrency||'')}`:''}${info.admin.queue?`<br><b>Cola inteligente:</b> ${info.admin.queue.lanes.length} UID(s) en fila · pools: ${info.admin.queue.pools.map(p=>esc(p.id)+(p.configured?' ✅':' ⏳ sin llave')+(p.exhaustedUntil&&Object.keys(p.exhaustedUntil).length?' · agotado '+esc(Object.entries(p.exhaustedUntil).map(([r,t])=>r+' hasta '+fmtDate(t)).join(', ')):'')).join(' · ')}${info.admin.queue.nextSends.length?`<br>Próximos envíos: ${info.admin.queue.nextSends.slice(0,5).map(x=>'UID '+esc(x.uid)+' ('+esc(x.region)+') '+esc(fmtDate(x.nextAt))).join(' · ')}`:'<br>Sin envíos programados.'}`:''}</div>`:''}
   <div class="smm-choice-head"><span>Elige tu paquete</span><small>220 likes por día</small></div>
   <div class="ff-packs" role="radiogroup" aria-label="Paquetes de likes Free Fire">
    ${packages.map(x=>`<button type="button" role="radio" aria-checked="${x.id===pkg.id}" class="ff-pack ${x.id===pkg.id?'active':''}" data-ff-pack="${esc(x.id)}">
@@ -833,7 +833,7 @@ function renderFreeFire(box){
      const d=await api('freefire-add',{packageId:pkg.id,uid:state.ffUid,region:state.ffRegion,requestId:state.ffRequestId},45000);
      state.ffRequestId='';state.ffConfirm=false;
      if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
-     showPay(`<div class="smm-payment"><b>✅ Pedido Free Fire enviado</b><p>${esc(pkg.label)} · UID ${esc(state.ffUid)} (${esc(regionLabel)})${d.coinsCharged?' · 🪙 '+coinsFmt(d.coinsCharged)+' coins':''}.<br>${pkg.days===1?'Tus 220 likes de hoy ya se enviaron.':'Llegan 220 likes cada día por '+pkg.days+' días.'} Revisa el avance en Pedidos.</p></div>`);
+     showPay(`<div class="smm-payment"><b>✅ Pedido Free Fire en cola inteligente</b><p>${esc(pkg.label)} · UID ${esc(state.ffUid)} (${esc(regionLabel)})${d.coinsCharged?' · 🪙 '+coinsFmt(d.coinsCharged)+' coins':''}.<br>${esc(d.message||'Quedó en cola y sale solo en su turno.')}${d.queue?.nextAt?'<br>Próxima tanda: <b>'+esc(fmtDate(d.queue.nextAt))+'</b>':''} Revisa el avance en Pedidos.</p></div>`);
      showToast('✅ Free Fire · pedido enviado');
      btn.disabled=false;btn.textContent=state.admin?'Enviar pedido ahora':'Pagar con coins y enviar';
      const chk=document.getElementById('ffConfirm');if(chk)chk.checked=false;
@@ -1194,7 +1194,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
 
 const ORDER_STATUS={awaiting_payment:['⏳ Esperando pago','wait'],receipt_uploaded:['🧾 Comprobante recibido','wait'],sending:['📤 Enviando','live'],sent:['📦 Enviado','live'],send_failed:['❌ No se envió','bad'],rejected:['❌ Pago rechazado','bad'],paid:['✅ Pagado','ok'],coins_paid:['🪙 Pagado con coins','ok'],refunded:['↩️ Coins regresados','bad'],partial_refund:['◐ Reembolso parcial','wait']};
 function orderStatus(o){
- if(o.freeFire){const raw=String(o.providerStatus||o.status||'');if(/complet/i.test(raw))return['✅ Completado · Free Fire','ok'];if(/send_failed|no se envió/i.test(raw)||o.status==='send_failed')return['❌ No se envió · coins regresados','bad'];if(/refund/i.test(o.status||''))return['↩️ Reembolso en curso','bad'];return['▶️ '+raw,'live'];}
+ if(o.freeFire){const raw=String(o.providerStatus||o.status||'');if(o.ffQueueState==='completed'||/complet/i.test(raw))return['✅ Completado · Free Fire','ok'];if(o.ffQueueState==='failed_refunded'||/send_failed|no se envió/i.test(raw)||o.status==='send_failed')return['❌ No se envió · coins regresados','bad'];if(/refund/i.test(o.status||''))return['↩️ Reembolso en curso','bad'];if(o.ffQueueState==='queued')return['⏳ En cola'+(o.ffQueuePosition>1?' · posición '+o.ffQueuePosition:''),'wait'];if(o.ffQueueState==='waiting_reset')return['🕐 Esperando siguiente tanda','wait'];if(o.ffQueueState==='active_daily')return['▶️ Entrega diaria · 220/día','live'];return['▶️ '+raw,'live'];}
  if(o.ownService){if(/completed/i.test(o.providerStatus||o.status||''))return['✅ Completado · cuentas propias','ok'];if(/partial/i.test(o.providerStatus||o.status||''))return['◐ Parcial · cuentas propias','wait'];if(/send_failed|no se envió/i.test(o.providerStatus||o.status||''))return['❌ No se envió','bad'];if(Number(o.delivered||0)>0)return['▶️ Comentando · cuentas propias','live'];return['⏳ En cola · cuentas propias','wait'];}
  const raw=String(o.providerStatus||o.status||'').trim(),key=raw.toLowerCase();
  // Con pedido KraveAI, "Pending" es pendiente, jamás esperando pago.
@@ -1227,6 +1227,7 @@ function paintOrders(box,d,cached=false){
     <b>${esc(o.serviceName?categoryLabel(o.serviceName):shortName(svc))}${o.combo?' · ✨ Premium':''}</b>
     <div class="smm-order-summary"><span>${pct!=null?pct+'%':'—'}</span><span>Entregado ${delivered==null?'—':delivered.toLocaleString('es-MX')} / ${qty.toLocaleString('es-MX')}</span><span>Faltan ${o.remains==null?'—':Number(o.remains).toLocaleString('es-MX')}</span><span>🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)}</span></div>
     ${pct!=null?`<div class="smm-progress" aria-label="Progreso ${pct}%"><i style="width:${pct}%"></i></div>`:''}
+    ${o.freeFire&&o.ffBatchesTotal?`<div class="smm-order-summary"><span>🧠 Cola inteligente</span><span>Tanda ${Math.min((o.ffBatchesDone||0)+(o.ffQueueState==='completed'?0:1),o.ffBatchesTotal)} de ${o.ffBatchesTotal}</span><span>${Number(o.ffDeliveredConfirmed||0).toLocaleString('es-MX')} / ${qty.toLocaleString('es-MX')} likes</span>${o.ffNextAt&&o.ffQueueState!=='completed'?`<span>Próxima tanda: ${esc(fmtDate(o.ffNextAt))}</span>`:''}${o.ffQueuePosition>1?`<span>Posición ${o.ffQueuePosition} para este UID</span>`:''}</div>`:''}
     ${openInc?`<span class="smm-order-error">⚠️ ${esc(openInc.label)} · ${esc(openInc.stateLabel||openInc.actionLabel||'')}</span>`:''}
     <div class="smm-order-actions">${canRetry?`<button class="btn primary smm-order-retry" data-retry-failed="${esc(o.id)}" type="button">↻ Reenviar y cobrar coins</button>`:''}${o.providerOrder?`<button class="btn primary smm-order-live" data-live="${esc(o.id)}" type="button">🔴 Ver en vivo</button><button class="btn smm-order-incident" data-incident="${esc(o.id)}" type="button">⚠️ Incidencia</button>`:''}<button class="btn smm-order-repeat" data-repeat="${esc(o.id)}" type="button">↻ Repetir</button></div>
     <details class="smm-order-details"><summary>Ver detalle</summary><p class="smm-order-info">
@@ -1234,7 +1235,7 @@ function paintOrders(box,d,cached=false){
      ${o.freeFire?`<b>UID Free Fire:</b> ${esc(o.ffUid||'—')} · <b>Región:</b> ${esc(o.ffRegion||'—')}<br>`:`<b>Enlace:</b> <a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link)}</a><br>`}
      <b>Servicio:</b> ${o.ownService?'📸 Cuentas propias':'#'+esc(o.service)} · <b>Cantidad:</b> ${qty.toLocaleString('es-MX')} · <b>Inicio:</b> ${o.startCount==null?'consultando…':Number(o.startCount).toLocaleString('es-MX')}<br>
      <b>Total:</b> 🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)} coins${o.coinsRefunded?' · <b>Regresados:</b> '+coinsFmt(o.coinsRefunded)+' coins':''}<br>
-     ${o.freeFire?(state.admin&&o.ffCostUSD!=null?`<b>Costo real (solo Admin):</b> $${Number(o.ffCostUSD).toFixed(2)} USD ≈ $${Number(o.ffCostMXN||0).toFixed(2)} MXN<br>`:''):(o.providerOrder?`<b>Pedido KraveAI:</b> #${esc(o.providerOrder)}<br>`:`<b>Pedido KraveAI:</b> aún no enviado<br>`)}
+     ${o.freeFire?`${o.ffBatchesTotal?`<b>Cola inteligente:</b> tanda ${o.ffBatchesDone||0} de ${o.ffBatchesTotal} · ${Number(o.ffDeliveredConfirmed||0).toLocaleString('es-MX')} likes confirmados · faltan ${Number(o.ffRemaining??o.remains??0).toLocaleString('es-MX')}${o.ffNextAt&&o.ffQueueState!=='completed'?' · próxima tanda '+esc(fmtDate(o.ffNextAt)):''}<br>`:''}${state.admin&&o.ffCostUSD!=null?`<b>Costo real (solo Admin):</b> $${Number(o.ffCostUSD).toFixed(2)} USD ≈ $${Number(o.ffCostMXN||0).toFixed(2)} MXN${o.ffPoolId?' · pool '+esc(o.ffPoolId):''}<br>`:''}`:(o.providerOrder?`<b>Pedido KraveAI:</b> #${esc(o.providerOrder)}<br>`:`<b>Pedido KraveAI:</b> aún no enviado<br>`)}
      <b>Enviado:</b> ${esc(fmtDate(o.orderedAt||o.createdAt))} · <b>Última consulta real:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
      ${publicOrderError(o.lastError)?`<br><span class="smm-order-error">⚠️ ${esc(publicOrderError(o.lastError))}</span>`:''}
     </p>${(o.providerOrder||o.ownService)?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}</details>
