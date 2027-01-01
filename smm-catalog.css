@@ -299,3 +299,25 @@ body.krave-live-open{overflow:hidden}
 .smm-type-chip{flex:0 0 auto;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:inherit;border-radius:999px;padding:8px 13px;font:inherit;font-weight:650;cursor:pointer}
 .smm-type-chip small{opacity:.72;font-weight:500}
 .smm-type-chip.active{background:#7c3aed;border-color:#a78bfa;color:#fff}
+
+/* v267 Free Fire arriba + formulario propio */
+#socialGrid .card{position:relative}
+.card-new-badge{position:absolute;top:.35rem;right:.35rem;z-index:2;background:linear-gradient(135deg,#ff3d00,#ff9100);color:#fff;font-size:.52rem;font-weight:900;letter-spacing:.06em;padding:.14rem .34rem;border-radius:999px;box-shadow:0 4px 10px rgba(255,61,0,.35)}
+.ff-hero{display:flex;gap:.8rem;align-items:center;padding:.9rem;border-radius:1.1rem;background:linear-gradient(145deg,rgba(255,61,0,.16),rgba(255,145,0,.08));border:1px solid rgba(255,145,0,.45)}
+.ff-hero-logo{width:3.4rem;height:3.4rem;flex:0 0 auto;display:grid;place-items:center;border-radius:1rem;background:rgba(255,255,255,.92);border:1px solid rgba(255,145,0,.4)}
+.ff-hero-logo svg{width:44px;height:44px;display:block}
+.ff-hero b{font-size:1.05rem}.ff-hero p{margin:.2rem 0 0;line-height:1.4;opacity:.9}
+.ff-new{display:inline-block;background:linear-gradient(135deg,#ff3d00,#ff9100);color:#fff;font-size:.6rem;font-weight:900;letter-spacing:.06em;padding:.16rem .45rem;border-radius:999px;vertical-align:middle;margin-left:.35rem}
+.ff-status{padding:.75rem .9rem;border-radius:1rem;line-height:1.45;font-weight:650}
+.ff-status.is-activating{background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.55)}
+.ff-status.is-active{background:rgba(16,185,129,.16);border:1px solid rgba(52,211,153,.55)}
+.ff-admin{padding:.75rem .9rem;border-radius:1rem;background:rgba(124,58,237,.14);border:1px solid rgba(167,139,250,.55);line-height:1.5}
+.ff-packs{display:grid;gap:.6rem}
+.ff-pack{display:flex;justify-content:space-between;align-items:center;gap:.7rem;width:100%;text-align:left;padding:.85rem .95rem;border-radius:1.05rem;border:1.5px solid rgba(140,140,160,.35);background:rgba(255,255,255,.05);color:inherit;font:inherit;cursor:pointer}
+.ff-pack.active{border-color:#ff9100;background:linear-gradient(145deg,rgba(255,61,0,.18),rgba(255,145,0,.10));box-shadow:0 8px 22px rgba(255,109,0,.18)}
+.ff-pack b{font-size:1.02rem}.ff-pack small{display:block;opacity:.85;margin-top:.15rem;line-height:1.35}
+.ff-pack .ff-coins{font-weight:900;white-space:nowrap}
+.ff-pack .ff-cost{display:block;font-weight:700;opacity:.85;font-size:.8rem;text-align:right}
+.ff-confirm{display:flex;gap:.6rem;align-items:flex-start;padding:.8rem .9rem;border-radius:1rem;border:1px solid rgba(140,140,160,.35);line-height:1.45;cursor:pointer}
+.ff-confirm input{width:1.25rem;height:1.25rem;flex:0 0 auto;margin-top:.1rem}
+.ff-summary{padding:.8rem .9rem;border-radius:1rem;background:rgba(255,145,0,.12);border:1px dashed rgba(255,145,0,.6);line-height:1.55}

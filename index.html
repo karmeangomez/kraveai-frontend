@@ -229,8 +229,8 @@
 </style>
 <script>(function(){try{var tm=localStorage.getItem('krave_theme_mode');if(['auto','day','night'].indexOf(tm)<0)tm='auto';var h=new Date().getHours();document.documentElement.dataset.kraveThemeMode=tm;document.documentElement.dataset.kraveTheme=tm==='auto'?((h>=18||h<7)?'night':'day'):tm;}catch(e){}})();</script>
 <script>(function(){try{var fs=parseInt(localStorage.getItem('krave_font_scale'),10);if(!localStorage.getItem('krave_font_default70')){fs=70;localStorage.setItem('krave_font_scale','70');localStorage.setItem('krave_font_default70','1');}if(!(fs>=70&&fs<=150))fs=70;document.documentElement.style.setProperty('--font-scale',fs/100);document.documentElement.dataset.fontScale=fs;}catch(e){}})();</script>
-<link rel="stylesheet" href="/smm-catalog.css?v=20261231-v265-rapidez">
-<link rel="stylesheet" href="/krave-dashboard.css?v=20261231-v265-rapidez">
+<link rel="stylesheet" href="/smm-catalog.css?v=20270101-v267-freefire">
+<link rel="stylesheet" href="/krave-dashboard.css?v=20270101-v267-freefire">
 <link rel="stylesheet" href="/krave-mascota.css?v=20261222-kravion-ojos-internos-v173">
 <link rel="preconnect" href="https://kraveai-smm.karmeang99.workers.dev" crossorigin>
 <link rel="preload" href="/krave-catalog/meta.json" as="fetch" crossorigin>
@@ -480,6 +480,7 @@ document.addEventListener('DOMContentLoaded',function(){var imgs=document.images
       <path fill="#fff" d="M10.25 14.6l-2.1-2.1 1.3-1.3 1.6 1.6 4.1-4.1 1.3 1.3-5.4 5.4z"/>
     </symbol>
     <symbol id="ig" viewBox="0 0 24 24"><defs><linearGradient id="igG" x1="0" x2="1"><stop offset="0" stop-color="#ff7a00"/><stop offset="1" stop-color="#e600ff"/></linearGradient></defs><rect x="2" y="2" width="20" height="20" rx="5" fill="url(#igG)"/><circle cx="12" cy="12" r="4.2" fill="#fff"/><circle cx="18" cy="6" r="1.6" fill="#fff"/></symbol>
+    <symbol id="freefire" viewBox="0 0 24 24"><defs><linearGradient id="ffG" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff3d00"/><stop offset=".55" stop-color="#ff9100"/><stop offset="1" stop-color="#ffd600"/></linearGradient></defs><rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="#151515"/><path fill="url(#ffG)" d="M12 2.6c.8 3.4-.6 5.2-2.1 7C8.6 11.2 7.5 12.6 7.5 14.8a4.6 4.6 0 0 0 9.2 0c0-1.6-.7-2.9-1.6-4.1-.3 1.1-.9 1.9-1.8 2.4.6-3-.1-6.7-1.3-10.5z"/><text x="12" y="20.6" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="7" font-weight="900" font-style="italic" fill="#fff">FF</text></symbol>
     <symbol id="tiktok" viewBox="0 0 24 24"><path fill="#25F4EE" transform="translate(-.8,.7)" d="M14.2 3h3.1v3.1c1.1 1.5 2.7 2.3 4.7 2.4v3.2c-1.7 0-3.3-.5-4.7-1.5v5a6.4 6.4 0 1 1-6.4-6.4c.6 0 1.3.1 1.9.3v3.5a3 3 0 1 0 1.4 2.6V3z"/><path fill="#FE2C55" transform="translate(.8,-.5)" d="M14.2 3h3.1v3.1c1.1 1.5 2.7 2.3 4.7 2.4v3.2c-1.7 0-3.3-.5-4.7-1.5v5a6.4 6.4 0 1 1-6.4-6.4c.6 0 1.3.1 1.9.3v3.5a3 3 0 1 0 1.4 2.6V3z"/><path fill="#111" d="M14.2 3h3.1v3.1c1.1 1.5 2.7 2.3 4.7 2.4v3.2c-1.7 0-3.3-.5-4.7-1.5v5a6.4 6.4 0 1 1-6.4-6.4c.6 0 1.3.1 1.9.3v3.5a3 3 0 1 0 1.4 2.6V3z"/></symbol>
     <symbol id="yt" viewBox="0 0 24 24"><path fill="#FF0000" d="M22 12s0-4-1-5c-1-1-5-1-9-1s-8 0-9 1-1 5-1 5 0 4 1 5 5 1 9 1 8 0 9-1 1-5 1-5z"/><path fill="#fff" d="M10 15V9l6 3-6 3z"/></symbol>
     <symbol id="threads" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="#000"/><text x="12" y="17.2" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="14.5" font-weight="700" fill="#fff">@</text></symbol>
@@ -810,6 +811,7 @@ setNavHeight();addEventListener('resize',setNavHeight);addEventListener('orienta
 
 /* ====== DATA REDES ====== */
 const networks=[
+  {key:'freefire',name:'Free Fire',icon:'#freefire',color:'#ff6d00',badge:'NUEVO',services:['Likes']},
   {key:'instagram',name:'Instagram',icon:'#ig',color:'#E1306C',services:['Me gusta','Comentarios','Seguidores','Vistas Reels','Compartidos','Guardados','Historias','Vistas en vivo']},
   {key:'tiktok',name:'TikTok',icon:'#tiktok',color:'#000000',services:['Me gusta','Comentarios','Seguidores','Vistas','Compartidos','Vistas en vivo']},
   {key:'youtube',name:'YouTube',icon:'#yt',color:'#FF0000',services:['Vistas','Me gusta','Comentarios','Suscriptores','Vistas Shorts','Vistas en vivo','Compartidos']},
@@ -840,7 +842,8 @@ const networks=[
 /* ====== RENDER GRID REDES ====== */
 const socialGrid=document.getElementById('socialGrid');
 socialGrid.innerHTML=networks.map(n=>{
-  return `<div class="card" data-net="${n.key}">
+  return `<div class="card${n.badge?' card-new':''}" data-net="${n.key}">
+    ${n.badge?`<span class="card-new-badge">${n.badge}</span>`:''}
     <div class="logo-wrap"><svg width="28" height="28"><use href="${n.icon}"></use></svg></div>
     <div class="title">${n.name}</div>
   </div>`;
@@ -1793,10 +1796,10 @@ function setupYouTubeIntegration() {
 // Inicializar cuando el DOM esté listo
 /* KraveAI catalog handles orders */
 </script>
-<script src="/smm-catalog.js?v=20261231-v265-rapidez" defer></script>
-<script src="/krave-dashboard.js?v=20261231-v265-rapidez" defer></script>
+<script src="/smm-catalog.js?v=20270101-v267-freefire" defer></script>
+<script src="/krave-dashboard.js?v=20270101-v267-freefire" defer></script>
 <script>/* v243 Jerry sin Clientes + sonido VIP WebAudio en el toque, sin reproductor + carga diferida: soporte/actualizaciones/AutoBoost/mascota tras primer pintado */
-(function(){var files=['/krave-autoboost.js?v=20261225-deslizar-v236','/krave-soporte.js?v=20261231-v265-rapidez','/krave-actualizaciones.js?v=20261225-deslizar-v236','/krave-mascota.js?v=20261225-deslizar-v236'];function load(){files.reduce(function(p,f){return p.then(function(){return new Promise(function(r){var sc=document.createElement('script');sc.src=f;sc.onload=sc.onerror=r;document.body.appendChild(sc);});});},Promise.resolve());}if('requestIdleCallback' in window)requestIdleCallback(load,{timeout:2500});else setTimeout(load,1200);})();
+(function(){var files=['/krave-autoboost.js?v=20261225-deslizar-v236','/krave-soporte.js?v=20270101-v267-freefire','/krave-actualizaciones.js?v=20261225-deslizar-v236','/krave-mascota.js?v=20261225-deslizar-v236'];function load(){files.reduce(function(p,f){return p.then(function(){return new Promise(function(r){var sc=document.createElement('script');sc.src=f;sc.onload=sc.onerror=r;document.body.appendChild(sc);});});},Promise.resolve());}if('requestIdleCallback' in window)requestIdleCallback(load,{timeout:2500});else setTimeout(load,1200);})();
 </script>
 
 <a href="https://wa.me/525616721166?text=Hola%2C%20tengo%20una%20duda%20de%20KraveAI" target="_blank" rel="noopener" style="position:fixed;right:14px;bottom:150px;z-index:120;background:#25D366;color:#fff;padding:12px 16px;border-radius:999px;font-weight:800;text-decoration:none;box-shadow:0 10px 24px rgba(0,0,0,.25)">💬 Creador</a></body>

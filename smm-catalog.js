@@ -10,10 +10,10 @@ function kraveSyncIdentityState(){
  if(user&&mode!=='admin')return{admin:'',user};
  return{admin:'',user:''};
 }
-let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,comboBudget:10000,comboLink:'',comboLinks:{},comboSizes:{},comboIncludes:{},comboInclude:{likes:true,views:true,comments:true,saves:true,shares:true,followers:true},comboComments:'',comboAnalysis:null,comboSending:false,wallet:null,...kraveSyncIdentityState()};
+let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,comboBudget:10000,comboLink:'',comboLinks:{},comboSizes:{},comboIncludes:{},comboInclude:{likes:true,views:true,comments:true,saves:true,shares:true,followers:true},comboComments:'',comboAnalysis:null,comboSending:false,wallet:null,ffPackage:'ff-220',ffUid:'',ffRegion:'NA',ffConfirm:false,ffInfo:null,ffInfoKey:'',ffRequestId:'',...kraveSyncIdentityState()};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const INTERNAL_ERROR_RE=/too many subrequests|subrequests? by single worker|worker invocation|KV (?:put|get|delete)\(\)|put\(\) limit exceeded|supabase (?:get|put|delete) \d+|storage[_ -]?limit|failed to fetch|networkerror|fetch failed|internal server error|service unavailable|bad gateway|gateway timeout|error 1\d{3}\b/i;const isInternalErrorText=s=>INTERNAL_ERROR_RE.test(String(s??''));const brandText=s=>{const raw=String(s??'');if(isInternalErrorText(raw))return 'KraveAI está actualizando el seguimiento';if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';return raw.normalize('NFKC').replace(/respuesta\s+del\s+proveedor/gi,'Respuesta de soporte KraveAI').replace(/respuesta\s+de\s+soporte(?!\s+KraveAI)/gi,'Respuesta de soporte KraveAI').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');};const publicOrderError=s=>{const raw=String(s??'').trim();return !raw||isInternalErrorText(raw)?'':brandText(raw);};
-const KRAVE_USER_LOAD_ACTIONS=new Set(['add','analyze-link','analyze-photo','create-recharge','upload-recharge-receipt','approve-recharge','reject-recharge','confirm-payment','reject-payment','set-price','set-payment-config','order-status','admin-retry-failed-order']);
+const KRAVE_USER_LOAD_ACTIONS=new Set(['freefire-add','add','analyze-link','analyze-photo','create-recharge','upload-recharge-receipt','approve-recharge','reject-recharge','confirm-payment','reject-payment','set-price','set-payment-config','order-status','admin-retry-failed-order']);
 async function api(action,body={},timeoutMs=25000){const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),timeoutMs);/* v213: Kravion cargando solo en acción larga del usuario o carga de página recién abierta (navegación armada). Polling wallet/pedidos/incidencias/recargas/actualizaciones = silencioso. */const loadReason=(KRAVE_USER_LOAD_ACTIONS.has(action)||(action==='catalog'&&body&&body.refresh))?'user':(window.kraveKravionLoadingArmed&&window.kraveKravionLoadingArmed()?'navigation':null);const loadToken=loadReason&&window.kraveKravionLoadingStart?window.kraveKravionLoadingStart(loadReason):null;try{const r=await fetch(ENDPOINT,{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json',...(()=>{const id=kraveSyncIdentityState();state.admin=id.admin;state.user=id.user;return id.admin?{'x-krave-admin':id.admin}:id.user?{'x-krave-user':id.user}:{};})()},body:JSON.stringify({action,...body})});const d=await r.json().catch(()=>({}));if(!r.ok){let msg=d.error||'Error '+r.status;msg=brandText(msg);if(/api key|invalid key|unauthorized/i.test(msg))msg='KraveAI no pudo completar la acción. Inténtalo de nuevo.';const e=new Error(msg);e.data=d;throw e;}return d;}catch(e){if(e.name==='AbortError')throw new Error('Tardó demasiado y se detuvo. Revisa Pedidos antes de reintentar para no duplicar.');throw e;}finally{clearTimeout(timer);if(window.kraveKravionLoadingStop)window.kraveKravionLoadingStop(loadToken);}}
 function money(v){return v==null?'Precio a consultar':'🪙 '+Number(v).toLocaleString('es-MX',{maximumFractionDigits:2})+' coins / 1,000';}
 const coinsFmt=v=>Number(v||0).toLocaleString('es-MX',{minimumFractionDigits:0,maximumFractionDigits:2});
@@ -26,6 +26,16 @@ const orderTotal=(s,qty)=>{const v=Number(s?.salePricePer1000||0)*Number(qty||0)
 const OWN_IG_SERVICE_ID=-1001,OWN_IG_PRICE_COINS=500,OWN_IG_MAX_COMMENTS=200;
 const isOwnIgService=s=>!!s&&(s.ownAccounts===true||Number(s.id)===OWN_IG_SERVICE_ID);
 const ownIgService=()=>({id:OWN_IG_SERVICE_ID,name:'Instagram Custom Comments Cuentas propias',category:'Instagram Comentarios personalizados cuentas propias',network:'instagram',type:'comments',customComments:true,ownAccounts:true,min:1,max:OWN_IG_MAX_COMMENTS,defaultQuantity:2,refill:false,cancel:false,dripfeed:false,salePricePer1000:OWN_IG_PRICE_COINS*1000,currency:'COINS',coinsPerMXN:COINS_PER_MXN,enabled:true,priceSource:'own',minChargeCoins:null,stats:{speedLabel:'Ritmo humano · cola segura',startLabel:'Inicio en minutos',score:99,badges:['own'],nonDrop:true,real:true}});
+/* Free Fire v267: paquetes fijos, cliente solo coins. El costo real
+   NO vive en el frontend: lo manda el Worker solo a sesión Admin. */
+const FF_PACKAGES_FALLBACK=[
+ {id:'ff-220',serviceId:-2001,likes:220,days:1,coins:250,label:'220 likes · hoy'},
+ {id:'ff-3300',serviceId:-2002,likes:3300,days:15,coins:1650,label:'3,300 likes · 220/día por 15 días'},
+ {id:'ff-6600',serviceId:-2003,likes:6600,days:30,coins:2990,label:'6,600 likes · 220/día por 30 días'}];
+const FF_REGIONS=[['NA','NA · Latam Norte'],['SAC','SAC · Región Sur'],['BR','BR · Brasil'],['US','US · Estados Unidos'],['IND','IND · India'],['BD','BD · Bangladesh'],['PK','PK · Pakistán'],['SG','SG · Singapur'],['ME','ME · Medio Oriente'],['EU','EU · Europa']];
+const isFreeFireService=x=>!!x&&x.network==='freefire';
+const ffServices=()=>FF_PACKAGES_FALLBACK.map(pkg=>({id:pkg.serviceId,name:'Free Fire Likes '+pkg.label,category:'Free Fire Likes',network:'freefire',type:'likes',freeFire:true,ffPackageId:pkg.id,min:pkg.likes,max:pkg.likes,defaultQuantity:pkg.likes,refill:false,cancel:false,dripfeed:false,salePricePer1000:Math.round(pkg.coins/pkg.likes*1000*100)/100,currency:'COINS',coinsPerMXN:COINS_PER_MXN,enabled:true,priceSource:'own',minChargeCoins:null,stats:{speedLabel:'220 likes por día',startLabel:'Solo UID, sin contraseña',score:100,badges:['recommended'],nonDrop:true,real:true}}));
+function ensureFreeFireServices(){for(const svc of ffServices())if(!state.services.some(x=>x.id===svc.id))state.services.unshift(svc);}
 const isCustomIgComments=s=>!!s&&(s.customComments===true||(s.network==='instagram'&&s.type==='comments'&&/custom|personaliz/i.test(String(s.name||'')+' '+String(s.category||''))));
 const customQualityScore=s=>{const h=String(s?.name||'')+' '+String(s?.category||'');return (/high quality|alta calidad|\bhq\b/i.test(h)?40:0)+(/\breal\b|cuentas reales/i.test(h)?25:0)+(/refill|reposici/i.test(h)?20:0)+(s?.stats?.nonDrop||/non ?drop|no drop|sin ca[ií]da/i.test(h)?30:0)+(s?.stats?.score||0)-Math.min(20,Number(s?.salePricePer1000||0)/500);};
 const customCommentLines=v=>String(v||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -236,8 +246,8 @@ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-recent-l
 async function loadWallet(){Object.assign(state,kraveSyncIdentityState());if(state.admin||!state.user){state.wallet=null;if(window.kraveRefreshCoinMeter)window.kraveRefreshCoinMeter(true);return null;}const expectedUser=state.user;try{const d=await api('wallet',{lite:true},15000);Object.assign(state,kraveSyncIdentityState());if(state.admin||state.user!==expectedUser)return null;state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);return d;}catch(e){return null;}}
 
 /* Todo se muestra en español y resumido como KraveAI: nunca el nombre largo original. */
-const NET_ES={instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',twitch:'Twitch',snapchat:'Snapchat',reddit:'Reddit',discord:'Discord',whatsapp:'WhatsApp',kwai:'Kwai',soundcloud:'SoundCloud',bluesky:'Bluesky',deezer:'Deezer',audiomack:'Audiomack',dribbble:'Dribbble',vk:'VK',shopee:'Shopee',google:'Google',other:'Otros'};
-const NET_ICON={instagram:'#ig',tiktok:'#tiktok',youtube:'#yt',facebook:'#fb',x:'#x',threads:'#threads',telegram:'#tg',spotify:'#sp',linkedin:'#li',kick:'#kick',twitch:'#twitch',snapchat:'#snap',reddit:'#reddit',discord:'#discord',whatsapp:'#wa',kwai:'#kwai',soundcloud:'#sc',bluesky:'#bsky',deezer:'#deezer',audiomack:'#am',dribbble:'#drib',vk:'#vk',shopee:'#shopee',google:'#google',other:'#otros'};
+const NET_ES={freefire:'Free Fire',instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',facebook:'Facebook',x:'X',threads:'Threads',telegram:'Telegram',spotify:'Spotify',linkedin:'LinkedIn',kick:'Kick',twitch:'Twitch',snapchat:'Snapchat',reddit:'Reddit',discord:'Discord',whatsapp:'WhatsApp',kwai:'Kwai',soundcloud:'SoundCloud',bluesky:'Bluesky',deezer:'Deezer',audiomack:'Audiomack',dribbble:'Dribbble',vk:'VK',shopee:'Shopee',google:'Google',other:'Otros'};
+const NET_ICON={freefire:'#freefire',instagram:'#ig',tiktok:'#tiktok',youtube:'#yt',facebook:'#fb',x:'#x',threads:'#threads',telegram:'#tg',spotify:'#sp',linkedin:'#li',kick:'#kick',twitch:'#twitch',snapchat:'#snap',reddit:'#reddit',discord:'#discord',whatsapp:'#wa',kwai:'#kwai',soundcloud:'#sc',bluesky:'#bsky',deezer:'#deezer',audiomack:'#am',dribbble:'#drib',vk:'#vk',shopee:'#shopee',google:'#google',other:'#otros'};
 const NET_DOMAINS={instagram:['instagram.com'],tiktok:['tiktok.com'],youtube:['youtube.com','youtu.be','music.youtube.com'],facebook:['facebook.com','fb.watch'],x:['x.com','twitter.com'],threads:['threads.net','threads.com'],telegram:['t.me','telegram.me','telegram.org'],spotify:['open.spotify.com','spotify.com','spotify.link'],linkedin:['linkedin.com'],kick:['kick.com'],twitch:['twitch.tv'],snapchat:['snapchat.com'],reddit:['reddit.com','redd.it'],discord:['discord.gg','discord.com'],whatsapp:['whatsapp.com','wa.me'],kwai:['kwai.com','kw.ai'],soundcloud:['soundcloud.com'],bluesky:['bsky.app'],deezer:['deezer.com'],audiomack:['audiomack.com'],dribbble:['dribbble.com'],vk:['vk.com'],shopee:['shopee.'],google:['google.','maps.app.goo.gl','goo.gl']};
 function linkHint(s){const n=NET_ES[s.network]||'la red elegida';if(s.type==='followers')return `Link del perfil/canal de ${n} o @usuario`;if(s.network==='spotify')return 'Link de la canción, álbum, artista o playlist de Spotify';if(s.network==='youtube')return 'Link del video, Short o canal de YouTube';if(s.network==='telegram')return 'Link del canal, grupo o publicación de Telegram';if(['tiktok','instagram','facebook','x','threads'].includes(s.network))return `Link de la publicación/video de ${n}`;return `Link correcto de ${n}`;}
 function validNetworkLink(s,raw){const link=String(raw||'').trim();if(/^@[A-Za-z0-9._-]{2,50}$/.test(link)&&s.type==='followers')return true;let u;try{u=new URL(/^https?:\/\//i.test(link)?link:'https://'+link);}catch{return false;}const ds=NET_DOMAINS[s.network];if(!ds)return true;const h=u.hostname.toLowerCase();return ds.some(d=>d.endsWith('.')?h.includes('.'+d)||h.startsWith(d):h===d||h.endsWith('.'+d));}
@@ -264,7 +274,7 @@ function stabilityOf(s){const h=normTxt(s.category+' '+s.name);
  if(/low drop|less drop|caída baja/.test(h))return 'Caída baja';
  const m=h.match(/drop(?: rate)?\s*%?\s*(\d+)\s*[-–]\s*(\d+)/);if(m)return `Caída ${m[1]}–${m[2]}%`;
  return '';}
-function shortName(s){if(isOwnIgService(s))return 'Comentarios Instagram · Cuentas propias';let tipo=typeLabel(s.network,s.type);const hn=normTxt(s.name);if(s.network==='telegram'&&s.type==='followers')tipo='Miembros';if(s.network==='youtube'&&s.type==='followers')tipo='Suscriptores';if(s.network==='spotify'&&/plays?|reproduccion/.test(hn))tipo='Reproducciones';if(s.network==='spotify'&&s.type==='views')tipo='Reproducciones';const parts=[`${tipo} ${NET_ES[s.network]||''}`.trim()];
+function shortName(s){if(isFreeFireService(s))return 'Likes Free Fire · '+(FF_PACKAGES_FALLBACK.find(x=>x.serviceId===Number(s.id))?.label||'220 por día');if(isOwnIgService(s))return 'Comentarios Instagram · Cuentas propias';let tipo=typeLabel(s.network,s.type);const hn=normTxt(s.name);if(s.network==='telegram'&&s.type==='followers')tipo='Miembros';if(s.network==='youtube'&&s.type==='followers')tipo='Suscriptores';if(s.network==='spotify'&&/plays?|reproduccion/.test(hn))tipo='Reproducciones';if(s.network==='spotify'&&s.type==='views')tipo='Reproducciones';const parts=[`${tipo} ${NET_ES[s.network]||''}`.trim()];
  const emoji=(String(s.name||'').match(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u)||[])[0];if(emoji&&s.type==='likes')parts.push(emoji);
  const opt=String(s.name||'').match(/option\s*:?\s*([A-E])\b/i);if(opt&&s.type==='votes')parts.push('Opción '+opt[1].toUpperCase());
  const r=regionOf(s);if(r)parts.push(r);
@@ -322,6 +332,7 @@ async function load(){
  const box=document.getElementById('smmResults'); if(box&&!state.services.length)box.innerHTML='<div class="smm-easy"><div class="muted">Cargando servicios…</div></div>';
  try{
   if(state.services.length&&state.cachedAdmin===state.admin&&state.cachedUser===state.user){
+   ensureFreeFireServices();
    const groups=serviceGroups();
    if(!groups.some(g=>g.key===state.group)){
     const preferred=groups.find(g=>g.network===(state.network||'instagram')&&g.type==='combo')||groups.find(g=>g.network===state.network&&g.type==='followers')||groups.find(g=>g.network===state.network);
@@ -344,7 +355,7 @@ async function load(){
    const pages=await Promise.all(offsets.map(o=>api('catalog',{sort:'recommended',offset:o,limit:1000})));
    for(const d of pages)all=all.concat(d.services||[]);
   }
-  state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all).map(remapNetwork);if(!state.services.some(isOwnIgService))state.services.push(ownIgService());state.cachedAdmin=state.admin;state.cachedUser=state.user;
+  state.total=total;state.categories=categories;state.offset=all.length;state.services=fallbackStats(all).map(remapNetwork);if(!state.services.some(isOwnIgService))state.services.push(ownIgService());ensureFreeFireServices();state.cachedAdmin=state.admin;state.cachedUser=state.user;
   const groups=serviceGroups();
   if(state.q){
    const q=fold(state.q);
@@ -362,7 +373,7 @@ async function load(){
   render();
  }catch(e){if(box)box.innerHTML=`<div class="smm-easy"><h4>Catálogo no disponible</h4><p>${esc(e.message)}</p></div>`;}
 }
-const NET_ORDER=['instagram','tiktok','youtube','facebook','x','threads','telegram','spotify','linkedin','kick','twitch','snapchat','reddit','discord','whatsapp','kwai','soundcloud','bluesky','deezer','audiomack','dribbble','vk','shopee','google','other'];
+const NET_ORDER=['freefire','instagram','tiktok','youtube','facebook','x','threads','telegram','spotify','linkedin','kick','twitch','snapchat','reddit','discord','whatsapp','kwai','soundcloud','bluesky','deezer','audiomack','dribbble','vk','shopee','google','other'];
 const EXTRA_NET=[['twitch',/\btwitch\b/],['snapchat',/snapchat/],['reddit',/reddit/],['discord',/discord/],['whatsapp',/whatsapp/],['kwai',/kwai/],['soundcloud',/soundcloud/],['bluesky',/bluesky|blue ?sky/],['deezer',/deezer/],['audiomack',/audiomack/],['dribbble',/dribbble/],['vk',/\bvk(\.com)?\b/],['shopee',/shopee/],['google',/google/]];
 function remapNetwork(s){const n=normTxt(s.name);if(/poll votes?|votos? (de|en) encuesta/.test(n))s.type='votes';else if(/reaction|reaccion/.test(n)&&!/follower|seguidor|subscriber|suscriptor|member|miembro/.test(n))s.type='likes';if(s.network&&s.network!=='other')return s;const h=normTxt(s.category+' '+s.name);const f=EXTRA_NET.find(([,r])=>r.test(h));if(f)s.network=f[0];return s;}
 const TYPE_ORDER=['followers','likes','views','live','comments','shares','saves','votes','other'];
@@ -718,8 +729,127 @@ function renderCombo(box,groups){
  };
 }
 
+async function loadFreeFireInfo(){
+ const key=(state.admin?'admin':'user')+':'+(state.admin||state.user||'');
+ if(state.ffInfoKey===key)return;
+ state.ffInfoKey=key;
+ try{const d=await api('freefire-info',{},15000);state.ffInfo=d;if(state.group==='freefire|likes')render();}
+ catch(e){state.ffInfo=null;}
+}
+function renderFreeFire(box){
+ const groups=serviceGroups().filter(g=>g.type==='combo'||!state.q||groupServices(g.key).length);
+ const networkGroups=state.network?groups.filter(g=>g.network===state.network):groups;
+ const inNetwork=state.network==='freefire';
+ const info=state.ffInfo;
+ const packages=(info?.packages?.length?info.packages:FF_PACKAGES_FALLBACK);
+ if(!packages.some(x=>x.id===state.ffPackage))state.ffPackage=packages[0].id;
+ const pkg=packages.find(x=>x.id===state.ffPackage)||packages[0];
+ const balanceCoins=state.wallet?Number(state.wallet.coins||0):null;
+ const missingCoins=(!state.admin&&balanceCoins!=null)?Math.max(0,pkg.coins-balanceCoins):0;
+ const uidOk=/^\d{5,24}$/.test(String(state.ffUid||'').trim());
+ const regionLabel=(FF_REGIONS.find(x=>x[0]===state.ffRegion)||[])[1]||state.ffRegion;
+ const activating=info?!info.active:null;
+ box.innerHTML=`<section class="smm-easy smm-one smm-clean" aria-label="Likes de Free Fire">
+  ${inNetwork?`<div class="smm-context">
+    <span class="smm-context-logo"><svg aria-hidden="true"><use href="#freefire"></use></svg></span>
+    <span class="smm-context-main"><b>Free Fire</b><small>Likes para tu perfil · solo UID</small></span>
+    <button type="button" class="smm-change" id="smmChange">Redes</button>
+  </div>`:`<label class="smm-search"><span>⌕</span><input id="smmQ" placeholder="Buscar servicio" value="${esc(state.q)}" autocomplete="off"></label>`}
+  <label class="smm-field"><span>Servicio</span>
+   <select class="input" id="smmGroup" aria-label="Servicio">
+    ${(inNetwork?networkGroups:groups).map(g=>`<option value="${esc(g.key)}" ${g.key===state.group?'selected':''}>${g.type==='combo'?'✨ Combo Premium · todo junto':esc(inNetwork?typeLabel(g.network,g.type):g.label)}</option>`).join('')}
+   </select><small class="smm-service-hint">👆 Toca el menú para elegir otro servicio.</small>
+  </label>
+  <div class="ff-hero">
+    <span class="ff-hero-logo"><svg aria-hidden="true"><use href="#freefire"></use></svg></span>
+    <div><b>Likes Free Fire<span class="ff-new">NUEVO</span></b>
+    <p>Solo tu <b>UID</b>, sin contraseña. Llegan <b>220 por día</b>, no todo de golpe.</p></div>
+  </div>
+  ${activating===true?`<div class="ff-status is-activating">⏳ Servicio nuevo activándose: todavía no se cobra nada. En cuanto esté activo podrás pedir aquí mismo.</div>`
+    :activating===false?`<div class="ff-status is-active">✅ Activo: elige paquete, escribe tu UID y confirma. Llegan 220 por día.</div>`
+    :`<div class="ff-status is-activating">⏳ Verificando activación…</div>`}
+  ${state.admin&&info?.admin?`<div class="ff-admin"><b>Admin · costo real para probar</b><br>${esc(info.admin.note)}${info.admin.providerBalance!=null?`<br>Saldo operativo: ${esc(info.admin.providerBalance)} ${esc(info.admin.providerCurrency||'')}`:''}</div>`:''}
+  <div class="smm-choice-head"><span>Elige tu paquete</span><small>220 likes por día</small></div>
+  <div class="ff-packs" role="radiogroup" aria-label="Paquetes de likes Free Fire">
+   ${packages.map(x=>`<button type="button" role="radio" aria-checked="${x.id===pkg.id}" class="ff-pack ${x.id===pkg.id?'active':''}" data-ff-pack="${esc(x.id)}">
+     <span><b>${esc(x.label)}</b><small>${x.days===1?'Una entrega de hoy · 220 likes':'220 cada día por '+x.days+' días'}</small></span>
+     <span><span class="ff-coins">🪙 ${coinsFmt(x.coins)} coins</span>${state.admin&&x.costUSD!=null?`<span class="ff-cost">costo $${Number(x.costUSD).toFixed(2)} USD ≈ $${Number(x.costMXN).toFixed(2)} MXN</span>`:''}</span>
+   </button>`).join('')}
+  </div>
+  <label class="smm-field"><span>Tu UID de Free Fire</span>
+   <input class="input" id="ffUid" inputmode="numeric" autocomplete="off" placeholder="Ej. 944116788" value="${esc(state.ffUid)}">
+   <small class="smm-custom-hint">Solo números. Es el UID de tu perfil; nunca te pedimos contraseña.</small>
+  </label>
+  <label class="smm-field"><span>Región de tu cuenta</span>
+   <select class="input" id="ffRegion" aria-label="Región de Free Fire">
+    ${FF_REGIONS.map(([v,l])=>`<option value="${v}" ${v===state.ffRegion?'selected':''}>${esc(l)}</option>`).join('')}
+   </select><small class="smm-custom-hint">Elige la región donde está creada tu cuenta. Si no coincide, no se entrega.</small>
+  </label>
+  <div class="smm-row2">
+   <label class="smm-field"><span>Total</span><input class="input smm-charge" readonly value="🪙 ${coinsFmt(pkg.coins)} coins"></label>
+   <label class="smm-field"><span>Entrega</span><input class="input" readonly value="${pkg.days===1?'220 hoy':'220/día · '+pkg.days+' días'}"></label>
+  </div>
+  ${!state.admin?`<div class="smm-wallet-strip"><span>🪙 <b>${state.wallet?coinsFmt(state.wallet.coins)+' coins':'Mis coins'}</b><small>${balanceCoins==null?'Verificando saldo…':missingCoins>0?'Te faltan '+coinsFmt(missingCoins)+' coins para este paquete':'Saldo después: '+coinsFmt(balanceCoins-pkg.coins)+' coins'}</small></span><button type="button" id="smmWalletBtn">Recargar</button></div>`:''}
+  <div class="ff-summary" id="ffSummary">${uidOk?`Vas a pedir <b>${esc(pkg.label)}</b> para el UID <b>${esc(state.ffUid)}</b> (${esc(regionLabel)}) por <b>🪙 ${coinsFmt(pkg.coins)} coins</b>.`:`Escribe tu UID y revisa: <b>${esc(pkg.label)}</b> por <b>🪙 ${coinsFmt(pkg.coins)} coins</b>.`}</div>
+  <label class="ff-confirm"><input type="checkbox" id="ffConfirm" ${state.ffConfirm?'checked':''}><span>Confirmo que el UID y la región son correctos. Entiendo que llegan 220 likes por día.</span></label>
+  <button type="button" class="btn primary smm-send${(activating!==false||missingCoins>0||!uidOk||!state.ffConfirm)?' is-blocked':''}" id="ffOrder">${activating===true?'Activándose · aún no se cobra':activating===null?'Verificando…':missingCoins>0?'Coins insuficientes · faltan '+coinsFmt(missingCoins):state.admin?'Enviar pedido ahora':'Pagar con coins y enviar'}</button>
+  <div class="smm-pay"></div>
+ </section>`;
+ const payBox=box.querySelector('.smm-pay');
+ const showPay=html=>{payBox.innerHTML=html;requestAnimationFrame(()=>payBox.scrollIntoView({behavior:'smooth',block:'center'}));};
+ loadFreeFireInfo();
+ if(!state.admin&&!state.wallet)loadWallet().then(()=>{if(state.group==='freefire|likes')render();});
+ const change=document.getElementById('smmChange');
+ if(change)change.onclick=()=>{if(typeof showView==='function')showView('home');};
+ const groupEl=document.getElementById('smmGroup');
+ if(groupEl)groupEl.onchange=e=>{state.group=e.target.value;state.q='';state.expanded=false;const opts=groupServices(state.group);const best=opts.find(x=>x.stats?.badges?.includes('recommended'))||opts[0];state.selected=best?.id??null;state.quantity=defaultQty(best);render();};
+ let t;const q=document.getElementById('smmQ');
+ if(q)q.oninput=e=>{state.q=e.target.value;clearTimeout(t);t=setTimeout(()=>{
+   const groups2=serviceGroups().filter(g=>groupServices(g.key).length);
+   const exact=groups2.find(g=>fold(g.label).includes(fold(state.q)));
+   if(exact)state.group=exact.key;else if(groups2.length&&!groups2.some(g=>g.key===state.group))state.group=groups2[0].key;
+   render();const nq=document.getElementById('smmQ');if(nq){nq.focus();nq.setSelectionRange(nq.value.length,nq.value.length);}
+ },300);};
+ box.querySelectorAll('[data-ff-pack]').forEach(b=>b.onclick=()=>{state.ffPackage=b.dataset.ffPack;state.ffRequestId='';render();});
+ const uidEl=document.getElementById('ffUid');
+ uidEl.oninput=e=>{state.ffUid=e.target.value.replace(/[^\d]/g,'').slice(0,24);if(e.target.value!==state.ffUid)e.target.value=state.ffUid;state.ffRequestId='';
+   const ok=/^\d{5,24}$/.test(state.ffUid);
+   document.getElementById('ffSummary').innerHTML=ok?`Vas a pedir <b>${esc(pkg.label)}</b> para el UID <b>${esc(state.ffUid)}</b> (${esc(regionLabel)}) por <b>🪙 ${coinsFmt(pkg.coins)} coins</b>.`:`Escribe tu UID completo (solo números): <b>${esc(pkg.label)}</b> por <b>🪙 ${coinsFmt(pkg.coins)} coins</b>.`;
+   const btn=document.getElementById('ffOrder');btn.classList.toggle('is-blocked',activating!==false||missingCoins>0||!ok||!state.ffConfirm);};
+ document.getElementById('ffRegion').onchange=e=>{state.ffRegion=e.target.value;state.ffRequestId='';render();};
+ document.getElementById('ffConfirm').onchange=e=>{state.ffConfirm=e.target.checked;
+   const btn=document.getElementById('ffOrder');btn.classList.toggle('is-blocked',activating!==false||missingCoins>0||!/^\d{5,24}$/.test(state.ffUid)||!state.ffConfirm);};
+ const walletBtn=document.getElementById('smmWalletBtn');
+ if(walletBtn)walletBtn.onclick=()=>{if(window.openWallet)window.openWallet();};
+ document.getElementById('ffOrder').onclick=async()=>{
+   if(activating!==false){showPay('<div class="smm-payment smm-error"><b>⏳ Free Fire se está activando</b><p>Todavía no se cobra nada. Inténtalo en un rato.</p></div>');return;}
+   if(!/^\d{5,24}$/.test(state.ffUid)){showPay('<div class="smm-payment smm-error"><b>❌ Revisa tu UID</b><p>Solo números, de 5 a 24 dígitos. No se descontó nada.</p></div>');uidEl.focus();return;}
+   if(!state.ffConfirm){showPay('<div class="smm-payment smm-error"><b>❌ Confirma UID y región</b><p>Marca la confirmación para enviar. No se descontó nada.</p></div>');return;}
+   if(missingCoins>0){showPay(`<div class="smm-payment smm-error"><b>🪙 Coins insuficientes</b><p>Este paquete cuesta <b>${coinsFmt(pkg.coins)} coins</b> y te faltan <b>${coinsFmt(missingCoins)}</b>. No se envió nada.</p></div>`);return;}
+   if(!state.admin&&!state.user){showPay('<div class="smm-payment smm-error"><b>❌ Inicia sesión</b><p>No se descontó nada.</p></div>');return;}
+   if(!state.ffRequestId)state.ffRequestId='ff-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+   const btn=document.getElementById('ffOrder');btn.disabled=true;btn.textContent='Enviando…';
+   try{
+     const d=await api('freefire-add',{packageId:pkg.id,uid:state.ffUid,region:state.ffRegion,requestId:state.ffRequestId},45000);
+     state.ffRequestId='';state.ffConfirm=false;
+     if(d.wallet){state.wallet=d.wallet;if(window.kraveUpdateCoinMeter)window.kraveUpdateCoinMeter(d.wallet);}
+     showPay(`<div class="smm-payment"><b>✅ Pedido Free Fire enviado</b><p>${esc(pkg.label)} · UID ${esc(state.ffUid)} (${esc(regionLabel)})${d.coinsCharged?' · 🪙 '+coinsFmt(d.coinsCharged)+' coins':''}.<br>${pkg.days===1?'Tus 220 likes de hoy ya se enviaron.':'Llegan 220 likes cada día por '+pkg.days+' días.'} Revisa el avance en Pedidos.</p></div>`);
+     showToast('✅ Free Fire · pedido enviado');
+     btn.disabled=false;btn.textContent=state.admin?'Enviar pedido ahora':'Pagar con coins y enviar';
+     const chk=document.getElementById('ffConfirm');if(chk)chk.checked=false;
+   }catch(e){
+     /* Timeout = resultado desconocido: se conserva requestId para no duplicar. */
+     if(!/Tardó demasiado/.test(e.message))state.ffRequestId='';
+     if(e.data?.activating){state.ffInfoKey='';loadFreeFireInfo();}
+     showPay(`<div class="smm-payment smm-error"><b>❌ No se envió</b><p>${esc(brandText(e.message))}</p></div>`);
+     btn.disabled=false;btn.textContent=state.admin?'Enviar pedido ahora':'Pagar con coins y enviar';
+   }
+ };
+}
+
 function render(){
  const box=document.getElementById('smmResults');if(!box)return;
+ if(state.group==='freefire|likes'){renderFreeFire(box);return;}
  const groups=serviceGroups().filter(g=>g.type==='combo'||!state.q||groupServices(g.key).length);
  if(state.group.endsWith('|combo')){const cnet=state.group.split('|')[0];if(!state.network||state.network===cnet){renderCombo(box,groups);return;}state.group=(groups.find(g=>g.network===state.network&&g.type==='combo')||groups.find(g=>g.network===state.network)||groups[0])?.key||'';}
  if(groups.length&&!groups.some(g=>g.key===state.group))state.group=groups[0].key;
@@ -1064,6 +1194,7 @@ const save=document.getElementById('smmSave');if(save)save.onclick=async()=>{try
 
 const ORDER_STATUS={awaiting_payment:['⏳ Esperando pago','wait'],receipt_uploaded:['🧾 Comprobante recibido','wait'],sending:['📤 Enviando','live'],sent:['📦 Enviado','live'],send_failed:['❌ No se envió','bad'],rejected:['❌ Pago rechazado','bad'],paid:['✅ Pagado','ok'],coins_paid:['🪙 Pagado con coins','ok'],refunded:['↩️ Coins regresados','bad'],partial_refund:['◐ Reembolso parcial','wait']};
 function orderStatus(o){
+ if(o.freeFire){const raw=String(o.providerStatus||o.status||'');if(/complet/i.test(raw))return['✅ Completado · Free Fire','ok'];if(/send_failed|no se envió/i.test(raw)||o.status==='send_failed')return['❌ No se envió · coins regresados','bad'];if(/refund/i.test(o.status||''))return['↩️ Reembolso en curso','bad'];return['▶️ '+raw,'live'];}
  if(o.ownService){if(/completed/i.test(o.providerStatus||o.status||''))return['✅ Completado · cuentas propias','ok'];if(/partial/i.test(o.providerStatus||o.status||''))return['◐ Parcial · cuentas propias','wait'];if(/send_failed|no se envió/i.test(o.providerStatus||o.status||''))return['❌ No se envió','bad'];if(Number(o.delivered||0)>0)return['▶️ Comentando · cuentas propias','live'];return['⏳ En cola · cuentas propias','wait'];}
  const raw=String(o.providerStatus||o.status||'').trim(),key=raw.toLowerCase();
  // Con pedido KraveAI, "Pending" es pendiente, jamás esperando pago.
@@ -1090,7 +1221,7 @@ function paintOrders(box,d,cached=false){
   const active=all.filter(o=>!isDone(o)),done=all.filter(isDone);
   const list=tab==='completados'?done:active;
   const scrollY=window.scrollY,hadOrders=!!box.querySelector('.smm-order-card');
-  const card=o=>{const[st,cls]=orderStatus(o);const qty=Number(o.quantity||0),delivered=o.remains!=null?Math.max(0,qty-Number(o.remains)):(o.delivered==null?null:Number(o.delivered)),pct=qty&&delivered!=null?Math.min(100,Math.round(delivered/qty*100)):o.percent;const canRetry=!!state.admin&&o.status==='send_failed'&&!o.providerOrder&&!o.ownService&&o.username&&o.username!=='Admin'&&Number(o.coinsCharged||0)>0&&Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0);const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};const openInc=(o.incidents||[]).find(i=>!i.closed&&i.status!=='resolved');
+  const card=o=>{const[st,cls]=orderStatus(o);const qty=Number(o.quantity||0),delivered=o.remains!=null?Math.max(0,qty-Number(o.remains)):(o.delivered==null?null:Number(o.delivered)),pct=qty&&delivered!=null?Math.min(100,Math.round(delivered/qty*100)):o.percent;const canRetry=!!state.admin&&o.status==='send_failed'&&!o.providerOrder&&!o.ownService&&!o.freeFire&&o.username&&o.username!=='Admin'&&Number(o.coinsCharged||0)>0&&Number(o.coinsRefunded||0)>=Number(o.coinsCharged||0);const svc={network:o.network||'other',type:o.type||'other',name:o.serviceName||'',category:o.serviceName||''};const openInc=(o.incidents||[]).find(i=>!i.closed&&i.status!=='resolved');
    return `<article class="smm-order-card smm-order-compact">
     <div class="smm-order-top"><span class="smm-status ${cls}">${esc(st)}</span><small>${esc(fmtDate(o.createdAt))}</small></div>
     <b>${esc(o.serviceName?categoryLabel(o.serviceName):shortName(svc))}${o.combo?' · ✨ Premium':''}</b>
@@ -1100,10 +1231,10 @@ function paintOrders(box,d,cached=false){
     <div class="smm-order-actions">${canRetry?`<button class="btn primary smm-order-retry" data-retry-failed="${esc(o.id)}" type="button">↻ Reenviar y cobrar coins</button>`:''}${o.providerOrder?`<button class="btn primary smm-order-live" data-live="${esc(o.id)}" type="button">🔴 Ver en vivo</button><button class="btn smm-order-incident" data-incident="${esc(o.id)}" type="button">⚠️ Incidencia</button>`:''}<button class="btn smm-order-repeat" data-repeat="${esc(o.id)}" type="button">↻ Repetir</button></div>
     <details class="smm-order-details"><summary>Ver detalle</summary><p class="smm-order-info">
      ${state.admin?`<b>Cuenta:</b> ${esc(o.accountName||o.username||'Admin')}${o.username?' (@'+esc(o.username)+')':''}<br>`:''}
-     <b>Enlace:</b> <a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link)}</a><br>
+     ${o.freeFire?`<b>UID Free Fire:</b> ${esc(o.ffUid||'—')} · <b>Región:</b> ${esc(o.ffRegion||'—')}<br>`:`<b>Enlace:</b> <a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link)}</a><br>`}
      <b>Servicio:</b> ${o.ownService?'📸 Cuentas propias':'#'+esc(o.service)} · <b>Cantidad:</b> ${qty.toLocaleString('es-MX')} · <b>Inicio:</b> ${o.startCount==null?'consultando…':Number(o.startCount).toLocaleString('es-MX')}<br>
      <b>Total:</b> 🪙 ${coinsFmt(o.coinsCharged||o.amountCoins||Number(o.amountMXN||0)*COINS_PER_MXN)} coins${o.coinsRefunded?' · <b>Regresados:</b> '+coinsFmt(o.coinsRefunded)+' coins':''}<br>
-     ${o.providerOrder?`<b>Pedido KraveAI:</b> #${esc(o.providerOrder)}<br>`:`<b>Pedido KraveAI:</b> aún no enviado<br>`}
+     ${o.freeFire?(state.admin&&o.ffCostUSD!=null?`<b>Costo real (solo Admin):</b> $${Number(o.ffCostUSD).toFixed(2)} USD ≈ $${Number(o.ffCostMXN||0).toFixed(2)} MXN<br>`:''):(o.providerOrder?`<b>Pedido KraveAI:</b> #${esc(o.providerOrder)}<br>`:`<b>Pedido KraveAI:</b> aún no enviado<br>`)}
      <b>Enviado:</b> ${esc(fmtDate(o.orderedAt||o.createdAt))} · <b>Última consulta real:</b> ${esc(fmtDate(o.lastCheckedAt||o.updatedAt))}
      ${publicOrderError(o.lastError)?`<br><span class="smm-order-error">⚠️ ${esc(publicOrderError(o.lastError))}</span>`:''}
     </p>${(o.providerOrder||o.ownService)?`<button class="btn smm-order-refresh" data-order="${esc(o.id)}" type="button">↻ Consultar este pedido</button>`:''}</details>
@@ -1123,7 +1254,7 @@ function paintOrders(box,d,cached=false){
   box.querySelectorAll('[data-orders-tab]').forEach(b=>b.onclick=()=>{window.__ordersTab=b.dataset.ordersTab;paintOrders(box,ordersCacheData,false);});
   box.querySelectorAll('.smm-order-refresh').forEach(b=>b.onclick=async()=>{b.disabled=true;b.textContent='Consultando KraveAI…';try{await api('order-status',{id:b.dataset.order},30000);openOrders(false);}catch(e){showToast('❌ '+e.message);b.disabled=false;b.textContent='↻ Consultar este pedido';}});
   box.querySelectorAll('.smm-order-retry').forEach(b=>b.onclick=async()=>{const o=(ordersCacheData?.orders||[]).find(x=>String(x.id)===b.dataset.retryFailed);if(!o||!state.admin)return;const body=`Cliente: <b>${esc(o.accountName||o.username)} (@${esc(o.username)})</b><br>Servicio: <b>${esc(brandText(o.serviceName||'Pedido KraveAI'))}</b> (#${esc(o.service)})<br>Cantidad: <b>${Number(o.quantity||0).toLocaleString('es-MX')}</b><br>Se cobrarán los coins originales: <b>🪙 ${coinsFmt(o.coinsCharged)} coins</b>.<br>Si no se acepta, se regresan automáticamente.`;const ok=window.kraveConfirmDecision?await window.kraveConfirmDecision({title:'¿Reenviar este pedido?',body,yes:'Sí, reenviar y cobrar coins',no:'No, volver'}):false;if(!ok)return;b.disabled=true;b.textContent='Reenviando…';try{const d=await api('admin-retry-failed-order',{id:o.id,confirm:true},45000);showToast('✅ Pedido #'+d.order+' reenviado · 🪙 '+coinsFmt(d.coinsCharged??o.coinsCharged)+' coins cobrados a @'+o.username);await openOrders(true);}catch(e){showToast('❌ '+brandText(e.message));await openOrders(true);}});
-  box.querySelectorAll('.smm-order-repeat').forEach(b=>b.onclick=async()=>{const o=(ordersCacheData?.orders||[]).find(x=>String(x.id)===b.dataset.repeat);if(!o)return;kraveSaveLink(o.link);if(!state.services.length)await load();const svc=state.services.find(x=>x.id===Number(o.service));state.network=o.network||svc?.network||'instagram';state.group=o.combo?((o.network||'instagram')+'|combo'):(svc?svc.network+'|'+svc.type:state.group);state.selected=svc?.id??null;state.link=o.link||'';state.comboLink=o.link||'';state.comboLinks={...(state.comboLinks||{}),[o.network||'instagram']:o.link||''};state.quantity=Number(o.quantity)||null;state.expanded=false;const nt=document.getElementById('networkTitle');if(nt)nt.textContent='Nuevo pedido · '+(NET_ES[state.network]||state.network);showView('network');render();showToast('Pedido listo para revisar y enviar ↻');});
+  box.querySelectorAll('.smm-order-repeat').forEach(b=>b.onclick=async()=>{const o=(ordersCacheData?.orders||[]).find(x=>String(x.id)===b.dataset.repeat);if(!o)return;if(o.freeFire){state.network='freefire';state.group='freefire|likes';state.ffPackage=o.ffPackageId||'ff-220';state.ffUid=o.ffUid||'';state.ffRegion=o.ffRegion||'NA';state.ffConfirm=false;state.ffRequestId='';const nt=document.getElementById('networkTitle');if(nt)nt.textContent='Nuevo pedido · Free Fire';showView('network');if(!state.services.length)await load();else render();showToast('Pedido listo para revisar y enviar ↻');return;}kraveSaveLink(o.link);if(!state.services.length)await load();const svc=state.services.find(x=>x.id===Number(o.service));state.network=o.network||svc?.network||'instagram';state.group=o.combo?((o.network||'instagram')+'|combo'):(svc?svc.network+'|'+svc.type:state.group);state.selected=svc?.id??null;state.link=o.link||'';state.comboLink=o.link||'';state.comboLinks={...(state.comboLinks||{}),[o.network||'instagram']:o.link||''};state.quantity=Number(o.quantity)||null;state.expanded=false;const nt=document.getElementById('networkTitle');if(nt)nt.textContent='Nuevo pedido · '+(NET_ES[state.network]||state.network);showView('network');render();showToast('Pedido listo para revisar y enviar ↻');});
   box.querySelectorAll('.smm-order-live').forEach(b=>b.onclick=()=>openLiveIncident(b.dataset.live));
   box.querySelectorAll('.smm-order-incident').forEach(b=>b.onclick=()=>openLiveIncident(b.dataset.incident,{form:true}));
 }
