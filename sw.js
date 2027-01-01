@@ -1,7 +1,10 @@
-/* KraveAI Service Worker v263-notif-admin — actualización automática.
-   HTML/JS/CSS/JSON: red primero (nunca servir versión vieja si hay internet).
-   Solo imágenes/iconos usan caché. Al activarse borra cachés anteriores. */
-const CACHE_NAME = "kraveai-v263-notif-admin";
+/* KraveAI Service Worker v265-rapidez — actualización automática.
+   HTML: red primero (nunca versión vieja si hay internet).
+   JS/CSS con ?v= (versionados en cada publicación): caché primero,
+   apertura repetida al instante sin re-descargar ~700 KB; al publicar
+   cambia el ?v= y el navegador trae el archivo nuevo.
+   Catálogo: stale-while-revalidate. Imágenes: caché. */
+const CACHE_NAME = "kraveai-v265-rapidez";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
@@ -15,8 +18,6 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // cross-origin: red directa
-  /* Rapidez v155: datos de catálogo stale-while-revalidate:
-     responde al instante desde caché y actualiza en segundo plano. */
   const isData = url.pathname.startsWith("/krave-catalog/");
   if (isData) {
     event.respondWith((async () => {
@@ -28,19 +29,23 @@ self.addEventListener("fetch", (event) => {
     })());
     return;
   }
-  const isCode = req.mode === "navigate" || /\.(?:html|js|css|json|webmanifest)$/.test(url.pathname) || url.pathname === "/";
-  if (isCode) {
+  const isHtml = req.mode === "navigate" || /\.html$/.test(url.pathname) || url.pathname === "/";
+  if (isHtml) {
     event.respondWith((async () => {
       try { return await fetch(req, { cache: "no-store" }); }
       catch { const c = await caches.open(CACHE_NAME); return (await c.match(req)) || (await c.match("/index.html")) || Response.error(); }
     })());
     return;
   }
+  /* v265: código versionado (?v=) e imágenes desde caché al instante;
+     sin ?v= se revalida en segundo plano para no quedar viejo. */
   event.respondWith((async () => {
     const c = await caches.open(CACHE_NAME);
     const hit = await c.match(req);
+    if (hit && url.searchParams.has("v")) return hit;
     const net = fetch(req).then(r => { if (r.ok) c.put(req, r.clone()).catch(() => {}); return r; }).catch(() => null);
-    return hit || (await net) || Response.error();
+    if (hit) { event.waitUntil(net); return hit; }
+    return (await net) || Response.error();
   })());
 });
 self.addEventListener("push", (event) => {

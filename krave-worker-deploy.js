@@ -50,9 +50,16 @@ async function timingSafe(a, b) {
   for (let i = 0; i < xv.length; i++) diff |= xv[i] ^ yv[i];
   return diff === 0 && String(b || '').length > 0;
 }
+/* v265 rapidez: precios/config en memoria del isolate 45 s. Antes cada
+   petición (catálogo, pedido, combo) leía 2 claves de D1 solo para la
+   huella. Admin al guardar invalida al instante (invalidateCatalog). */
+let cfgCache = { at: 0, prices: null, cfg: null };
 async function prices(env) {
   if (!env.KRAVE_SMM) return {};
-  return (await env.KRAVE_SMM.get('sale-prices', 'json')) || {};
+  if (cfgCache.prices && Date.now() - cfgCache.at < 45000) return cfgCache.prices;
+  const p = (await env.KRAVE_SMM.get('sale-prices', 'json')) || {};
+  cfgCache.prices = p; cfgCache.at = Date.now();
+  return p;
 }
 async function provider(env, action, extra = {}) {
   const base = env.SMM_PROVIDER_URL || 'https://smmprovider.co/api/v2';
@@ -63,7 +70,17 @@ async function provider(env, action, extra = {}) {
   // SMMProvider: balance/services/add aceptan key en query, pero status la exige
   // en el cuerpo POST (si no: "Invalid API key"). Se manda en ambos lugares.
   const form = new URLSearchParams({ key, action, ...extra });
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+  /* v265 rapidez: ninguna llamada cuelga el pedido. Lecturas (status/
+     balance/services/refill_status) reintentan 1 vez si la red falla;
+     'add' nunca se reintenta (evita duplicar) y tiene más margen. */
+  const idempotent = ['status','balance','services','refill_status'].includes(action);
+  const timeoutMs = action === 'add' ? 25000 : action === 'services' ? 20000 : 12000;
+  let r = null, lastErr = null;
+  for (let attempt = 0; attempt < (idempotent ? 2 : 1); attempt++) {
+    try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString(), signal: AbortSignal.timeout(timeoutMs) }); lastErr = null; break; }
+    catch (e) { lastErr = e; }
+  }
+  if (!r) throw Object.assign(new Error(lastErr && lastErr.name === 'TimeoutError' ? 'KraveAI tardó demasiado en responder. Inténtalo de nuevo.' : 'KraveAI no pudo conectar. Inténtalo de nuevo.'), { status: 502 });
   const data = await r.json().catch(() => null);
   if (!data) throw Object.assign(new Error('Respuesta inválida de KraveAI'), { status: 502 });
   if (data.error) { const msg=brandText(data.error); throw Object.assign(new Error(/api key|invalid key|unauthorized/i.test(msg)?'KraveAI no pudo completar la acción. Inténtalo de nuevo.':msg), { status: 502 }); }
@@ -393,7 +410,7 @@ function refreshPriceBadges(services,p,cfg=PRICING_DEFAULT){
    if(s._stats)s._stats.badges=[...b];}
  }
 }
-async function pricingConfig(env){const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('pricing-config','json').catch(()=>null):null;return mergePricing(saved);}
+async function pricingConfig(env){if(cfgCache.cfg&&Date.now()-cfgCache.at<45000)return cfgCache.cfg;const saved=env.KRAVE_SMM?await env.KRAVE_SMM.get('pricing-config','json').catch(()=>null):null;cfgCache.cfg=mergePricing(saved);cfgCache.at=Date.now();return cfgCache.cfg;}
 function fingerprint(p,cfg){const t=JSON.stringify([p,cfg]);let h=5381;for(let i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))>>>0;return h.toString(36)+':'+t.length;}
 /* Catálogo preparado UNA vez por huella: precios premium, badges,
    predeterminado barato + muy rápido, índices y ordenamientos precomputados.
@@ -425,7 +442,7 @@ async function preparedCatalog(env, force = false) {
   return cache;
 }
 async function catalog(env, force = false) { return (await preparedCatalog(env, force)).services; }
-function invalidateCatalog(){ cache.fingerprint = null; cache.pageCache = new Map(); }
+function invalidateCatalog(){ cache.fingerprint = null; cache.pageCache = new Map(); cfgCache = { at: 0, prices: null, cfg: null }; }
 
 /* ===== Snapshot precomputado del catálogo (camino rápido) =====
    Páginas públicas generadas fuera del Worker (scripts/update-catalog-snapshot.mjs)
@@ -999,20 +1016,25 @@ async function listOrders(env){
 
 
 /* ===== Notificaciones KraveAI (app + Android fuera de la app) =====
-   Todo lo que llega o se hace deja aviso: pedidos, estados, incidencias,
-   tickets automáticos, reposiciones, recargas, comprobantes y coins.
-   Admin recibe todo; cada cliente solo lo suyo. Sin datos internos. */
+   Todo lo que llega o se hace deja aviso en la campana: pedidos, estados,
+   incidencias, tickets automáticos, reposiciones, recargas, comprobantes
+   y coins. La campana de Admin guarda TODO; su push fuera de la app va
+   filtrado (v264, ver adminPushAllowed). Cada cliente solo lo suyo, con
+   el mismo push de antes. Sin datos internos. */
 
 /* ===== Web Push PWA (iPhone pantalla bloqueada / fuera de la app) =====
    Suscripciones por cuenta (Admin o cliente). La llave privada VAPID se
    genera una vez y queda solo en el almacén del servidor; al teléfono
    solo viaja la pública. Envío cifrado RFC 8291 (aes128gcm) + VAPID.
    Anti-saturación: la campana guarda todo, pero el push fuera de la app
-   solo sale en eventos importantes, agrupado por categoría y con pausa
-   entre avisos parecidos (un combo no manda 5 pushes seguidos). */
+   solo sale en eventos importantes. Cliente: como antes (urgente sin
+   agrupar; resto agrupado 3 min por categoría). Admin v264: lista blanca
+   corta + agrupado 10 min por tipo exacto (un combo = 1 push a Admin).
+   Coins/margen/guardia intactos: esto solo decide push, nunca cobros. */
 const PUSH_HOSTS=[/(^|\.)web\.push\.apple\.com$/i,/(^|\.)fcm\.googleapis\.com$/i,/(^|\.)push\.services\.mozilla\.com$/i,/(^|\.)notify\.windows\.com$/i];
 const pushB64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const pushBytes=s=>Uint8Array.from(atob(String(s||'').replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(String(s||'').length/4)*4,'=')),c=>c.charCodeAt(0));
+/* ADMIN_PUSH_FILTER_V264_START: lógica pura de decisión de push (sin red ni almacén); las pruebas la extraen tal cual de este archivo. */
 const pushCat=t=>/order|rescue|ticket|incident|monitor/.test(t)?'pedidos':/recharge|coins|balance/.test(t)?'recargas':/support/.test(t)?'soporte':/autoboost/.test(t)?'autoboost':'kraveai';
 const pushUrl=t=>pushCat(t)==='pedidos'?'/?abrir=pedidos':pushCat(t)==='recargas'?'/?abrir=coins':pushCat(t)==='soporte'?'/?abrir=soporte':'/';
 function pushImportant(n){
@@ -1023,6 +1045,91 @@ function pushImportant(n){
  return false; /* ticket_pending/rescue_blocked y ruido interno: solo campana */
 }
 const pushUrgent=n=>/incident|support|recharge_receipt|rescue_failed|monitor_error|balance_low/.test(String(n.type||''))||/completado|cancelado/i.test(String(n.title||''));
+/* Silencio nocturno Karmean/Admin (2026-12-28): de 21:00 a 07:00
+   America/Mexico_City ningún push dirigido a Admin sale fuera de la app;
+   el aviso queda guardado en la campana para verlo en la mañana.
+   Es por destinatario: si el mismo aviso va a un cliente, el cliente
+   recibe su push igual a cualquier hora. Coins/margen/guardia intactos. */
+function adminQuietHours(now=Date.now()){
+ try{
+  const h=Number(new Intl.DateTimeFormat('en-US',{timeZone:'America/Mexico_City',hour:'numeric',hourCycle:'h23'}).format(new Date(now)))%24;
+  return h>=21||h<7;
+ }catch{return false;}
+}
+const isAdminAudience=a=>String(a).trim().toLowerCase()==='admin';
+function pushAudiences(audiences,now=Date.now()){
+ const aud=(Array.isArray(audiences)?audiences:[audiences]).filter(Boolean).map(String);
+ if(!adminQuietHours(now))return aud;
+ return aud.filter(a=>!isAdminAudience(a));
+}
+/* ===== Filtro push Admin v264 =====
+   Admin SOLO recibe push fuera de la app de: pedido nuevo, comprobante
+   por aprobar, soporte de cliente/escalado, saldo solo si es crítico y
+   fallos que necesitan a Karmean (rescue_failed, incident_escalation,
+   monitor_error). Todo lo demás de rutina queda solo en su campana:
+   order_progress/order_status, incident/incident_created, ticket_*,
+   rescue_sent/rescue_cancel/rescue_blocked, recharge_created/
+   recharge_rejected, coins, autoboost, service_update y cualquier tipo
+   futuro no listado (lista blanca, no lista negra).
+   Única excepción: push_test, porque es la prueba que el propio Admin
+   pide a mano; sin ella no podría comprobar que el push funciona.
+   Aun así respeta el silencio nocturno 21:00-07:00. */
+const ADMIN_PUSH_TYPES=new Set(['order_created','recharge_receipt','support_client','support_escalation','rescue_failed','incident_escalation','monitor_error']);
+const ADMIN_PUSH_GROUP_MS=10*60000;
+/* balance_low solo crítico: el aviso de saldo marca 'crítico' en título/
+   dedupe cuando baja del umbral crítico; 'Saldo bajo' (<$25) no empuja.
+   El bloqueo de la guardia de reserva ('pedido en pausa': no se pudo
+   vender, no se debitó nada) cuenta como crítico operativo. */
+function balanceLowCritical(n){
+ return /cr[ií]tico/i.test(String(n?.title||''))||/:critical:/.test(String(n?.dedupeKey||''))||/pedido en pausa/i.test(String(n?.title||''));
+}
+function adminPushAllowed(n){
+ const t=String(n?.type||'');
+ if(t==='push_test')return true;
+ if(t==='balance_low')return balanceLowCritical(n);
+ return ADMIN_PUSH_TYPES.has(t);
+}
+/* ¿Ese aviso anterior ya empujó a esta audiencia? Los registros nuevos
+   guardan pushAudiences; los viejos solo pushAt+audiences (y pushSilenced
+   si Admin quedó en silencio), así se aproxima sin reescribir historia. */
+function pushedTo(x,audience){
+ if(!x?.pushAt)return false;
+ if(Array.isArray(x.pushAudiences))return x.pushAudiences.some(a=>isAdminAudience(audience)?isAdminAudience(a):String(a)===String(audience));
+ if(isAdminAudience(audience))return (x.audiences||[]).some(isAdminAudience)&&!x.pushSilenced;
+ return (x.audiences||[]).map(String).includes(String(audience));
+}
+/* Agrupado Admin: mismo TIPO exacto ya empujado a Admin hace <10 min =
+   este queda en campana sin otro push. Por tipo y no por categoría
+   (pushCat) a propósito: un rescue_failed o un comprobante minutos
+   después de un pedido nuevo no debe quedar tapado por ese pedido.
+   Combo de varios order_created = 1 push a Admin. */
+function adminPushGrouped(list,n,now=Date.now()){
+ return (list||[]).some(x=>x&&String(x.type||'')===String(n?.type||'')&&Date.parse(x.pushAt||0)>now-ADMIN_PUSH_GROUP_MS&&pushedTo(x,'admin'));
+}
+/* Decisión de push por destinatario. La campana no pasa por aquí: se
+   guarda siempre para todas las audiencias. Cliente = exactamente la
+   regla anterior (pushImportant, urgente sin agrupar, resto agrupado
+   3 min por categoría con el mismo solape de audiencias de antes);
+   Admin = lista blanca v264 + silencio 21-07 + agrupado 10 min. */
+function pushDecision(list,audiences,n,now=Date.now()){
+ const aud=(Array.isArray(audiences)?audiences:[audiences]).filter(Boolean).map(String);
+ const adminAud=aud.filter(isAdminAudience),clientAud=aud.filter(a=>!isAdminAudience(a));
+ const legacyAud=pushAudiences(aud,now);
+ let clientPush=pushImportant(n)&&clientAud.length>0;
+ if(clientPush&&!pushUrgent(n)){
+  const since=now-3*60000,cat=pushCat(n.type);
+  if((list||[]).some(x=>x&&x.pushAt&&Date.parse(x.pushAt)>since&&pushCat(x.type)===cat&&(!Array.isArray(x.pushAudiences)||x.pushAudiences.some(a=>!isAdminAudience(a)))&&(x.audiences||[]).some(a=>legacyAud.includes(String(a)))))clientPush=false;
+ }
+ let adminPush=false,adminSilence=null;
+ if(adminAud.length){
+  if(!adminPushAllowed(n))adminSilence='admin_filter_v264';
+  else if(adminQuietHours(now))adminSilence='admin_quiet_hours_21_07_mx';
+  else if(adminPushGrouped(list,n,now))adminSilence='admin_grouped_10m_v264';
+  else adminPush=true;
+ }
+ return{pushAudiences:[...(adminPush?adminAud:[]),...(clientPush?clientAud:[])],adminPush,clientPush,adminSilence};
+}
+/* ADMIN_PUSH_FILTER_V264_END */
 async function vapidKeys(env){
  let k=await env.KRAVE_SMM.get('webpush-vapid','json').catch(()=>null);
  if(k&&k.publicKey&&k.privateJwk)return k;
@@ -1076,10 +1183,17 @@ async function vapidJwt(env,endpoint){
  return{jwt:head+'.'+body+'.'+pushB64u(sig),publicKey:k.publicKey};
 }
 async function sendWebPush(env,audiences,n){
- const out={sent:0,failed:0,removed:0,targets:0};
+ const out={sent:0,failed:0,removed:0,targets:0,silencedAdmin:0};
  if(!env?.KRAVE_SMM)return out;
  try{
-  const aud=new Set((audiences||[]).map(String));
+  /* Choke point: aunque un caller futuro pase 'admin' de noche o con un
+     tipo de rutina v264, aquí se filtra. Los clientes del mismo aviso
+     no se tocan. (El agrupado 10 min vive en notifyKrave/pushDecision,
+     que es quien tiene la lista de avisos.) */
+  const wanted=(audiences||[]).map(String);
+  const allowed=wanted.filter(a=>!isAdminAudience(a)||(adminPushAllowed(n)&&!adminQuietHours()));
+  out.silencedAdmin=wanted.filter(isAdminAudience).length-allowed.filter(isAdminAudience).length;
+  const aud=new Set(allowed);
   const all=await pushSubs(env);
   const targets=all.filter(s=>aud.has(String(s.audience))).slice(0,40);
   out.targets=targets.length;if(!targets.length)return out;
@@ -1109,18 +1223,19 @@ async function notifyKrave(env,audiences,type,title,body,dedupeKey=null){
   const list=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
   if(dedupeKey&&list.some(n=>n.dedupeKey===dedupeKey))return null;
   const n={id:'NTF-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),audiences:aud,type:String(type||'info'),title:brandText(title||'KraveAI'),body:brandText(body||''),dedupeKey:dedupeKey||null,createdAt:new Date().toISOString()};
-  /* Push fuera de la app sin saturar: importante sí; parecido reciente
-     de la misma categoría/audiencia se agrupa en campana sin otro push,
-     salvo urgente/completado/soporte. Combo = 1 push, no uno por parte. */
-  let doPush=pushImportant(n);
-  if(doPush&&!pushUrgent(n)){
-   const since=Date.now()-3*60000,cat=pushCat(n.type);
-   if(list.some(x=>x.pushAt&&Date.parse(x.pushAt)>since&&pushCat(x.type)===cat&&(x.audiences||[]).some(a=>aud.includes(a))))doPush=false;
-  }
-  if(doPush)n.pushAt=new Date().toISOString();
+  /* Push fuera de la app por destinatario (pushDecision): cliente como
+     antes; Admin solo lista blanca v264, agrupado 10 min por tipo y con
+     silencio nocturno 21:00-07:00 MX. La campana guarda el aviso igual
+     para todos, empuje o no empuje. */
+  const decision=pushDecision(list,aud,n);
+  if(decision.pushAudiences.length){n.pushAt=new Date().toISOString();n.pushAudiences=decision.pushAudiences;}
+  if(decision.adminSilence)n.pushSilenced=decision.adminSilence;
   list.unshift(n);
   await env.KRAVE_SMM.put('notifications',JSON.stringify(list.slice(0,300)));
-  if(doPush)n.push=await sendWebPush(env,aud,n);
+  if(decision.pushAudiences.length){
+   n.push=await sendWebPush(env,decision.pushAudiences,n);
+   if(decision.adminSilence)n.push={...n.push,silencedAdmin:1,adminSilence:decision.adminSilence};
+  }else if(decision.adminSilence)n.push={sent:0,failed:0,removed:0,targets:0,silencedAdmin:1,adminSilence:decision.adminSilence};
   return n;
  }catch{return null;}
 }
@@ -1818,14 +1933,14 @@ async function evaluateOrderIncidents(env,o,opts={}){
  for(const inc of (o.incidents||[])){if(inc.status==='resolved')continue;const created=Date.parse(inc.createdAt||0)||now,lastEsc=Date.parse(inc.lastEscalationAt||0)||0;if(now-created>2*3600000&&now-lastEsc>2*3600000){inc.lastEscalationAt=new Date(now).toISOString();await notifyOrder(env,o,'incident_escalation','🚨 Incidencia sigue abierta · KraveAI escalando',`${INCIDENT_LABELS[inc.type]||'Incidencia'} · ${brandText(inc.detail||'')} · KraveAI sigue trabajando en resolverla automáticamente.`,'incident-esc:'+inc.id+':'+Math.floor(now/7200000));}}
  const active=/pending|processing|in progress|progress/.test(status)&&!/completed|partial|cancel|refund/.test(status);
  const startHours=o.expectedStartHours==null?null:Number(o.expectedStartHours);
- const delayLimit=startHours===0?30*60000:startHours!=null?Math.max(60*60000,(startHours+1)*3600000):2*3600000;
+ const delayLimit=startHours===0?15*60000:startHours!=null?Math.max(45*60000,(startHours+1)*3600000):60*60000; /* v265: atorado se detecta en 15/60 min, no 30/120 */
  if(active&&delivered<=0&&ageMs>delayLimit){
   const inc=upsertIncident(o,'delay',`No ha empezado después de ${Math.round(ageMs/60000)} minutos.`,'Incidencia de rapidez creada automáticamente');
   await requestAutoRefill(env,o,inc,'speed',6*3600000);
  }else if(delivered>0||/completed/.test(status))resolveIncident(o,'delay','El pedido ya empezó.');
  const lastProgress=Date.parse(o.lastProgressAt||o.orderedAt||o.createdAt||'')||ordered;
  const expectedMins=o.speedPerDay&&qty?qty/Number(o.speedPerDay)*1440:null;
- const stallLimit=Math.min(6*3600000,Math.max(60*60000,(expectedMins||0)*30000));
+ const stallLimit=Math.min(6*3600000,Math.max(45*60000,(expectedMins||0)*30000));
  if(active&&delivered>0&&remains!==0&&now-lastProgress>stallLimit){
   const inc=upsertIncident(o,'stall',`Sin avance nuevo desde hace ${Math.round((now-lastProgress)/60000)} minutos.`,'Incidencia de rapidez creada automáticamente');
   await requestAutoRefill(env,o,inc,'speed',6*3600000);
@@ -1899,7 +2014,7 @@ async function monitorIncidents(env,scopeUsername=null,limit=30){
  }).sort((a,b)=>{const pa=(a.incidents||[]).some(i=>i.status!=='resolved')?0:1,pb=(b.incidents||[]).some(i=>i.status!=='resolved')?0:1;return pa-pb||Number(b.levelRank||0)-Number(a.levelRank||0)||(Date.parse(a.lastMonitorAt||a.lastCheckedAt||0)||0)-(Date.parse(b.lastMonitorAt||b.lastCheckedAt||0)||0);}).slice(0,limit);
  if(!scopeUsername){try{const amount=await reserveBalanceUSD(env);const comboCosts=await reserveComboSmallCostsUSD(env).catch(()=>({video:null,foto:null}));const worstCost=[comboCosts.video,comboCosts.foto].filter(v=>v!=null).length?Math.max(...[comboCosts.video,comboCosts.foto].filter(v=>v!=null)):null;const criticalBelow=Math.max(10,worstCost?worstCost*2:0);const coverTxt=(label,cost)=>cost?' · Pequeño '+label+' $'+cost.toFixed(2)+' USD, cubre '+Math.max(0,Math.floor((amount-reserveCushionUSD(cost))/cost))+'':'';if(amount<25||amount<criticalBelow)await notifyKrave(env,['admin'],'balance_low',amount<criticalBelow?'🚨 Saldo KraveAI crítico':'⚠️ Saldo KraveAI bajo',`Quedan $${amount.toFixed(2)} USD para pedidos${coverTxt('video',comboCosts.video)}${coverTxt('foto',comboCosts.foto)}. Recarga pronto para que ningún cliente quede varado.`,'balance-low:'+(amount<criticalBelow?'critical':'low')+':'+new Date().toISOString().slice(0,10));}catch{}}
  await backfillServiceMeta(env,due);
- for(let i=0;i<due.length;i+=3)await Promise.all(due.slice(i,i+3).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o)));
+ for(let i=0;i<due.length;i+=4)await Promise.all(due.slice(i,i+4).map(o=>refreshOrder(env,o,{periodicRefill:true}).catch(()=>o))); /* v265 lote 4 */
  return due;
 }
 
@@ -4548,11 +4663,11 @@ export default {
   async scheduled(event, env, ctx) { env=withStore(env);
     /* Cola automática exacta: cada minuto procesa comentarios vencidos
        y mantiene verificadas las sesiones esperando una orden. */
-    ctx.waitUntil((async()=>{await d1MigrationBatch(env).catch(()=>null);await processOwnIgQueue(env).catch(()=>null);await ownIgKeepAlive(env).catch(()=>null);await monitorIncidents(env,null,8).catch(()=>null);await catalogUpdates(env,false).catch(()=>null);await clientsSnapshotRefresh(env).catch(()=>null);await processAutoBoost(env).catch(()=>null);})());
+    ctx.waitUntil((async()=>{await d1MigrationBatch(env).catch(()=>null);await monitorIncidents(env,null,8).catch(()=>null);await Promise.allSettled([processOwnIgQueue(env),ownIgKeepAlive(env),catalogUpdates(env,false),clientsSnapshotRefresh(env),processAutoBoost(env)]);})()); /* v265: pedidos primero, logística en paralelo */
   },
   async fetch(req, env, ctx) { env=withStore(env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(env, req) });
-    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v260', providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:env.KRAVE_DB?('d1-'+String(env.KRAVE_STORE_MODE||'dual').toLowerCase()):((env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv'), supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
+    if (req.method === 'GET') return json(env, req, 200, { ok:true, service:'kraveai', version:'v265', adminPush:{filter:'v264',groupMinutes:10,types:[...ADMIN_PUSH_TYPES,'balance_low:critical']}, adminQuietHours:{active:adminQuietHours(),window:'21:00-07:00',timeZone:'America/Mexico_City'}, providerConfigured:!!env.SMM_PROVIDER_API_KEY, adminConfigured:!!String(env.KRAVE_ADMIN_TOKEN||'').trim(), pricesStore:!!env.KRAVE_SMM, storage:env.KRAVE_DB?('d1-'+String(env.KRAVE_STORE_MODE||'dual').toLowerCase()):((env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY)?'supabase':'kv'), supabaseConfigured:!!(env.SUPABASE_URL&&env.SUPABASE_SERVICE_ROLE_KEY), coinsPerMXN:COINS_PER_MXN });
     if (req.method !== 'POST') return json(env, req, 405, { error:'Método no permitido' });
     let input; try { input = await req.json(); } catch { return json(env, req, 400, { error:'JSON inválido' }); }
     const action = String(input.action || '');
@@ -5087,7 +5202,7 @@ export default {
         if(!receipt?.dataUrl)return json(env,req,404,{error:'Comprobante no disponible'});
         return json(env,req,200,{ok:true,code,receipt});
       }
-      if(action==='orders-audit-refill'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'||action==='avg-times'){
+      if(action==='orders-audit-refill'||action==='ticket-queue'||action==='ticket-sent'||action==='ticket-reply'||action==='ticket-open'||action==='rescue-status'||action==='avg-times'){
         if(!admin&&!await museProcessorOk(req))return json(env,req,401,{error:'Procesador no autorizado'});
         if(!env.KRAVE_SMM)return json(env,req,503,{error:'Incidencias no configuradas'});
         if(action==='orders-audit-refill'){return json(env,req,200,await auditAllRefills(env,Array.isArray(input.providerOrders)&&input.providerOrders.length?new Set(input.providerOrders.map(String)):null));}
@@ -5208,7 +5323,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
         }
         if(action==='push-test'){
           const n=await notifyKrave(env,[audience],'push_test','🔔 KraveAI · Prueba de notificación','Si ves esto con la app cerrada o pantalla bloqueada, los avisos fuera de KraveAI ya funcionan.','push-test:'+audience+':'+Date.now());
-          return json(env,req,200,{ok:true,push:n?.push||{sent:0,failed:0,targets:0}});
+          return json(env,req,200,{ok:true,push:n?.push||{sent:0,failed:0,targets:0},silencedAdmin:!!n?.push?.silencedAdmin,adminQuietHours:adminQuietHours()});
         }
         const since=String(input.since||'');
         const all=await env.KRAVE_SMM.get('notifications','json').catch(()=>[])||[];
@@ -5391,7 +5506,7 @@ if(action==='support-history'||action==='support-send'||action==='support-admin-
           /* v249: máximo 3 consultas en vivo por apertura; el monitor de
              fondo sigue rotando el resto cada minuto. Los objetos ya están
              en list, así que no se relee todo el historial otra vez. */
-          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>25000)).slice(0,3);
+          const active=list.filter(o=>o.providerOrder&&!/completed|canceled|cancelled|refunded/i.test(o.providerStatus||o.status||'')&&(!o.lastCheckedAt||Date.now()-Date.parse(o.lastCheckedAt)>20000)).slice(0,4); /* v265: 4 en vivo */
           await Promise.all(active.map(o=>refreshOrder(env,o).catch(()=>o)));
           list.sort((a,b)=>orderActivityAt(b)-orderActivityAt(a));
         }

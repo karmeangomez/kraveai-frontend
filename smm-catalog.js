@@ -1143,7 +1143,7 @@ async function openOrders(refresh=true){
  }
  clearInterval(ordersTimer);
  const hasActive=(ordersCacheData?.orders||[]).some(o=>!/completed|cancel|refund/i.test(o.providerStatus||o.status||''));
- if(hasActive)ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden)openOrders(true);/* oculto o en otra vista: pausa, no se mata el polling */},30000);
+ if(hasActive)ordersTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden)openOrders(true);/* oculto o en otra vista: pausa, no se mata el polling */},20000); /* v265: pedidos activos cada 20 s */
 }
 let kravePrefetchAt=0;
 window.kravePrefetchOrders=async()=>{Object.assign(state,kraveSyncIdentityState());if(!state.admin&&!state.user)return;if(Date.now()-kravePrefetchAt<30000)return;kravePrefetchAt=Date.now();try{const d=await api('orders',{refresh:false},20000);localStorage.setItem(ordersCacheKey(),JSON.stringify({orders:(d.orders||[]).slice(0,30),openIncidents:d.openIncidents||0,checkedAt:d.checkedAt}));}catch(e){}};
