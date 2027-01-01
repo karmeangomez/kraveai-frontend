@@ -10,7 +10,7 @@ function kraveSyncIdentityState(){
  if(user&&mode!=='admin')return{admin:'',user};
  return{admin:'',user:''};
 }
-let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,comboBudget:10000,comboLink:'',comboLinks:{},comboSizes:{},comboIncludes:{},comboInclude:{likes:true,views:true,comments:true,saves:true,shares:true,followers:true},comboComments:'',comboAnalysis:null,comboSending:false,wallet:null,ffPackage:'ff-220',ffUid:'',ffRegion:'NA',ffConfirm:false,ffInfo:null,ffInfoKey:'',ffRequestId:'',...kraveSyncIdentityState()};
+let state={network:null,services:[],categories:[],category:'',total:0,offset:0,q:'',type:'',sort:'recommended',selected:null,link:'',quantity:null,customComments:'',customName:'',customContext:'',customCount:100,ownCustomCount:2,ownAccounts:null,ownSelected:[],ownAccountsError:'',customAnalysis:null,customAnalysisLink:'',group:'',expanded:false,comboBudget:10000,comboLink:'',comboLinks:{},comboSizes:{},comboIncludes:{},comboInclude:{likes:true,views:true,comments:true,saves:true,shares:true,followers:true},comboComments:'',comboAnalysis:null,comboSending:false,wallet:null,ffPackage:'ff-220',ffUid:'',ffRegion:'NA',ffConfirm:false,ffInfo:null,ffInfoKey:'',ffInfoAt:0,ffInfoLoading:false,ffRequestId:'',...kraveSyncIdentityState()};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const INTERNAL_ERROR_RE=/too many subrequests|subrequests? by single worker|worker invocation|KV (?:put|get|delete)\(\)|put\(\) limit exceeded|supabase (?:get|put|delete) \d+|storage[_ -]?limit|failed to fetch|networkerror|fetch failed|internal server error|service unavailable|bad gateway|gateway timeout|error 1\d{3}\b/i;const isInternalErrorText=s=>INTERNAL_ERROR_RE.test(String(s??''));const brandText=s=>{const raw=String(s??'');if(isInternalErrorText(raw))return 'KraveAI está actualizando el seguimiento';if(/not enough funds|insufficient funds|insufficient balance|balance is too low/i.test(raw))return 'Saldo operativo insuficiente; coins regresados';return raw.normalize('NFKC').replace(/respuesta\s+del\s+proveedor/gi,'Respuesta de soporte KraveAI').replace(/respuesta\s+de\s+soporte(?!\s+KraveAI)/gi,'Respuesta de soporte KraveAI').replace(/smm\s*provider/gi,'KraveAI').replace(/\bsmm\w*\b/gi,'KraveAI').replace(/\bprovider\b/gi,'KraveAI').replace(/\bproveedor\b/gi,'KraveAI');};const publicOrderError=s=>{const raw=String(s??'').trim();return !raw||isInternalErrorText(raw)?'':brandText(raw);};
 const KRAVE_USER_LOAD_ACTIONS=new Set(['freefire-add','add','analyze-link','analyze-photo','create-recharge','upload-recharge-receipt','approve-recharge','reject-recharge','confirm-payment','reject-payment','set-price','set-payment-config','order-status','admin-retry-failed-order']);
@@ -729,13 +729,21 @@ function renderCombo(box,groups){
  };
 }
 
-async function loadFreeFireInfo(){
+/* v270: estado Free Fire EN VIVO. Antes se pedía una sola vez por
+   sesión: si Karmean abría la tarjeta antes de conectar la llave,
+   quedaba "Activándose" para siempre aunque el pool ya estuviera
+   activo. Ahora se refresca al abrir la tarjeta (máx. cada 8 s),
+   al volver a la pestaña y al tocar pedir si dice activándose. */
+async function loadFreeFireInfo(force){
  const key=(state.admin?'admin':'user')+':'+(state.admin||state.user||'');
- if(state.ffInfoKey===key)return;
- state.ffInfoKey=key;
- try{const d=await api('freefire-info',{},15000);state.ffInfo=d;if(state.group==='freefire|likes')render();}
- catch(e){state.ffInfo=null;}
+ if(state.ffInfoLoading)return state.ffInfo;
+ if(!force&&state.ffInfoKey===key&&state.ffInfo&&Date.now()-(state.ffInfoAt||0)<8000)return state.ffInfo;
+ state.ffInfoKey=key;state.ffInfoLoading=true;
+ try{const d=await api('freefire-info',{},15000);state.ffInfo=d;state.ffInfoAt=Date.now();if(state.group==='freefire|likes')render();return d;}
+ catch(e){state.ffInfoAt=Date.now();return state.ffInfo;}
+ finally{state.ffInfoLoading=false;}
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.group==='freefire|likes')loadFreeFireInfo(true);});
 function renderFreeFire(box){
  const groups=serviceGroups().filter(g=>g.type==='combo'||!state.q||groupServices(g.key).length);
  const networkGroups=state.network?groups.filter(g=>g.network===state.network):groups;
@@ -822,7 +830,7 @@ function renderFreeFire(box){
  const walletBtn=document.getElementById('smmWalletBtn');
  if(walletBtn)walletBtn.onclick=()=>{if(window.openWallet)window.openWallet();};
  document.getElementById('ffOrder').onclick=async()=>{
-   if(activating!==false){showPay('<div class="smm-payment smm-error"><b>⏳ Free Fire se está activando</b><p>Todavía no se cobra nada. Inténtalo en un rato.</p></div>');return;}
+   if(activating!==false){showPay('<div class="smm-payment"><b>⏳ Verificando activación en vivo…</b></div>');const fresh=await loadFreeFireInfo(true);if(fresh?.active){render();setTimeout(()=>document.getElementById('ffOrder')?.click(),60);}else showPay('<div class="smm-payment smm-error"><b>⏳ Free Fire se está activando</b><p>Todavía no se cobra nada. Inténtalo en un rato.</p></div>');return;}
    if(!/^\d{5,24}$/.test(state.ffUid)){showPay('<div class="smm-payment smm-error"><b>❌ Revisa tu UID</b><p>Solo números, de 5 a 24 dígitos. No se descontó nada.</p></div>');uidEl.focus();return;}
    if(!state.ffConfirm){showPay('<div class="smm-payment smm-error"><b>❌ Confirma UID y región</b><p>Marca la confirmación para enviar. No se descontó nada.</p></div>');return;}
    if(missingCoins>0){showPay(`<div class="smm-payment smm-error"><b>🪙 Coins insuficientes</b><p>Este paquete cuesta <b>${coinsFmt(pkg.coins)} coins</b> y te faltan <b>${coinsFmt(missingCoins)}</b>. No se envió nada.</p></div>`);return;}
