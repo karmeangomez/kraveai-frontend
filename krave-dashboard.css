@@ -1269,3 +1269,21 @@ body.krave-vip .krave-perm-row{border-top-color:rgba(167,139,250,.22)}
    Fuera de ese panel —incluido cliente— la mascota queda intacta. */
 body.krave-ai-team-visible .krave-masc-flotante-video,body.krave-ai-team-visible #kraveMascotaFlotante,body.krave-ai-team-visible .masc-flotante{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
 @media(max-width:560px){.krave-ai-grid{grid-template-columns:1fr}.krave-ai-router>div{flex-direction:column}}
+
+/* ===== v280 Inicio cuadrado iPhone (Karmean 2027-01-02) =====
+   Causa: badge NUEVO sin CSS en flujo empujaba Free Fire; Conectar pegado abajo. */
+@media(max-width:760px){
+ #socialGrid.grid.krave-main-nets{grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-rows:1fr!important;gap:12px 10px!important;align-items:stretch!important;-webkit-mask-image:none!important;mask-image:none!important}
+ #socialGrid .card{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:0!important;height:100%!important;min-height:158px!important;padding:16px 6px 14px!important;box-sizing:border-box!important;overflow:hidden!important}
+ #socialGrid .card-new-badge{position:absolute!important;top:8px!important;left:50%!important;transform:translateX(-50%)!important;z-index:4!important;padding:2px 8px!important;border-radius:999px!important;background:linear-gradient(90deg,#ff7a00,#ff3d00)!important;color:#fff!important;font-size:9px!important;font-weight:900!important;letter-spacing:.08em!important;line-height:1.4!important;white-space:nowrap!important;pointer-events:none!important}
+ #socialGrid .logo-wrap{width:72px!important;height:72px!important;flex:0 0 72px!important;margin:2px auto 0!important}
+ #socialGrid .logo-wrap svg{width:44px!important;height:44px!important}
+ #socialGrid .card .title{margin-top:10px!important;font-size:14px!important;line-height:1.15!important;text-align:center!important;white-space:nowrap!important}
+ #socialGrid .krave-connect{margin-top:auto!important;padding-top:8px!important;font-size:12px!important;line-height:1.2!important;text-align:center!important}
+ #socialGrid .krave-plus{top:62px!important;right:calc(50% - 46px)!important}
+ .wrap{padding-bottom:calc(118px + env(safe-area-inset-bottom))!important}
+ #view-home.active{min-height:0!important}
+ .krave-approved-hero{min-height:0!important;padding:18px!important}
+ .krave-approved-robot{width:9.2rem!important;height:9.2rem!important;right:.2rem!important;bottom:2.4rem!important}
+ .krave-robot-tag{right:14px!important;bottom:14px!important}
+}
