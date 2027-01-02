@@ -1311,62 +1311,119 @@ function incidentCard(i){
  </article>`;
 }
 
-/* ===== v278 Panel Admin espejo de incidencias =====
-   Solo Admin: mismos tickets/mensajes/estados/fechas del panel, en español,
-   original desplegable, filtros y refresco cada 15 s. Cliente no lo ve. */
-let adminIncFilter={q:'',status:'todos'};
+/* ===== v279 Panel Admin incidencias EN CLARO =====
+   Solo Admin. Cada incidencia en palabras simples: qué pasó, qué
+   respondieron, qué sigue. Resumen arriba por estado con color.
+   Original desplegable. Cliente no lo ve. */
+let adminIncFilter={q:'',cat:'todas'};
+const INC_CATS={
+ esperando:{emoji:'⏳',label:'Esperando respuesta',cls:'wait',next:'No tienes que hacer nada. La guardia sigue preguntando hasta que respondan.'},
+ acelerando:{emoji:'⚡',label:'Acelerando',cls:'live',next:'Ya lo pusieron en fila urgente. La guardia vigila que empiece a entregar.'},
+ reponiendo:{emoji:'🔁',label:'Reponiendo',cls:'live',next:'Están reponiendo lo que bajó. La guardia vigila que se complete.'},
+ cancelado:{emoji:'🚫',label:'Cancelado',cls:'bad',next:'Cancelaron lo no entregado. Sigue la reposición o la devolución, sin cobrar otra vez.'},
+ reembolsado:{emoji:'💸',label:'Dinero devuelto',cls:'ok',next:'Ya devolvieron el dinero de lo no entregado. No tienes que hacer nada.'},
+ completado:{emoji:'✅',label:'Completado',cls:'ok',next:'Ya quedó entregado. No tienes que hacer nada.'}
+};
+function incPlainText(x){
+ return String(x||'')
+  .replace(/reembolso parcial/gi,'devolución de lo no entregado')
+  .replace(/parcial(es)?/gi,'que no entregó completo')
+  .replace(/aceleración urgente/gi,'fila urgente para entregar más rápido')
+  .replace(/agregad[oa] a aceleración/gi,'puesto en fila urgente')
+  .replace(/agregad[oa] a reposición/gi,'puesto en reposición')
+  .replace(/agregad[oa] a reembolso/gi,'puesto en lista de devolución')
+  .replace(/sin reflejar/gi,'todavía no se ve aplicado')
+  .replace(/aún se ve[n]?/gi,'todavía se ve')
+  .replace(/en trámite/gi,'en proceso')
+  .replace(/históricos/gi,'viejos')
+  .trim();
+}
+function incClassify(t){
+ const txt=[t.request,t.status,t.subject,(t.messages||[]).map(m=>(m.translated||'')+' '+(m.original||'')).join(' ')].join(' ').toLowerCase();
+ if(/reembolso (parcial )?(ya )?(procesado|emitido)|refund (processed|issued|added)|devolución.*(procesad|emitid)|reembolso agregado/.test(txt))return'reembolsado';
+ if(/cancelad|cancelled|canceled/.test(txt))return'cancelado';
+ if(/completad|completed/.test(txt)&&!/no entreg/.test(txt))return'completado';
+ if(/aceleraci|acceleration|speed/.test(txt)&&/agregad|added|urgente|urgent/.test(txt))return'acelerando';
+ if(/reposici|refill/.test(txt)&&/agregad|added|en curso|reponiendo/.test(txt))return'reponiendo';
+ return'esperando';
+}
+function incWhatHappened(t){
+ const n=(t.providerOrders||[]).length;
+ const quien=n>1?`Son ${n} pedidos viejos que no entregaron completo.`:'Este pedido no salió bien.';
+ const req=String(t.request||'').toLowerCase();
+ if(req.includes('refund'))return quien+' Reclamamos que devuelvan el dinero de lo que no se entregó.';
+ if(req.includes('speed'))return quien+' Tardaba o no avanzaba, así que pedimos que lo apuren.';
+ if(req.includes('cancel'))return quien+' Estaba atorado en cero, así que pedimos cancelarlo para reenviarlo rápido.';
+ if(req.includes('refill'))return quien+' Bajó lo ya entregado, así que pedimos que lo repongan.';
+ return quien+' Ya metimos el reclamo y lo estamos siguiendo.';
+}
 function adminTicketCard(t){
- const clients=(t.clients||[]).map(c=>`@${esc(c.username||c.accountName||'')} · ${esc(c.orderCode||'')} · ${esc(c.serviceName?categoryLabel(c.serviceName):'KraveAI')} · ${Number(c.quantity||0).toLocaleString('es-MX')}${c.percent!=null?' · '+c.percent+'%':''}`).join('<br>');
+ const cat=incClassify(t),c=INC_CATS[cat];
+ const clients=(t.clients||[]).filter(x=>x.username||x.accountName);
+ const orders=t.providerOrders||[];
+ const support=(t.messages||[]).filter(m=>m.from!=='kraveai'&&m.from!=='sistema');
+ const last=support[support.length-1];
+ const reply=last?incPlainText(last.translated||last.original):'';
  const msgs=(t.messages||[]).map(m=>`<div class="smm-admin-msg ${m.from==='kraveai'?'mine':''}">
-   <small>${m.from==='kraveai'?'📤 KraveAI':m.from==='sistema'?'🛡️ Sistema':'💬 Soporte'}${m.at?' · '+esc(fmtDate(m.at)):''}${m.status?' · '+esc(m.status):''}</small>
-   <p>${esc(m.translated||m.original||'')}</p>
-   ${m.original&&m.original!==(m.translated||'')?`<details><summary>Ver original tal cual</summary><p class="smm-admin-original">${esc(m.original)}</p></details>`:''}
+   <small>${m.from==='kraveai'?'📤 Lo que pedimos nosotros':m.from==='sistema'?'🛡️ Aviso del sistema':'💬 Lo que respondieron'}${m.at?' · '+esc(fmtDate(m.at)):''}</small>
+   <p>${esc(incPlainText(m.translated||m.original||''))}</p>
+   ${m.original&&m.original!==(m.translated||'')?`<details><summary>Ver mensaje original tal cual</summary><p class="smm-admin-original">${esc(m.original)}</p></details>`:''}
   </div>`).join('');
- return `<article class="smm-order-card smm-incident-card smm-admin-ticket" data-ticket="${esc(t.ticketId)}">
-  <div class="smm-order-top"><span class="smm-status live">🎫 Incidencia #${esc(t.ticketId)}</span><small>${esc(fmtDate(t.lastMessageAt||t.updatedAt||t.createdAt))}</small></div>
-  <b>${esc(t.subject||t.request||'Incidencia')} · ${esc(t.status||'Pendiente')}</b>
-  <p class="smm-order-info">
-   <b>Estado:</b> ${esc(t.status||'Pendiente')}${t.statusOriginal&&t.statusOriginal!==t.status?' <span class="muted">('+esc(t.statusOriginal)+')</span>':''}<br>
-   <b>Pedidos:</b> ${(t.providerOrders||[]).map(x=>'#'+esc(x)).join(', ')||'sin pedido mapeado'}<br>
-   ${clients?`<b>Cliente:</b><br>${clients}<br>`:''}
-   <b>Creada:</b> ${esc(fmtDate(t.createdAt))} · <b>Actualizada:</b> ${esc(fmtDate(t.updatedAt||t.lastMessageAt))}
-  </p>
-  <div class="smm-admin-msgs">${msgs||'<p class="muted">Sin mensajes registrados todavía.</p>'}</div>
+ return `<article class="smm-order-card smm-incident-card smm-admin-ticket inc-${cat}" data-ticket="${esc(t.ticketId)}">
+  <div class="smm-order-top"><span class="smm-status ${c.cls} inc-badge">${c.emoji} ${c.label}</span><small>${esc(fmtDate(t.lastMessageAt||t.updatedAt||t.createdAt))}</small></div>
+  <p class="inc-line"><b>👤 Cliente:</b> ${clients.length?clients.map(x=>'@'+esc(x.username||x.accountName)).join(', '):'pedidos viejos, sin cliente de la app'}${clients.length&&clients[0].serviceName?' · '+esc(categoryLabel(clients[0].serviceName)):''}</p>
+  <p class="inc-line"><b>❓ Qué pasó:</b> ${esc(incWhatHappened(t))}</p>
+  <p class="inc-line"><b>💬 Qué respondieron:</b> ${reply?esc(reply):'Todavía no responden nada.'}</p>
+  <p class="inc-line inc-next"><b>➡️ Qué sigue:</b> ${esc(c.next)}</p>
+  <details class="inc-details"><summary>Ver detalles (reclamo #${esc(t.ticketId)} · ${orders.length} pedido${orders.length===1?'':'s'})</summary>
+   <p class="smm-order-info"><b>Pedidos:</b> ${orders.map(x=>'#'+esc(x)).join(', ')||'sin pedido'}<br>
+   ${clients.map(x=>`@${esc(x.username||x.accountName||'')} · ${esc(x.orderCode||'')} · ${Number(x.quantity||0).toLocaleString('es-MX')} pedidos${x.percent!=null?' · lleva '+x.percent+'%':''}`).join('<br>')}</p>
+   <div class="smm-admin-msgs">${msgs||'<p class="muted">Sin mensajes todavía.</p>'}</div>
+  </details>
  </article>`;
 }
 async function openAdminIncidents(){
  const box=document.getElementById('ordersResults');if(!box)return;
  try{
   const d=await api('admin-incidents',{},30000),all=d.tickets||[];
-  const statuses=['todos',...new Set(all.map(t=>t.status||'Pendiente'))];
+  const counts={};all.forEach(t=>{const k=incClassify(t);counts[k]=(counts[k]||0)+1;});
   const q=adminIncFilter.q.trim().toLowerCase();
   const list=all.filter(t=>{
-   if(adminIncFilter.status!=='todos'&&(t.status||'Pendiente')!==adminIncFilter.status)return false;
+   if(adminIncFilter.cat!=='todas'&&incClassify(t)!==adminIncFilter.cat)return false;
    if(!q)return true;
-   const hay=[t.ticketId,t.subject,t.request,t.status,(t.providerOrders||[]).join(' '),(t.clients||[]).map(c=>[c.username,c.accountName,c.orderCode,c.serviceName].join(' ')).join(' '),(t.messages||[]).map(m=>(m.translated||'')+' '+(m.original||'')).join(' ')].join(' ').toLowerCase();
+   const hay=[t.ticketId,t.subject,t.request,(t.providerOrders||[]).join(' '),(t.clients||[]).map(c=>[c.username,c.accountName,c.orderCode,c.serviceName].join(' ')).join(' '),(t.messages||[]).map(m=>(m.translated||'')+' '+(m.original||'')).join(' ')].join(' ').toLowerCase();
    return hay.includes(q);
   });
+  const chip=(k,label,cls)=>`<button type="button" class="inc-chip ${cls} ${adminIncFilter.cat===k?'active':''}" data-inc-cat="${k}">${label} <b>${k==='todas'?all.length:(counts[k]||0)}</b></button>`;
   box.innerHTML=`<section class="smm-easy smm-one smm-orders">
-   <div class="smm-orders-head"><div><b>👑 Incidencias · Admin</b><small>Espejo tal cual, en español · ${d.total||0} incidencias · ${d.messages||0} mensajes · última sincronización ${esc(fmtDate(d.lastSyncAt||d.checkedAt))}</small></div><button class="btn" id="incidentsRefresh" type="button">↻ Actualizar</button></div>
-   <div class="smm-incident-tabs"><button type="button" id="backOrdersTab">📦 Pedidos</button><button type="button" class="active">⚠️ Incidencias${d.open?' · '+d.open:''}</button></div>
-   <div class="smm-order-card smm-admin-filters">
-    <input id="adminIncSearch" class="input" type="search" placeholder="Buscar ticket, pedido, cliente o mensaje…" value="${esc(adminIncFilter.q)}">
-    <select id="adminIncStatus">${statuses.map(st=>`<option value="${esc(st)}" ${adminIncFilter.status===st?'selected':''}>${st==='todos'?'Todos los estados':esc(st)}</option>`).join('')}</select>
-    <small class="muted">Se actualiza solo cada 15 segundos. Solo tú ves esto; el cliente ve su versión KraveAI sin proveedor ni costos.</small>
+   <div class="smm-orders-head"><div><b>👑 Incidencias · Admin</b><small>En palabras claras · se actualiza solo cada 15 segundos · solo tú ves esto</small></div><button class="btn" id="incidentsRefresh" type="button">↻ Actualizar</button></div>
+   <div class="smm-incident-tabs"><button type="button" id="backOrdersTab">📦 Pedidos</button><button type="button" class="active">⚠️ Incidencias · ${all.length}</button></div>
+   <div class="inc-summary">
+    ${chip('todas','📋 Todas','')}
+    ${chip('esperando','⏳ Esperando respuesta','wait')}
+    ${chip('acelerando','⚡ Acelerando','live')}
+    ${chip('reponiendo','🔁 Reponiendo','live')}
+    ${chip('cancelado','🚫 Cancelado','bad')}
+    ${chip('reembolsado','💸 Dinero devuelto','ok')}
+    ${chip('completado','✅ Completado','ok')}
    </div>
-   ${list.length?list.map(adminTicketCard).join(''):'<p class="muted">Sin incidencias con ese filtro.</p>'}
+   <p class="inc-help">Toca un color para ver solo esas. En cada tarjeta: qué pasó, qué respondieron y qué sigue.</p>
+   <div class="smm-order-card smm-admin-filters">
+    <input id="adminIncSearch" class="input" type="search" placeholder="Buscar cliente, pedido o número de reclamo…" value="${esc(adminIncFilter.q)}">
+   </div>
+   ${list.length?list.map(adminTicketCard).join(''):'<p class="muted">No hay incidencias en este grupo.</p>'}
   </section>`;
   document.getElementById('incidentsRefresh').onclick=()=>openAdminIncidents();
   document.getElementById('backOrdersTab').onclick=()=>openOrders(true);
+  box.querySelectorAll('[data-inc-cat]').forEach(b=>b.onclick=()=>{adminIncFilter.cat=b.dataset.incCat;openAdminIncidents();});
   const search=document.getElementById('adminIncSearch');
   search.oninput=()=>{adminIncFilter.q=search.value;const pos=search.selectionStart;openAdminIncidents().then(()=>{const el=document.getElementById('adminIncSearch');if(el){el.focus();try{el.setSelectionRange(pos,pos);}catch(e){}}});};
-  document.getElementById('adminIncStatus').onchange=e=>{adminIncFilter.status=e.target.value;openAdminIncidents();};
  }catch(e){
   box.innerHTML=`<section class="smm-easy smm-one"><b>👑 Incidencias · Admin</b><p>${esc(brandText(e.message))}</p><button class="btn primary" id="incidentsRetry" type="button">Reintentar</button></section>`;
   document.getElementById('incidentsRetry').onclick=()=>openAdminIncidents();
  }
  clearInterval(ordersTimer);clearInterval(incidentsTimer);
- incidentsTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden&&document.getElementById('adminIncSearch'))openAdminIncidents();else if(!document.getElementById('adminIncSearch'))clearInterval(incidentsTimer);},15000);
+ incidentsTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden&&document.getElementById('adminIncSearch')&&!document.activeElement?.id?.includes('adminIncSearch'))openAdminIncidents();else if(!document.getElementById('adminIncSearch'))clearInterval(incidentsTimer);},15000);
 }
 
 async function openIncidents(refresh=true){

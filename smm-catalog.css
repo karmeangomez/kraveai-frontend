@@ -333,3 +333,24 @@ body.krave-live-open{overflow:hidden}
 .smm-admin-msg details summary{cursor:pointer;font-weight:800;font-size:.82rem;opacity:.85}
 .smm-admin-original{opacity:.85;font-size:.9em}
 body.krave-vip .smm-admin-filters input,body.krave-vip .smm-admin-filters select{background:rgba(7,20,46,.85);color:#e8eef7}
+
+/* v279 incidencias en claro */
+.inc-summary{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0}
+.inc-chip{font:inherit;font-weight:850;padding:.55rem .8rem;border-radius:999px;border:2px solid rgba(120,170,230,.45);background:rgba(255,255,255,.92);color:#10233f;cursor:pointer}
+.inc-chip.wait{background:#fff7df;color:#7a5600}.inc-chip.live{background:#eef6ff;color:#075fb8}
+.inc-chip.bad{background:#fff0f0;color:#b71c1c}.inc-chip.ok{background:#e8fff2;color:#046c3c}
+.inc-chip.active{border-color:#10233f;box-shadow:0 0 0 2px rgba(16,35,63,.25)}
+.inc-help{margin:.2rem 0 .6rem;opacity:.85;font-size:.92rem}
+.inc-badge{font-size:.95rem;padding:.45rem .8rem}
+.inc-line{margin:.45rem 0;line-height:1.5;font-size:1rem}
+.inc-next{background:rgba(124,92,255,.12);border-radius:12px;padding:.55rem .7rem}
+.inc-details{margin-top:.6rem}.inc-details summary{cursor:pointer;font-weight:850;opacity:.85}
+.smm-admin-ticket{border-left:8px solid #90a4c4}
+.smm-admin-ticket.inc-esperando{border-left-color:#f2b705}
+.smm-admin-ticket.inc-acelerando,.smm-admin-ticket.inc-reponiendo{border-left-color:#087cff}
+.smm-admin-ticket.inc-cancelado{border-left-color:#e53935}
+.smm-admin-ticket.inc-reembolsado,.smm-admin-ticket.inc-completado{border-left-color:#00a86b}
+body.krave-vip .inc-chip{background:rgba(7,20,46,.9);color:#e8eef7}
+body.krave-vip .inc-chip.wait{background:#3a2f05;color:#ffd95e}body.krave-vip .inc-chip.live{background:#0a2a52;color:#8fc6ff}
+body.krave-vip .inc-chip.bad{background:#3d0d0d;color:#ff9a9a}body.krave-vip .inc-chip.ok{background:#06351f;color:#7dffc4}
+body.krave-vip .inc-chip.active{border-color:#fff}
