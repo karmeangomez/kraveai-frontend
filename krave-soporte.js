@@ -107,7 +107,7 @@ $('#kravionForm').addEventListener('submit',async e=>{
  const text=input.value.trim();if(!text||busy)return;
  busy=true;sendBtn.disabled=true;sendBtn.textContent='…';
  const cur=[...msgs.querySelectorAll('.kmsg')].map(el=>({from:el.classList.contains('client')?'client':el.classList.contains('admin')?'admin':'kravion',text:el.textContent.replace(/^(Tú|Karmean|✦ Kravion)/,'')}));
- paint([...cur,{from:'client',text},{from:'kravion',text:'Estoy revisando tu caso en vivo… 🛡️'}]);
+ paint([...cur,{from:'client',text},{from:'kravion',text:'Espera, estoy revisando… 🔎'}]);
  input.value='';
  try{const d=await api('support-send',{text});loaded=true;paint(d.messages);
   /* v255: si pregunta por pedido/incidencia o no entiende, Kravion lo manda
