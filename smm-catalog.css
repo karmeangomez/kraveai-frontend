@@ -304,8 +304,8 @@ body.krave-live-open{overflow:hidden}
 #socialGrid .card{position:relative}
 .card-new-badge{position:absolute;top:.35rem;right:.35rem;z-index:2;background:linear-gradient(135deg,#ff3d00,#ff9100);color:#fff;font-size:.52rem;font-weight:900;letter-spacing:.06em;padding:.14rem .34rem;border-radius:999px;box-shadow:0 4px 10px rgba(255,61,0,.35)}
 .ff-hero{display:flex;gap:.8rem;align-items:center;padding:.9rem;border-radius:1.1rem;background:linear-gradient(145deg,rgba(255,61,0,.16),rgba(255,145,0,.08));border:1px solid rgba(255,145,0,.45)}
-.ff-hero-logo{width:3.4rem;height:3.4rem;flex:0 0 auto;display:grid;place-items:center;border-radius:1rem;background:rgba(255,255,255,.92);border:1px solid rgba(255,145,0,.4)}
-.ff-hero-logo svg{width:44px;height:44px;display:block}
+.ff-hero-logo{width:7.2rem;height:3.4rem;flex:0 0 auto;display:grid;place-items:center;border-radius:1rem;background:#111;border:1px solid rgba(255,186,0,.55);padding:.45rem .6rem;box-sizing:border-box}
+.ff-hero-logo img{width:100%;height:auto;display:block}
 .ff-hero b{font-size:1.05rem}.ff-hero p{margin:.2rem 0 0;line-height:1.4;opacity:.9}
 .ff-new{display:inline-block;background:linear-gradient(135deg,#ff3d00,#ff9100);color:#fff;font-size:.6rem;font-weight:900;letter-spacing:.06em;padding:.16rem .45rem;border-radius:999px;vertical-align:middle;margin-left:.35rem}
 .ff-status{padding:.75rem .9rem;border-radius:1rem;line-height:1.45;font-weight:650}
