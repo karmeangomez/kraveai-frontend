@@ -1310,10 +1310,70 @@ function incidentCard(i){
   <button class="btn primary" type="button" data-live-inc="${esc(i.orderId)}" data-live-inc-id="${esc(i.id)}">🔴 Ver en vivo</button>
  </article>`;
 }
+
+/* ===== v278 Panel Admin espejo de incidencias =====
+   Solo Admin: mismos tickets/mensajes/estados/fechas del panel, en español,
+   original desplegable, filtros y refresco cada 15 s. Cliente no lo ve. */
+let adminIncFilter={q:'',status:'todos'};
+function adminTicketCard(t){
+ const clients=(t.clients||[]).map(c=>`@${esc(c.username||c.accountName||'')} · ${esc(c.orderCode||'')} · ${esc(c.serviceName?categoryLabel(c.serviceName):'KraveAI')} · ${Number(c.quantity||0).toLocaleString('es-MX')}${c.percent!=null?' · '+c.percent+'%':''}`).join('<br>');
+ const msgs=(t.messages||[]).map(m=>`<div class="smm-admin-msg ${m.from==='kraveai'?'mine':''}">
+   <small>${m.from==='kraveai'?'📤 KraveAI':m.from==='sistema'?'🛡️ Sistema':'💬 Soporte'}${m.at?' · '+esc(fmtDate(m.at)):''}${m.status?' · '+esc(m.status):''}</small>
+   <p>${esc(m.translated||m.original||'')}</p>
+   ${m.original&&m.original!==(m.translated||'')?`<details><summary>Ver original tal cual</summary><p class="smm-admin-original">${esc(m.original)}</p></details>`:''}
+  </div>`).join('');
+ return `<article class="smm-order-card smm-incident-card smm-admin-ticket" data-ticket="${esc(t.ticketId)}">
+  <div class="smm-order-top"><span class="smm-status live">🎫 Incidencia #${esc(t.ticketId)}</span><small>${esc(fmtDate(t.lastMessageAt||t.updatedAt||t.createdAt))}</small></div>
+  <b>${esc(t.subject||t.request||'Incidencia')} · ${esc(t.status||'Pendiente')}</b>
+  <p class="smm-order-info">
+   <b>Estado:</b> ${esc(t.status||'Pendiente')}${t.statusOriginal&&t.statusOriginal!==t.status?' <span class="muted">('+esc(t.statusOriginal)+')</span>':''}<br>
+   <b>Pedidos:</b> ${(t.providerOrders||[]).map(x=>'#'+esc(x)).join(', ')||'sin pedido mapeado'}<br>
+   ${clients?`<b>Cliente:</b><br>${clients}<br>`:''}
+   <b>Creada:</b> ${esc(fmtDate(t.createdAt))} · <b>Actualizada:</b> ${esc(fmtDate(t.updatedAt||t.lastMessageAt))}
+  </p>
+  <div class="smm-admin-msgs">${msgs||'<p class="muted">Sin mensajes registrados todavía.</p>'}</div>
+ </article>`;
+}
+async function openAdminIncidents(){
+ const box=document.getElementById('ordersResults');if(!box)return;
+ try{
+  const d=await api('admin-incidents',{},30000),all=d.tickets||[];
+  const statuses=['todos',...new Set(all.map(t=>t.status||'Pendiente'))];
+  const q=adminIncFilter.q.trim().toLowerCase();
+  const list=all.filter(t=>{
+   if(adminIncFilter.status!=='todos'&&(t.status||'Pendiente')!==adminIncFilter.status)return false;
+   if(!q)return true;
+   const hay=[t.ticketId,t.subject,t.request,t.status,(t.providerOrders||[]).join(' '),(t.clients||[]).map(c=>[c.username,c.accountName,c.orderCode,c.serviceName].join(' ')).join(' '),(t.messages||[]).map(m=>(m.translated||'')+' '+(m.original||'')).join(' ')].join(' ').toLowerCase();
+   return hay.includes(q);
+  });
+  box.innerHTML=`<section class="smm-easy smm-one smm-orders">
+   <div class="smm-orders-head"><div><b>👑 Incidencias · Admin</b><small>Espejo tal cual, en español · ${d.total||0} incidencias · ${d.messages||0} mensajes · última sincronización ${esc(fmtDate(d.lastSyncAt||d.checkedAt))}</small></div><button class="btn" id="incidentsRefresh" type="button">↻ Actualizar</button></div>
+   <div class="smm-incident-tabs"><button type="button" id="backOrdersTab">📦 Pedidos</button><button type="button" class="active">⚠️ Incidencias${d.open?' · '+d.open:''}</button></div>
+   <div class="smm-order-card smm-admin-filters">
+    <input id="adminIncSearch" class="input" type="search" placeholder="Buscar ticket, pedido, cliente o mensaje…" value="${esc(adminIncFilter.q)}">
+    <select id="adminIncStatus">${statuses.map(st=>`<option value="${esc(st)}" ${adminIncFilter.status===st?'selected':''}>${st==='todos'?'Todos los estados':esc(st)}</option>`).join('')}</select>
+    <small class="muted">Se actualiza solo cada 15 segundos. Solo tú ves esto; el cliente ve su versión KraveAI sin proveedor ni costos.</small>
+   </div>
+   ${list.length?list.map(adminTicketCard).join(''):'<p class="muted">Sin incidencias con ese filtro.</p>'}
+  </section>`;
+  document.getElementById('incidentsRefresh').onclick=()=>openAdminIncidents();
+  document.getElementById('backOrdersTab').onclick=()=>openOrders(true);
+  const search=document.getElementById('adminIncSearch');
+  search.oninput=()=>{adminIncFilter.q=search.value;const pos=search.selectionStart;openAdminIncidents().then(()=>{const el=document.getElementById('adminIncSearch');if(el){el.focus();try{el.setSelectionRange(pos,pos);}catch(e){}}});};
+  document.getElementById('adminIncStatus').onchange=e=>{adminIncFilter.status=e.target.value;openAdminIncidents();};
+ }catch(e){
+  box.innerHTML=`<section class="smm-easy smm-one"><b>👑 Incidencias · Admin</b><p>${esc(brandText(e.message))}</p><button class="btn primary" id="incidentsRetry" type="button">Reintentar</button></section>`;
+  document.getElementById('incidentsRetry').onclick=()=>openAdminIncidents();
+ }
+ clearInterval(ordersTimer);clearInterval(incidentsTimer);
+ incidentsTimer=setInterval(()=>{const v=document.getElementById('view-orders');if(v&&v.classList.contains('active')&&!document.hidden&&document.getElementById('adminIncSearch'))openAdminIncidents();else if(!document.getElementById('adminIncSearch'))clearInterval(incidentsTimer);},15000);
+}
+
 async function openIncidents(refresh=true){
  Object.assign(state,kraveSyncIdentityState());
  if(typeof showView==='function')showView('orders');
  const box=document.getElementById('ordersResults');if(!box)return;
+ if(state.admin)return openAdminIncidents();
  if(!box.querySelector('.smm-incident-card'))box.innerHTML=`<section class="smm-easy smm-one"><div class="muted">Abriendo Incidencias KraveAI…</div></section>`;
  try{
   const d=await api('incidents',{},30000),list=d.incidents||[],orders=d.orders||[];

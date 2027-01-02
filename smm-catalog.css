@@ -321,3 +321,15 @@ body.krave-live-open{overflow:hidden}
 .ff-confirm{display:flex;gap:.6rem;align-items:flex-start;padding:.8rem .9rem;border-radius:1rem;border:1px solid rgba(140,140,160,.35);line-height:1.45;cursor:pointer}
 .ff-confirm input{width:1.25rem;height:1.25rem;flex:0 0 auto;margin-top:.1rem}
 .ff-summary{padding:.8rem .9rem;border-radius:1rem;background:rgba(255,145,0,.12);border:1px dashed rgba(255,145,0,.6);line-height:1.55}
+
+/* v278 espejo Admin incidencias */
+.smm-admin-filters{display:grid;gap:.55rem}
+.smm-admin-filters input,.smm-admin-filters select{font:inherit;padding:.7rem .8rem;border-radius:.8rem;border:1px solid rgba(120,170,230,.5);background:rgba(255,255,255,.94);color:#10233f;width:100%;box-sizing:border-box}
+.smm-admin-msgs{display:grid;gap:.55rem;margin-top:.6rem}
+.smm-admin-msg{padding:.65rem .75rem;border-radius:14px;background:rgba(124,92,255,.13);border:1px solid rgba(167,139,250,.42);line-height:1.45}
+.smm-admin-msg.mine{background:rgba(0,170,120,.13);border-color:rgba(0,190,140,.4)}
+.smm-admin-msg small{font-weight:850;opacity:.85}
+.smm-admin-msg p{margin:.3rem 0;white-space:pre-wrap;word-break:break-word}
+.smm-admin-msg details summary{cursor:pointer;font-weight:800;font-size:.82rem;opacity:.85}
+.smm-admin-original{opacity:.85;font-size:.9em}
+body.krave-vip .smm-admin-filters input,body.krave-vip .smm-admin-filters select{background:rgba(7,20,46,.85);color:#e8eef7}
