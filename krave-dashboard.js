@@ -1057,7 +1057,7 @@ refreshAdminUI();refreshAccessUI();
    <button type="button" style="font-size:1.15rem;font-weight:900;border:0;border-radius:999px;padding:.95rem 2.2rem;background:linear-gradient(135deg,#f7faff,#a9c8f5);color:#07142e;cursor:pointer">¡Gracias! 🎉</button></section>`;
   box.querySelector('button').onclick=()=>{bigSeen.add(n.id);localStorage.setItem('krave_big_seen',JSON.stringify([...bigSeen].slice(-100)));seen.add(n.id);localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));box.remove();paint();};
   document.body.appendChild(box);}
- document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Solo lo importante: pedido pagado, recarga por aprobar, cliente escribiendo, problema real o saldo crítico. La rutina va al resumen de la mañana.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kravePushCard" style="padding:.85rem;border-radius:1rem;background:rgba(124,58,237,.16);border:1px solid rgba(167,139,250,.45);margin-bottom:.7rem"></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
+ document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Solo suena: recarga por aprobar, decisión tuya o saldo crítico. Pedidos y clientes quedan aquí en silencio; los críticos se resuelven solos.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kravePushCard" style="padding:.85rem;border-radius:1rem;background:rgba(124,58,237,.16);border:1px solid rgba(167,139,250,.45);margin-bottom:.7rem"></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
  const sheet=document.getElementById('kraveNotifSheet'),list=document.getElementById('kraveNotifList');
  sheet.querySelector('[data-notif-close]').onclick=()=>{sheet.classList.remove('open');document.body.style.overflow='';};
  function auth(){const mode=sessionStorage.getItem('krave_identity_mode'),a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';if(a&&mode!=='user')return{h:{'x-krave-admin':a},admin:true,token:a};if(u&&mode!=='admin')return{h:{'x-krave-user':u},admin:false,token:u};return null;}
@@ -1180,7 +1180,7 @@ refreshAdminUI();refreshAccessUI();
     incidencia escalada, rescate fallido, coins, recarga rechazada,
     actualización importante y pedido completado/parcial/cancelado;
     su rutina (avances, incidencia genérica, etc.) solo campana. */
- const ADMIN_IMPORTANT_NOTIFS=new Set(['order_created','recharge_receipt','support_client','support_escalation','rescue_failed','monitor_error']);
+ const ADMIN_IMPORTANT_NOTIFS=new Set(['recharge_receipt','support_escalation']);const ADMIN_BELL_NOTIFS=new Set(['order_created','recharge_receipt','support_client','support_escalation']);
  const CLIENT_IMPORTANT_NOTIFS=new Set(['order_created','recharge_receipt','support_reply','rescue_failed','incident_escalation','coins','recharge_rejected','ticket_reply','service_update']);
  function isImportantNotif(n,admin){
   const t=String(n?.type||''),title=String(n?.title||'');
@@ -1230,7 +1230,7 @@ refreshAdminUI();refreshAccessUI();
    const mine=await fetchNotifs(a.h,since);
    const still=auth();
    if(!mine||!still||still.token!==a.token||still.admin!==a.admin)return;
-   const visible=a.admin?mine.filter(n=>isImportantNotif(n,true)):mine;const fresh=visible.filter(n=>!items.some(x=>x.id===n.id));
+   const visible=a.admin?mine.filter(n=>ADMIN_BELL_NOTIFS.has(String(n.type||''))||isImportantNotif(n,true)):mine;const fresh=visible.filter(n=>!items.some(x=>x.id===n.id));
    items=[...fresh,...items].sort((x,y)=>String(y.createdAt).localeCompare(String(x.createdAt))).slice(0,100);
    notifLatest=items[0]?.createdAt||notifLatest;
    if(!a.admin){const big=items.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);}
