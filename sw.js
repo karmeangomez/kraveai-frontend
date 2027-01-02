@@ -4,7 +4,7 @@
    apertura repetida al instante sin re-descargar ~700 KB; al publicar
    cambia el ?v= y el navegador trae el archivo nuevo.
    Catálogo: stale-while-revalidate. Imágenes: caché. */
-const CACHE_NAME = "kraveai-v280-inicio-cuadrado";
+const CACHE_NAME = "kraveai-v281-notif-minimo";
 self.addEventListener("install", (e) => { e.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {

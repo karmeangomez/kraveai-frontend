@@ -1057,7 +1057,7 @@ refreshAdminUI();refreshAccessUI();
    <button type="button" style="font-size:1.15rem;font-weight:900;border:0;border-radius:999px;padding:.95rem 2.2rem;background:linear-gradient(135deg,#f7faff,#a9c8f5);color:#07142e;cursor:pointer">¡Gracias! 🎉</button></section>`;
   box.querySelector('button').onclick=()=>{bigSeen.add(n.id);localStorage.setItem('krave_big_seen',JSON.stringify([...bigSeen].slice(-100)));seen.add(n.id);localStorage.setItem('krave_notif_seen',JSON.stringify([...seen].slice(-300)));box.remove();paint();};
   document.body.appendChild(box);}
- document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Todo lo que llega o se hace en KraveAI, automático.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kravePushCard" style="padding:.85rem;border-radius:1rem;background:rgba(124,58,237,.16);border:1px solid rgba(167,139,250,.45);margin-bottom:.7rem"></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
+ document.body.insertAdjacentHTML('beforeend',`<div class="sheet-backdrop" id="kraveNotifSheet" role="dialog" aria-modal="true"><section class="krave-sheet"><div class="sheet-head"><div><h2>🔔 Notificaciones</h2><p>Solo lo importante: pedido pagado, recarga por aprobar, cliente escribiendo, problema real o saldo crítico. La rutina va al resumen de la mañana.</p></div><button class="sheet-close" data-notif-close aria-label="Cerrar">×</button></div><div id="kravePushCard" style="padding:.85rem;border-radius:1rem;background:rgba(124,58,237,.16);border:1px solid rgba(167,139,250,.45);margin-bottom:.7rem"></div><div id="kraveNotifList" style="display:grid;gap:.6rem;max-height:60vh;overflow:auto"></div></section></div>`);
  const sheet=document.getElementById('kraveNotifSheet'),list=document.getElementById('kraveNotifList');
  sheet.querySelector('[data-notif-close]').onclick=()=>{sheet.classList.remove('open');document.body.style.overflow='';};
  function auth(){const mode=sessionStorage.getItem('krave_identity_mode'),a=sessionStorage.getItem('krave_admin')||'',u=localStorage.getItem('krave_user_session')||'';if(a&&mode!=='user')return{h:{'x-krave-admin':a},admin:true,token:a};if(u&&mode!=='admin')return{h:{'x-krave-user':u},admin:false,token:u};return null;}
@@ -1077,7 +1077,7 @@ refreshAdminUI();refreshAccessUI();
  };
  function bell(){let b=document.querySelector('.krave-bell');if(!b)return null;if(b.tagName!=='BUTTON'){const n=document.createElement('button');n.className=b.className;n.type='button';n.innerHTML='🔔<i></i><b class="krave-notif-count" hidden></b>';b.replaceWith(n);b=n;b.onclick=openNotifs;}b.style.display='grid';return b;}
  function paint(){const b=bell();const unread=items.filter(n=>!seen.has(n.id)).length;if(b){const c=b.querySelector('.krave-notif-count');if(c){c.hidden=!unread;c.textContent=unread>99?'99+':unread;c.style.cssText='position:absolute;top:-.35rem;right:-.35rem;min-width:1.15rem;height:1.15rem;padding:0 .25rem;border-radius:999px;background:#e11d48;color:#fff;font-size:.68rem;display:grid;place-items:center';}const dot=b.querySelector('i');if(dot)dot.style.display=unread?'block':'none';}
-  list.innerHTML=items.length?items.map(n=>`<article style="padding:.8rem;border-radius:1rem;background:rgba(127,160,220,.12);opacity:${seen.has(n.id)?.72:1}"><b>${esc(n.title)}</b><div>${esc(n.body)}</div><small>${esc(new Date(n.createdAt).toLocaleString('es-MX'))}</small></article>`).join(''):'<p>Sin notificaciones todavía. Aquí llegará todo automáticamente.</p>';}
+  list.innerHTML=items.length?items.map(n=>`<article style="padding:.8rem;border-radius:1rem;background:rgba(127,160,220,.12);opacity:${seen.has(n.id)?.72:1}"><b>${esc(n.title)}</b><div>${esc(n.body)}</div><small>${esc(new Date(n.createdAt).toLocaleString('es-MX'))}</small></article>`).join(''):'<p>Sin avisos importantes. La rutina no suena aquí.</p>';}
  /* ===== Web Push fuera de la app (iPhone pantalla bloqueada) =====
     iOS solo lo permite desde la PWA instalada en pantalla de inicio
     (iOS 16.4+) y con permiso tocado por la persona. Aquí: estado claro,
@@ -1180,7 +1180,7 @@ refreshAdminUI();refreshAccessUI();
     incidencia escalada, rescate fallido, coins, recarga rechazada,
     actualización importante y pedido completado/parcial/cancelado;
     su rutina (avances, incidencia genérica, etc.) solo campana. */
- const ADMIN_IMPORTANT_NOTIFS=new Set(['order_created','recharge_receipt','support_client','support_escalation','rescue_failed','incident_escalation']);
+ const ADMIN_IMPORTANT_NOTIFS=new Set(['order_created','recharge_receipt','support_client','support_escalation','rescue_failed','monitor_error']);
  const CLIENT_IMPORTANT_NOTIFS=new Set(['order_created','recharge_receipt','support_reply','rescue_failed','incident_escalation','coins','recharge_rejected','ticket_reply','service_update']);
  function isImportantNotif(n,admin){
   const t=String(n?.type||''),title=String(n?.title||'');
@@ -1230,7 +1230,7 @@ refreshAdminUI();refreshAccessUI();
    const mine=await fetchNotifs(a.h,since);
    const still=auth();
    if(!mine||!still||still.token!==a.token||still.admin!==a.admin)return;
-   const fresh=mine.filter(n=>!items.some(x=>x.id===n.id));
+   const visible=a.admin?mine.filter(n=>isImportantNotif(n,true)):mine;const fresh=visible.filter(n=>!items.some(x=>x.id===n.id));
    items=[...fresh,...items].sort((x,y)=>String(y.createdAt).localeCompare(String(x.createdAt))).slice(0,100);
    notifLatest=items[0]?.createdAt||notifLatest;
    if(!a.admin){const big=items.find(n=>n.type==='gift_big'&&!bigSeen.has(n.id));if(big)showBig(big);}
